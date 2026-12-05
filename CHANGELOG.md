@@ -13,7 +13,7 @@
 - 功能區「Issue Manager」面板新增第二顆按鈕「匯出版本包（本機）」：免登入、不連網、不需要 MCP 服務。小視窗填專案代碼、版本號、備註、階段、輸出人、輸出資料夾，勾要輸出的內容（3D 模型、含設計選項、參數與面積表），按「輸出」就在資料夾裡得到 `<專案代碼>_<版本>_<時間>.imbundle.zip`，再到網站「版本包」頁拖進去（網站端匯入與參數面板早就做好，本案不改網站；Issue Manager 規格 `docs/spec/revit-exporter.md`、D-1131）。
 - 格式照網站 `im-export-bundle/1`：manifest 永遠第一個項目、`model/model.glb`、`params/params.json`（`im-revit-params/1`）、sha256 與 contentHash；圖說固定 omitted（本版不輸出 PDF，要圖說用「上傳到 Issue Manager」）。階段不指定時 manifest 省略 `stage`，專案代碼不從檔名猜，`source.modelGuid` 填 null。
 - 新增 `LocalBundleWriter`（打包，不引用 Revit API）、`LocalExportRunner`（重用既有 `BundleExporter` 只匯出模型與參數）、`LocalExportSettings`（`%APPDATA%\RevitMCP\local-export.json`：每個欄位的預設值都可改且被記住，壞檔回預設）、`LocalExportWindow`（WPF）、`LocalExportCommand`（Revit 指令）。取消或失敗不留半成品；超過網站 400 MB／500 MB／50 MB 上限只警告、仍寫檔；同名不覆蓋（加 -2、-3）。
-- 測試：`LocalExportTests`＋`LocalExportWindowTests` 31 項（23＋8；1 項產生 IM 契約測試 fixture 的測試要設環境變數才跑）；`MCP.Tests` 全部 850 通過（2 略過）；`Debug.R24` 建置成功。**Revit 實機未驗證**（按鈕、對話框、真實 GLB／參數匯出、zip 拖進網站）。`Debug.R25` 建置有既有的 `System.Drawing` 錯誤（`RevitGltfExportContext.cs`，與本案無關）。
+- 測試：`LocalExportTests`（24 項）＋`LocalExportWindowTests`（7 項）共 31 項，30 通過、1 略過（產生 IM 契約測試 fixture 的測試要設環境變數才跑）；`MCP.Tests` 全部 850 通過（2 略過）；`Debug.R24` 建置成功。**Revit 實機未驗證**（按鈕、對話框、真實 GLB／參數匯出、zip 拖進網站）。`Debug.R25` 建置有既有的 `System.Drawing` 錯誤（`RevitGltfExportContext.cs`，與本案無關）。
 - 基底說明：派工指定的 `im3dlead2r` 沒有參數匯出程式（它在 `imrevitaddin`→`imsheetmarks` 這條線），所以本分支從 `imsheetmarks`（c1b54a5）開出。
 
 ### ✨ 上傳到 Issue Manager：只傳圖面接到已上傳的模型、記下來源模型路徑（imsheetsonly，D-014，2026-11-01）
