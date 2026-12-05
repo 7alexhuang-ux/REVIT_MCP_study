@@ -114,6 +114,8 @@ npx -y @shuotao/revit-mcp-server
 
 Note: this npm package is only the Node stdio bridge. The C# Revit add-in (`MCP/`) must still be installed separately — follow **Manual Setup** below for your Revit version.
 
+> If Revit warns it cannot verify the publisher on first launch, choose "Always Load" (see [docs/INSTALL-UNSIGNED-ADDIN.md](docs/INSTALL-UNSIGNED-ADDIN.md), zh-TW).
+
 ## Manual Setup
 
 ### 1. Build the MCP Server

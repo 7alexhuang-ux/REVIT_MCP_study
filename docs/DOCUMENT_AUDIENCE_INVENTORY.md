@@ -63,6 +63,7 @@ These must remain understandable by both sides.
 | `pyRevit_Tools/README.md` | pyRevit users | pyRevit-specific notes |
 | `docs/BIM_MCP/**` | public knowledge site | Teaching and visual explanations |
 | `docs/troubleshoot-first-install.md` | users | First-install troubleshooting |
+| `docs/INSTALL-UNSIGNED-ADDIN.md` | users | Unsigned add-in "Always Load" guide |
 | `docs/PROJECT_INTRO.md` | community readers | Community-facing project introduction (zh-TW, two-tier: overview + full technical detail, mermaid diagrams); update when features/counts change |
 | `docs/WEB_COMPARE_EXPORT.md` | maintainers and issue-manager developers | `export_web_compare` usage, output files, camera.json coordinate mapping (zh-TW) |
 | `docs/ISSUE_MANAGER_UPLOAD.md` | maintainers and issue-manager developers | "Upload to Issue Manager" add-in feature: settings, selection window, export/upload flow, login, file map, fake server, schema alignment (zh-TW) |

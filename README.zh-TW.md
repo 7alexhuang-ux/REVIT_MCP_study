@@ -114,6 +114,8 @@ npx -y @shuotao/revit-mcp-server
 
 注意：此 npm 套件只是 Node stdio 橋接。C# Revit Add-in（`MCP/`）仍須單獨安裝——請依下方**手動安裝**針對你的 Revit 版本編譯與部署。
 
+> 第一次啟動 Revit 若跳「無法驗證發佈者」，請按「永遠載入」，見 [docs/INSTALL-UNSIGNED-ADDIN.md](docs/INSTALL-UNSIGNED-ADDIN.md)。
+
 ## 手動安裝
 
 ### 1. 編譯 MCP Server

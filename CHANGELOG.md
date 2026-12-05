@@ -8,6 +8,10 @@
 
 ## [Unreleased]
 
+### 新增 — 外掛未簽章安裝說明（2026-12-06）
+
+- 新增 docs/INSTALL-UNSIGNED-ADDIN.md（按「永遠載入」）、ADR D-011（不買簽章憑證）、README 連結。
+
 ### 新增 — export_named_views 輸出 farClipMeters（2026-12-05，issue-manager D-1105）
 
 - `named_views.json` 的透視 3D 視圖多一個選填頂層欄位 `farClipMeters`（公尺，三位小數）：遠裁剪啟用（`VIEWER_BOUND_ACTIVE_FAR` 不為 0；讀不到＝視為啟用）且偏移量換算後在 0.5～2000 m 才輸出，否則整個欄位省略（網站視為缺值，索引圖扇形用預設長度）。
