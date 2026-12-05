@@ -8,6 +8,13 @@
 
 ## [Unreleased]
 
+### 新增 — 沖孔板 alphaMode=MASK 的 GLB 輸出基礎（2026-12-06，ADR D-019）
+
+- `GltfBuilder.AddMaskMaterial`：材質輸出 `alphaMode:"MASK"`＋`alphaCutoff`，baseColorFactor alpha 固定 1，孔洞由貼圖 alpha 通道提供；extras 加 `cutout:true`。沒有貼圖時退回不透明材質、不輸出 MASK；一般與 BLEND 材質輸出不變。
+- `CutoutTexture.ComposePng`（純函式）：把 Cutouts 灰階圖（黑＝孔、白＝實）與板色合成 PNG RGBA。
+- 測試：`MCP.Tests` 新增 7 項（`PerforatedMaskTests`），連同既有 `GltfBuilder` 共 18 項通過。
+- ⚠️ 尚未接到 Revit 材質讀取（`RevitGltfExportContext` 還沒讀 Cutouts），中埔案實機驗證未做；規格見 `docs/PERFORATED_PANEL_EXPORT.md`。
+
 ### 新增 — export_named_views 輸出 farClipMeters（2026-12-05，issue-manager D-1105）
 
 - `named_views.json` 的透視 3D 視圖多一個選填頂層欄位 `farClipMeters`（公尺，三位小數）：遠裁剪啟用（`VIEWER_BOUND_ACTIVE_FAR` 不為 0；讀不到＝視為啟用）且偏移量換算後在 0.5～2000 m 才輸出，否則整個欄位省略（網站視為缺值，索引圖扇形用預設長度）。
