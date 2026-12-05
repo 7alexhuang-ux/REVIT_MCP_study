@@ -22,6 +22,11 @@
     <PackageReference Include="ClosedXML" Version="0.102.3" />
   </ItemGroup>
 
+  <!-- 匯出版本包（本機）用 ZipArchive；net48 要明確參考 System.IO.Compression，net8 內建。 -->
+  <ItemGroup Condition="'$(TargetFrameworkIdentifier)' == '.NETFramework'">
+    <Reference Include="System.IO.Compression" />
+  </ItemGroup>
+
   <!-- 整地圖說 ribbon 色磚 Badge 圖示（嵌入組件，讀取見 Application.LoadGradingIcon）。 -->
   <ItemGroup>
     <EmbeddedResource Include="Resources\icons\*_16.png" />

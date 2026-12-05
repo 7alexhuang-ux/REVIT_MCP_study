@@ -142,3 +142,13 @@ $env:ISSUE_MANAGER_URL = "http://127.0.0.1:<印出的埠>"                      
 - 只有 Release.R24 驗證可建置（0 錯誤、警告數與基線相同）。其他年份的建置失敗來自既有檔案（R25／R26：`RevitGltfExportContext.cs` 缺 `System.Drawing.Common`；R22：`WebCompareSection.cs` 用了 2022 沒有的 API），新增檔案在這些目標上沒有新增錯誤。
 - 視窗字串目前只有 zh-TW。
 - 圖紙上的圖例／明細表視口不列入（不對應模型位置）。
+
+## 10. 匯出版本包（本機）：免登入的另一顆按鈕（D-016，2026-12-06）
+
+> 規格正本在 Issue Manager repo 的 `docs/spec/revit-exporter.md`（ADR D-1131）；本節只記外掛端的位置與用法。ADR：[D-016](adr/D-016-local-bundle-export.md)。**Revit 實機未驗證。**
+
+- **做什麼**：面板「Issue Manager」第二顆按鈕「匯出版本包（本機）」。免登入、不連網，把目前模型輸出成網站「版本包」頁收得下的 `.imbundle.zip`（`im-export-bundle/1`：`model/model.glb`＋`params/params.json`），之後到網站拖進去。**上傳到 Issue Manager** 仍是登入後一次傳圖說＋模型＋參數的路徑；本按鈕本版**不輸出圖說 PDF**（`parts.sheets` 固定 omitted）。
+- **欄位**：專案代碼（必填，不從檔名猜）、版本號格式（`v{n}`／`{YYYYMMDD}-{nn}`）與版本號、備註、階段（沒有預設）、輸出人、是否測試資料、輸出資料夾（預設 `文件\IM-Bundles\<專案代碼>\`）、要輸出的內容、完成後開資料夾。全部預設值都在 `%APPDATA%\RevitMCP\local-export.json`，對話框改了會寫回。
+- **程式位置**：`MCP/Commands/LocalExportCommand.cs`（Revit 指令）、`MCP/Core/IssueManager/LocalExportWindow.cs`、`LocalExportRunner.cs`（重用 `BundleExporter`）、`LocalBundleWriter.cs`（打包）、`LocalExportSettings.cs`；測試 `MCP.Tests/IssueManager/LocalExportTests.cs`、`LocalExportWindowTests.cs`。
+- **產生 IM 契約測試的樣本 zip**：設環境變數 `IM_EXPORTER_FIXTURE_DIR=<資料夾>` 後跑 `dotnet test MCP.Tests --filter FullyQualifiedName~Fixture_WrittenWhenEnvVarSet`，會寫出 `sample.imbundle.zip`（假資料）；Issue Manager 的 `tests/fixtures/revit-exporter/` 放的就是這個檔。
+- **實機要驗**：①按鈕出現且點得開；②真實模型 GLB＋參數匯出，抽查 5 個構件的 UniqueId 對得上 GLB 節點；③zip 拖進網站「版本包」頁顯示已匯入、3D 檢視器點牆／門／窗看到參數；④大模型耗時與記憶體、超過 400 MB 的警告；⑤取消與失敗不留半成品。

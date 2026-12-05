@@ -130,6 +130,15 @@ namespace RevitMCP
                         "RevitMCP.Commands.UploadToIssueManagerCommand");
                     uploadButtonData.ToolTip = Core.IssueManager.Strings.ButtonTooltip;
                     issueManagerPanel.AddItem(uploadButtonData);
+
+                    // 匯出版本包（本機）：免登入、不連網，輸出 .imbundle.zip（模型 GLB＋參數）。規格：Issue Manager docs/spec/revit-exporter.md、ADR D-016。
+                    PushButtonData localExportButtonData = new PushButtonData(
+                        "LocalExportBundle",
+                        Core.IssueManager.LocalExportStrings.ButtonText,
+                        assemblyPath,
+                        "RevitMCP.Commands.LocalExportCommand");
+                    localExportButtonData.ToolTip = Core.IssueManager.LocalExportStrings.ButtonTooltip;
+                    issueManagerPanel.AddItem(localExportButtonData);
                 }
                 catch (Exception ex)
                 {
