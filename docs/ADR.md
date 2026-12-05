@@ -174,7 +174,7 @@
 
 ---
 
-## D-011 外掛不買簽章憑證，使用者選「永遠載入」（2026-12-06）
+## D-047 外掛不買簽章憑證，使用者選「永遠載入」（2026-12-06）
 
 **背景**：RevitMCP 外掛沒有數位簽章，Revit 2024／2025 啟動時會跳「無法驗證發佈者」（見 `docs/reports/2026-11-18_imrevitaddinjump.md`）。此題原列於 `docs/decisions/alex-decisions-log.md` §D 待決。
 

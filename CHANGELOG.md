@@ -10,7 +10,7 @@
 
 ### 新增 — 外掛未簽章安裝說明（2026-12-06）
 
-- 新增 docs/INSTALL-UNSIGNED-ADDIN.md（按「永遠載入」）、ADR D-011（不買簽章憑證）、README 連結。
+- 新增 docs/INSTALL-UNSIGNED-ADDIN.md（按「永遠載入」）、ADR D-047（不買簽章憑證）、README 連結。
 
 ### 新增 — export_named_views 輸出 farClipMeters（2026-12-05，issue-manager D-1105）
 
