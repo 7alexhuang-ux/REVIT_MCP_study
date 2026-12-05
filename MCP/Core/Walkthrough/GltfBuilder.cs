@@ -73,6 +73,9 @@ namespace RevitMCP.Core.Walkthrough
             public double R, G, B, A;
             public int Texture = -1;
             public double AppR = -1, AppG = -1, AppB = -1;
+            /// <summary>D-019：沖孔／開孔材質。true 時輸出 alphaMode=MASK＋alphaCutoff，孔洞由貼圖 alpha 通道提供。</summary>
+            public bool Mask;
+            public double Cutoff = 0.5;
         }
 
         private sealed class LineSet
@@ -437,6 +440,37 @@ namespace RevitMCP.Core.Walkthrough
             return _buckets.Count - 1;
         }
 
+        /// <summary>
+        /// D-019：沖孔／開孔材質（alphaMode=MASK）。<paramref name="texture"/> 必須是帶 alpha 通道的 PNG（實＝255、孔＝0），
+        /// 否則孔洞無從呈現（texture &lt; 0 時退回一般不透明材質，不輸出 MASK）。baseColorFactor 的 alpha 固定 1。
+        /// </summary>
+        public int AddMaskMaterial(string name, double r, double g, double b, int texture, double alphaCutoff, double appR, double appG, double appB)
+        {
+            if (texture < 0)
+            {
+                return AddMaterial(name, r, g, b, 1.0, -1, appR, appG, appB);
+            }
+
+            r = Clamp01(r); g = Clamp01(g); b = Clamp01(b);
+            var cutoff = Clamp01(alphaCutoff);
+            string Q(double v) => v < 0 ? "x" : ((int)Math.Round(Clamp01(v) * 255)).ToString(CultureInfo.InvariantCulture);
+            var key = string.Format(CultureInfo.InvariantCulture, "{0}-{1}-{2}-255|t{3}|a{4}-{5}-{6}|mask{7}",
+                Q(r), Q(g), Q(b), texture, Q(appR), Q(appG), Q(appB), Num(cutoff));
+            if (_materialKeys.TryGetValue(key, out var existing))
+            {
+                return existing;
+            }
+
+            _buckets.Add(new MaterialBucket
+            {
+                Name = string.IsNullOrWhiteSpace(name) ? "material_" + key : name,
+                R = r, G = g, B = b, A = 1.0, Texture = texture, AppR = appR, AppG = appG, AppB = appB,
+                Mask = true, Cutoff = cutoff
+            });
+            _materialKeys[key] = _buckets.Count - 1;
+            return _buckets.Count - 1;
+        }
+
         /// <summary>Adds line segments (pairs of points) to the current element node, drawn with <paramref name="material"/>'s colour.</summary>
         public void AddLineSegments(int material, IReadOnlyList<Vec3> points)
         {
@@ -585,11 +619,14 @@ namespace RevitMCP.Core.Walkthrough
                     : string.Empty;
                 var extras = string.Format(CultureInfo.InvariantCulture, ",\"extras\":{{\"srgb\":[{0},{1},{2}],\"alpha\":{3}{4}{5}}}",
                     Num(bucket.R), Num(bucket.G), Num(bucket.B), Num(bucket.A), app,
-                    bucket.Texture >= 0 ? ",\"textured\":true" : string.Empty);
+                    (bucket.Texture >= 0 ? ",\"textured\":true" : string.Empty) + (bucket.Mask ? ",\"cutout\":true" : string.Empty));
+                var alphaMode = bucket.Mask
+                    ? string.Format(CultureInfo.InvariantCulture, ",\"alphaMode\":\"MASK\",\"alphaCutoff\":{0}", Num(bucket.Cutoff))
+                    : bucket.A < 0.999 ? ",\"alphaMode\":\"BLEND\"" : string.Empty;
                 materials.Add(string.Format(CultureInfo.InvariantCulture,
                     "{{\"name\":{0},\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{1},{2},{3},{4}]{6},\"metallicFactor\":0,\"roughnessFactor\":0.9}},\"doubleSided\":true{5}{7}}}",
                     JsonString(bucket.Name), Num(SrgbToLinear(bucket.R)), Num(SrgbToLinear(bucket.G)), Num(SrgbToLinear(bucket.B)), Num(bucket.A),
-                    bucket.A < 0.999 ? ",\"alphaMode\":\"BLEND\"" : string.Empty, tex, extras));
+                    alphaMode, tex, extras));
             }
 
             string EmitPrimitive(Geo geo, int materialIndex)
