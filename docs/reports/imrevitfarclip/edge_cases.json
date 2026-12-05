@@ -1,0 +1,44 @@
+[
+ {
+  "setFarClipCm": 5000,
+  "setOk": true,
+  "setErr": null,
+  "farClipMeters": 50
+ },
+ {
+  "setFarClipCm": 30,
+  "setOk": true,
+  "setErr": null,
+  "farClipMeters": "(omit)"
+ },
+ {
+  "setFarClipCm": 49,
+  "setOk": true,
+  "setErr": null,
+  "farClipMeters": "(omit)"
+ },
+ {
+  "setFarClipCm": 51,
+  "setOk": true,
+  "setErr": null,
+  "farClipMeters": 0.51
+ },
+ {
+  "setFarClipCm": 250000,
+  "setOk": true,
+  "setErr": null,
+  "farClipMeters": "(omit)"
+ },
+ {
+  "setFarClipCm": 200000,
+  "setOk": true,
+  "setErr": null,
+  "farClipMeters": 2000
+ },
+ {
+  "setFarClipCm": 199999,
+  "setOk": true,
+  "setErr": null,
+  "farClipMeters": 1999.99
+ }
+]

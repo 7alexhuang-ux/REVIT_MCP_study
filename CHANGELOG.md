@@ -8,6 +8,11 @@
 
 ## [Unreleased]
 
+### 驗證 — farClipMeters 在 Revit 2024 實機驗證通過（2026-12-06，imrevitfarclip）
+
+- 外掛不需修改：數值與屬性面板「遠裁剪偏移」一致、起算點是眼點（相機裁剪框遠面距離 15/15 相等）、遠裁剪關閉與正交視圖省略、0.5／2000 m 邊界正確。
+- 新增可重跑的驗證工具 `tools/farclip/`（rc.mjs、verify-crop-far.mjs、verify-edges.mjs）、計畫 `docs/FARCLIP_REVIT_VERIFY.md`、報告 `docs/reports/2026-12-06_imrevitfarclip.md`。
+
 ### 新增 — export_named_views 輸出 farClipMeters（2026-12-05，issue-manager D-1105）
 
 - `named_views.json` 的透視 3D 視圖多一個選填頂層欄位 `farClipMeters`（公尺，三位小數）：遠裁剪啟用（`VIEWER_BOUND_ACTIVE_FAR` 不為 0；讀不到＝視為啟用）且偏移量換算後在 0.5～2000 m 才輸出，否則整個欄位省略（網站視為缺值，索引圖扇形用預設長度）。

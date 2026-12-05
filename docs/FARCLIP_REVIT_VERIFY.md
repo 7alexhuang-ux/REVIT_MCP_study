@@ -32,3 +32,7 @@ Revit 視圖屬性（含遠裁剪欄位）與 IM 檢視器（桌機＋390 手機
 ## 失敗時
 
 修外掛（`NamedViewsMath`／`ReadNamedViewFarClipMeters`）或 IM 端，補單元測試，重測一次。同一件最多 2 輪。
+
+## 結果（2026-12-06）
+
+M1～M7 全部 PASS，外掛不需修改；細節見 [reports/2026-12-06_imrevitfarclip.md](reports/2026-12-06_imrevitfarclip.md)。實際數量：Snowdon 範例 20 台透視相機中 15 台遠裁剪啟用（輸出）、5 台關閉（省略）；16 個正交 3D 視圖省略。起算點＝眼點（相機裁剪框遠面距離與偏移量 15/15 相等）。

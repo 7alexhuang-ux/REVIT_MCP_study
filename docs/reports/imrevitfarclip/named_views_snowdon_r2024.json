@@ -1,0 +1,5213 @@
+{
+  "originOffsetMeters": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "views": [
+    {
+      "viewId": 2248381,
+      "uniqueId": "eef8f958-26eb-4a9b-b56c-b051bb5a4052-00224ebd",
+      "name": "3D (Shaded) Uncropped",
+      "isPerspective": false,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          -433.69759459716636,
+          676.13070467108548,
+          1414.6042400096378
+        ],
+        "target": [
+          -431.03463739681979,
+          671.51117608992388,
+          1406.1444164513741
+        ],
+        "up": [
+          0.13881737658477131,
+          0.88690447372528292,
+          -0.44060207721276212
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -4.79643925653434,
+          1.5209965796603866,
+          2.3580040170972514
+        ],
+        "max": [
+          0.20358960922228272,
+          9.093199999999932,
+          8.5350447813629629
+        ],
+        "corners": [
+          [
+            -4.79643925653434,
+            1.5209965796603866,
+            8.5350447813629629
+          ],
+          [
+            -4.79643925653434,
+            9.093199999999932,
+            8.5350447813629629
+          ],
+          [
+            -4.79643925653434,
+            1.5209965796603866,
+            2.3580040170972514
+          ],
+          [
+            -4.79643925653434,
+            9.093199999999932,
+            2.3580040170972514
+          ],
+          [
+            0.20358960922228272,
+            1.5209965796603866,
+            8.5350447813629629
+          ],
+          [
+            0.20358960922228272,
+            9.093199999999932,
+            8.5350447813629629
+          ],
+          [
+            0.20358960922228272,
+            1.5209965796603866,
+            2.3580040170972514
+          ],
+          [
+            0.20358960922228272,
+            9.093199999999932,
+            2.3580040170972514
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -433.69759459716636,
+          -1414.6042400096378,
+          676.13070467108548
+        ],
+        "forward": [
+          0.26629572003465435,
+          0.845982355826368,
+          -0.4619528581161646
+        ],
+        "up": [
+          0.13881737658477131,
+          0.44060207721276212,
+          0.88690447372528292
+        ],
+        "target": [
+          -431.03463739681979,
+          -1406.1444164513741,
+          671.51117608992388
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -2.2842933254340507,
+            -2.5871549737111823,
+            -4.7956659203395464
+          ],
+          "localMaxMeters": [
+            2.7157355403225716,
+            3.5898857905545287,
+            2.776537499999999
+          ],
+          "transform": {
+            "originMeters": [
+              -2.5121459311002892,
+              -5.94788980765178,
+              6.316662499999933
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 853378,
+      "uniqueId": "f7e016f8-abd3-4ed5-8500-9a419490f0d3-000d0582",
+      "name": "3D Solar Study",
+      "isPerspective": false,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          -1298.094606426532,
+          800.02602091673589,
+          550.06345710702021
+        ],
+        "target": [
+          -1290.2799583029623,
+          794.65886900423618,
+          546.88148365443772
+        ],
+        "up": [
+          0.49713485697704979,
+          0.84376346929523283,
+          -0.20228727557926401
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -4.79643925653434,
+          1.5209965796603866,
+          2.3580040170972514
+        ],
+        "max": [
+          0.20358960922228272,
+          9.093199999999932,
+          8.5350447813629629
+        ],
+        "corners": [
+          [
+            -4.79643925653434,
+            1.5209965796603866,
+            8.5350447813629629
+          ],
+          [
+            -4.79643925653434,
+            9.093199999999932,
+            8.5350447813629629
+          ],
+          [
+            -4.79643925653434,
+            1.5209965796603866,
+            2.3580040170972514
+          ],
+          [
+            -4.79643925653434,
+            9.093199999999932,
+            2.3580040170972514
+          ],
+          [
+            0.20358960922228272,
+            1.5209965796603866,
+            8.5350447813629629
+          ],
+          [
+            0.20358960922228272,
+            9.093199999999932,
+            8.5350447813629629
+          ],
+          [
+            0.20358960922228272,
+            1.5209965796603866,
+            2.3580040170972514
+          ],
+          [
+            0.20358960922228272,
+            9.093199999999932,
+            2.3580040170972514
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -1298.094606426532,
+          -550.06345710702021,
+          800.02602091673589
+        ],
+        "forward": [
+          0.78146481235697085,
+          0.31819734525824905,
+          -0.53671519124996558
+        ],
+        "up": [
+          0.49713485697704979,
+          0.20228727557926401,
+          0.84376346929523283
+        ],
+        "target": [
+          -1290.2799583029623,
+          -546.88148365443772,
+          794.65886900423618
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -2.2842933254340507,
+            -2.5871549737111823,
+            -4.7956659203395464
+          ],
+          "localMaxMeters": [
+            2.7157355403225716,
+            3.5898857905545287,
+            2.776537499999999
+          ],
+          "transform": {
+            "originMeters": [
+              -2.5121459311002892,
+              -5.94788980765178,
+              6.316662499999933
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 850643,
+      "uniqueId": "487309ac-3af1-4fab-a7bb-9b30a3910b36-000cfad3",
+      "name": "At Ramp",
+      "isPerspective": true,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          3.732790871971102,
+          1.0115462715775063,
+          -7.8369489013478306
+        ],
+        "target": [
+          7.6894045996051856,
+          1.0115462715775063,
+          1.3470158095108475
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          3.732790871971102,
+          7.8369489013478306,
+          1.0115462715775063
+        ],
+        "forward": [
+          0.39566137276340835,
+          -0.91839647108586786,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "target": [
+          7.6894045996051856,
+          -1.3470158095108475,
+          1.0115462715775063
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      },
+      "farClipMeters": 41.511
+    },
+    {
+      "viewId": 2140762,
+      "uniqueId": "ef8b9a24-5ee1-4a06-92a2-13268dc6414d-0020aa5a",
+      "name": "Camera - Commercial Space L3",
+      "isPerspective": true,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          -15.878325507904758,
+          11.5062,
+          -12.364965682255976
+        ],
+        "target": [
+          -21.777345923551678,
+          11.5062,
+          -4.2902175044004665
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -15.878325507904758,
+          12.364965682255976,
+          11.5062
+        ],
+        "forward": [
+          -0.58990204156469184,
+          -0.807474817785551,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "target": [
+          -21.777345923551678,
+          4.2902175044004665,
+          11.5062
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      },
+      "farClipMeters": 47.178
+    },
+    {
+      "viewId": 2140772,
+      "uniqueId": "ef8b9a24-5ee1-4a06-92a2-13268dc6414d-0020aa64",
+      "name": "Camera - Commercial Space L4",
+      "isPerspective": true,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          -15.878325507904758,
+          15.189200000000001,
+          -12.364965682255976
+        ],
+        "target": [
+          -21.777345923551678,
+          15.189200000000001,
+          -4.2902175044004665
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -15.878325507904758,
+          12.364965682255976,
+          15.189200000000001
+        ],
+        "forward": [
+          -0.58990204156469184,
+          -0.807474817785551,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "target": [
+          -21.777345923551678,
+          4.2902175044004665,
+          15.189200000000001
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      },
+      "farClipMeters": 47.178
+    },
+    {
+      "viewId": 1022218,
+      "uniqueId": "e8f5ed51-3512-4447-8e71-fd65a8d34f77-000f990a",
+      "name": "Camera - Exterior River View",
+      "isPerspective": true,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          17.885045213104551,
+          4.2672,
+          -34.483192279376382
+        ],
+        "target": [
+          13.405024306988086,
+          4.2672,
+          -25.54286719128482
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          17.885045213104551,
+          34.483192279376382,
+          4.2672
+        ],
+        "forward": [
+          -0.44800209061164642,
+          -0.89403250880915641,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "target": [
+          13.405024306988086,
+          25.54286719128482,
+          4.2672
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 2239023,
+      "uniqueId": "1bdb1a99-51fc-45af-9e94-e5ebfb93b925-00222a2f",
+      "name": "Camera - Exterior Street View (Hidden)",
+      "isPerspective": true,
+      "displayStyle": "HLR",
+      "viewerMode": "hiddenLine",
+      "gltf": {
+        "eye": [
+          -16.0671921653812,
+          1.6764000000000001,
+          36.906625862455577
+        ],
+        "target": [
+          -14.201292316133214,
+          1.6764000000000001,
+          27.082247116062685
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -16.0671921653812,
+          -36.906625862455577,
+          1.6764000000000001
+        ],
+        "forward": [
+          0.18658998492479864,
+          0.98243787463928911,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "target": [
+          -14.201292316133214,
+          -27.082247116062685,
+          1.6764000000000001
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 705685,
+      "uniqueId": "e64e615f-7ae6-4ece-8d57-3d13b8984cf7-000ac495",
+      "name": "Camera - Exterior Street View (Real)",
+      "isPerspective": true,
+      "displayStyle": "RealisticWithEdges",
+      "viewerMode": null,
+      "gltf": {
+        "eye": [
+          -16.0671921653812,
+          1.6764000000000001,
+          36.906625862455577
+        ],
+        "target": [
+          -14.201292316133214,
+          1.6764000000000001,
+          27.082247116062685
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -16.0671921653812,
+          -36.906625862455577,
+          1.6764000000000001
+        ],
+        "forward": [
+          0.18658998492479864,
+          0.98243787463928911,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "target": [
+          -14.201292316133214,
+          -27.082247116062685,
+          1.6764000000000001
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 1991000,
+      "uniqueId": "2553438d-cad6-4f49-b241-fd6c178f312b-001e6158",
+      "name": "Camera - Fifth Floor Roof Garden",
+      "isPerspective": true,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          -10.321475228108396,
+          15.626681442386845,
+          1.9752512785260827
+        ],
+        "target": [
+          -8.8384367813764548,
+          15.794101321939046,
+          11.863252469335357
+        ],
+        "up": [
+          -0.0024832492257522215,
+          0.99985984309767517,
+          -0.016556800233605909
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -10.321475228108396,
+          -1.9752512785260827,
+          15.626681442386845
+        ],
+        "forward": [
+          0.1483038446731941,
+          -0.98880011908092746,
+          0.01674198795522
+        ],
+        "up": [
+          -0.0024832492257522215,
+          0.016556800233605909,
+          0.99985984309767517
+        ],
+        "target": [
+          -8.8384367813764548,
+          -11.863252469335357,
+          15.794101321939046
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 2076996,
+      "uniqueId": "7d93bf0a-d1e0-437f-aa07-aef397936d1e-001fb144",
+      "name": "Camera - Unit 304 - Toward Core",
+      "isPerspective": true,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          -7.0053857004495566,
+          7.3695116303030366,
+          -12.199402622263321
+        ],
+        "target": [
+          -10.534433492538684,
+          7.4912742225401292,
+          -2.8436025200656161
+        ],
+        "up": [
+          0.0042973786521907555,
+          0.9999258666077786,
+          -0.011392709309144199
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -7.0053857004495566,
+          12.199402622263321,
+          7.3695116303030366
+        ],
+        "forward": [
+          -0.35290477920891267,
+          -0.93558001021977044,
+          0.012176259223709298
+        ],
+        "up": [
+          0.0042973786521907555,
+          0.011392709309144199,
+          0.9999258666077786
+        ],
+        "target": [
+          -10.534433492538684,
+          2.8436025200656161,
+          7.4912742225401292
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      },
+      "farClipMeters": 19.155
+    },
+    {
+      "viewId": 1021631,
+      "uniqueId": "72cd5026-6fb2-4910-830d-17becedaeda3-000f96bf",
+      "name": "Camera at Kitchen 01",
+      "isPerspective": true,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          -19.665379061100627,
+          -0.14965516610138205,
+          -11.833179832238873
+        ],
+        "target": [
+          -29.064543040674113,
+          -0.68212773257529358,
+          -8.4609121306705344
+        ],
+        "up": [
+          -0.050119070659799245,
+          0.998581358557993,
+          0.017981910262015881
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -19.665379061100627,
+          11.833179832238873,
+          -0.14965516610138205
+        ],
+        "forward": [
+          -0.9399163979573486,
+          -0.33722677015683383,
+          -0.053247256647391154
+        ],
+        "up": [
+          -0.050119070659799245,
+          -0.017981910262015881,
+          0.998581358557993
+        ],
+        "target": [
+          -29.064543040674113,
+          8.4609121306705344,
+          -0.68212773257529358
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      },
+      "farClipMeters": 24.126
+    },
+    {
+      "viewId": 1022194,
+      "uniqueId": "72cd5026-6fb2-4910-830d-17becedaeda3-000f98f2",
+      "name": "Camera at Kitchen 03",
+      "isPerspective": true,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          -27.411299123686668,
+          -0.30035275355874214,
+          -8.6512626433825357
+        ],
+        "target": [
+          -17.605250079295665,
+          -0.31588733981942979,
+          -10.611150603350671
+        ],
+        "up": [
+          0.0015233309856442017,
+          0.99999879338242059,
+          -0.00030446085312189875
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -27.411299123686668,
+          8.6512626433825357,
+          -0.30035275355874214
+        ],
+        "forward": [
+          0.98060490443910009,
+          0.19598879599681357,
+          -0.0015534586260687632
+        ],
+        "up": [
+          0.0015233309856442017,
+          0.00030446085312189875,
+          0.99999879338242059
+        ],
+        "target": [
+          -17.605250079295665,
+          10.611150603350671,
+          -0.31588733981942979
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      },
+      "farClipMeters": 24.126
+    },
+    {
+      "viewId": 607583,
+      "uniqueId": "ea46321a-4f48-48f9-a322-547ef6ee6f6a-0009455f",
+      "name": "Camera fr Above (Realistic) wo Point Cloud",
+      "isPerspective": true,
+      "displayStyle": "RealisticWithEdges",
+      "viewerMode": null,
+      "gltf": {
+        "eye": [
+          21.376525997648777,
+          50.850373746564472,
+          46.104091991962605
+        ],
+        "target": [
+          18.246285721678383,
+          44.551612283360583,
+          38.995843273441963
+        ],
+        "up": [
+          -0.2538528229347779,
+          0.7766955904964159,
+          -0.57645702701196067
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": true,
+        "min": [
+          -112.55215201211318,
+          -20.423043179217924,
+          -91.901420758108117
+        ],
+        "max": [
+          63.692834282943565,
+          141.70903954101584,
+          80.106410001373277
+        ],
+        "corners": [
+          [
+            -112.55215201211318,
+            -20.423043179217924,
+            80.106410001373277
+          ],
+          [
+            -112.55215201211318,
+            141.70903954101584,
+            80.106410001373277
+          ],
+          [
+            -112.55215201211318,
+            -20.423043179217924,
+            -91.901420758108117
+          ],
+          [
+            -112.55215201211318,
+            141.70903954101584,
+            -91.901420758108117
+          ],
+          [
+            63.692834282943565,
+            -20.423043179217924,
+            80.106410001373277
+          ],
+          [
+            63.692834282943565,
+            141.70903954101584,
+            80.106410001373277
+          ],
+          [
+            63.692834282943565,
+            -20.423043179217924,
+            -91.901420758108117
+          ],
+          [
+            63.692834282943565,
+            141.70903954101584,
+            -91.901420758108117
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          21.376525997648777,
+          -46.104091991962605,
+          50.850373746564472
+        ],
+        "forward": [
+          -0.31302402759703929,
+          0.71082487185206455,
+          -0.62987614632038891
+        ],
+        "up": [
+          -0.2538528229347779,
+          0.57645702701196067,
+          0.7766955904964159
+        ],
+        "target": [
+          18.246285721678383,
+          -38.995843273441963,
+          44.551612283360583
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": true,
+          "localMinMeters": [
+            -132.30495557823991,
+            -7.74719827667129,
+            36.569161801250623
+          ],
+          "localMaxMeters": [
+            43.940030716816828,
+            164.26063248281011,
+            198.7012445214844
+          ],
+          "transform": {
+            "originMeters": [
+              19.752803566126737,
+              -72.359211724701993,
+              -56.992204980468543
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 2033672,
+      "uniqueId": "ece1da13-827a-4be8-a471-e96658d312f0-001f0808",
+      "name": "Camera in Stair 3 - Parking Level",
+      "isPerspective": true,
+      "displayStyle": "HLR",
+      "viewerMode": "hiddenLine",
+      "gltf": {
+        "eye": [
+          14.939542483664111,
+          -2.532452012188338,
+          5.8043570716536372
+        ],
+        "target": [
+          12.092882844524128,
+          -2.532452012188338,
+          -3.7819106535296854
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          14.939542483664111,
+          -5.8043570716536372,
+          -2.532452012188338
+        ],
+        "forward": [
+          -0.28466596391399829,
+          0.95862677251833217,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "target": [
+          12.092882844524128,
+          3.7819106535296854,
+          -2.532452012188338
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      },
+      "farClipMeters": 14.829
+    },
+    {
+      "viewId": 1647029,
+      "uniqueId": "29948af7-066b-44c9-b460-4e3a3567113b-001921b5",
+      "name": "Coord - Arch Floors",
+      "isPerspective": false,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          6.8205475006189067,
+          17.053252430351275,
+          40.506061261997949
+        ],
+        "target": [
+          1.5298902024120702,
+          12.594605415493078,
+          33.28599116885988
+        ],
+        "up": [
+          -0.26353662924009891,
+          0.89510036753928368,
+          -0.35964395877006727
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          10.774020915512887,
+          -0.3048,
+          0.86261770724627085
+        ],
+        "max": [
+          16.82073670230692,
+          3.7243983392853641,
+          10.774643017021077
+        ],
+        "corners": [
+          [
+            10.774020915512887,
+            -0.3048,
+            10.774643017021077
+          ],
+          [
+            10.774020915512887,
+            3.7243983392853641,
+            10.774643017021077
+          ],
+          [
+            10.774020915512887,
+            -0.3048,
+            0.86261770724627085
+          ],
+          [
+            10.774020915512887,
+            3.7243983392853641,
+            0.86261770724627085
+          ],
+          [
+            16.82073670230692,
+            -0.3048,
+            10.774643017021077
+          ],
+          [
+            16.82073670230692,
+            3.7243983392853641,
+            10.774643017021077
+          ],
+          [
+            16.82073670230692,
+            -0.3048,
+            0.86261770724627085
+          ],
+          [
+            16.82073670230692,
+            3.7243983392853641,
+            0.86261770724627085
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          6.8205475006189067,
+          -40.506061261997949,
+          17.053252430351275
+        ],
+        "forward": [
+          -0.52906572982068367,
+          0.72200700931380735,
+          -0.44586470148581986
+        ],
+        "up": [
+          -0.26353662924009891,
+          0.35964395877006727,
+          0.89510036753928368
+        ],
+        "target": [
+          1.5298902024120702,
+          -33.28599116885988,
+          12.594605415493078
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -2.5165290844871198,
+            -7.77475916339792,
+            -1.5732975907760882
+          ],
+          "localMaxMeters": [
+            3.5301867023069158,
+            2.1372661463768865,
+            2.4559007485092756
+          ],
+          "transform": {
+            "originMeters": [
+              13.290550000000007,
+              -2.9998838536231576,
+              1.2684975907760883
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 2117479,
+      "uniqueId": "c7617e2a-b174-4d1e-a3a1-fb5d6a5b20db-00204f67",
+      "name": "Coord - Arch Floors & Walls",
+      "isPerspective": false,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          6.8205475006189067,
+          17.053252430351275,
+          40.506061261997949
+        ],
+        "target": [
+          1.5298902024120702,
+          12.594605415493078,
+          33.28599116885988
+        ],
+        "up": [
+          -0.26353662924009891,
+          0.89510036753928368,
+          -0.35964395877006727
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          10.774020915512887,
+          -0.3048,
+          0.86261770724627085
+        ],
+        "max": [
+          16.82073670230692,
+          3.7243983392853641,
+          10.774643017021077
+        ],
+        "corners": [
+          [
+            10.774020915512887,
+            -0.3048,
+            10.774643017021077
+          ],
+          [
+            10.774020915512887,
+            3.7243983392853641,
+            10.774643017021077
+          ],
+          [
+            10.774020915512887,
+            -0.3048,
+            0.86261770724627085
+          ],
+          [
+            10.774020915512887,
+            3.7243983392853641,
+            0.86261770724627085
+          ],
+          [
+            16.82073670230692,
+            -0.3048,
+            10.774643017021077
+          ],
+          [
+            16.82073670230692,
+            3.7243983392853641,
+            10.774643017021077
+          ],
+          [
+            16.82073670230692,
+            -0.3048,
+            0.86261770724627085
+          ],
+          [
+            16.82073670230692,
+            3.7243983392853641,
+            0.86261770724627085
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          6.8205475006189067,
+          -40.506061261997949,
+          17.053252430351275
+        ],
+        "forward": [
+          -0.52906572982068367,
+          0.72200700931380735,
+          -0.44586470148581986
+        ],
+        "up": [
+          -0.26353662924009891,
+          0.35964395877006727,
+          0.89510036753928368
+        ],
+        "target": [
+          1.5298902024120702,
+          -33.28599116885988,
+          12.594605415493078
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -2.5165290844871198,
+            -7.77475916339792,
+            -1.5732975907760882
+          ],
+          "localMaxMeters": [
+            3.5301867023069158,
+            2.1372661463768865,
+            2.4559007485092756
+          ],
+          "transform": {
+            "originMeters": [
+              13.290550000000007,
+              -2.9998838536231576,
+              1.2684975907760883
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 1665022,
+      "uniqueId": "e04e969e-4680-4a0f-b085-592fbbbb7b9f-001967fe",
+      "name": "Coord - Arch Lighting",
+      "isPerspective": false,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          -5.4383604116887039,
+          18.677563926318843,
+          42.048616059646569
+        ],
+        "target": [
+          -8.4670870697499439,
+          13.870939611569867,
+          33.81920675352908
+        ],
+        "up": [
+          -0.16601501171029517,
+          0.87690571156119146,
+          -0.45108246354540454
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          10.774020915512887,
+          -0.3048,
+          0.86261770724627085
+        ],
+        "max": [
+          16.82073670230692,
+          3.7243983392853641,
+          10.774643017021077
+        ],
+        "corners": [
+          [
+            10.774020915512887,
+            -0.3048,
+            10.774643017021077
+          ],
+          [
+            10.774020915512887,
+            3.7243983392853641,
+            10.774643017021077
+          ],
+          [
+            10.774020915512887,
+            -0.3048,
+            0.86261770724627085
+          ],
+          [
+            10.774020915512887,
+            3.7243983392853641,
+            0.86261770724627085
+          ],
+          [
+            16.82073670230692,
+            -0.3048,
+            10.774643017021077
+          ],
+          [
+            16.82073670230692,
+            3.7243983392853641,
+            10.774643017021077
+          ],
+          [
+            16.82073670230692,
+            -0.3048,
+            0.86261770724627085
+          ],
+          [
+            16.82073670230692,
+            3.7243983392853641,
+            0.86261770724627085
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -5.4383604116887039,
+          -42.048616059646569,
+          18.677563926318843
+        ],
+        "forward": [
+          -0.30287266580612404,
+          0.822940930611749,
+          -0.48066243147489768
+        ],
+        "up": [
+          -0.16601501171029517,
+          0.45108246354540454,
+          0.87690571156119146
+        ],
+        "target": [
+          -8.4670870697499439,
+          -33.81920675352908,
+          13.870939611569867
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -2.5165290844871198,
+            -7.77475916339792,
+            -1.5732975907760882
+          ],
+          "localMaxMeters": [
+            3.5301867023069158,
+            2.1372661463768865,
+            2.4559007485092756
+          ],
+          "transform": {
+            "originMeters": [
+              13.290550000000007,
+              -2.9998838536231576,
+              1.2684975907760883
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 2265711,
+      "uniqueId": "0cb4bdca-0f32-466f-96e9-e4d6ddcd1b9b-0022926f",
+      "name": "Coord - Arch Residential Cores",
+      "isPerspective": false,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          92.316708349200113,
+          8.2460978046724,
+          -33.393465385244795
+        ],
+        "target": [
+          93.962207123769019,
+          3.3379670161999933,
+          -41.949316362566776
+        ],
+        "up": [
+          0.092696529160535682,
+          0.87126489750964509,
+          -0.48198011561588072
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          6.680200000000073,
+          5.43559999999993,
+          3.2639000000002629
+        ],
+        "max": [
+          8.28309269783871,
+          14.020799999999932,
+          4.4831000000002676
+        ],
+        "corners": [
+          [
+            6.680200000000073,
+            5.43559999999993,
+            4.4831000000002676
+          ],
+          [
+            6.680200000000073,
+            14.020799999999932,
+            4.4831000000002676
+          ],
+          [
+            6.680200000000073,
+            5.43559999999993,
+            3.2639000000002629
+          ],
+          [
+            6.680200000000073,
+            14.020799999999932,
+            3.2639000000002629
+          ],
+          [
+            8.28309269783871,
+            5.43559999999993,
+            4.4831000000002676
+          ],
+          [
+            8.28309269783871,
+            14.020799999999932,
+            4.4831000000002676
+          ],
+          [
+            8.28309269783871,
+            5.43559999999993,
+            3.2639000000002629
+          ],
+          [
+            8.28309269783871,
+            14.020799999999932,
+            3.2639000000002629
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          92.316708349200113,
+          33.393465385244795,
+          8.2460978046724
+        ],
+        "forward": [
+          0.16454987745689079,
+          0.85558509773219782,
+          -0.49081307884724074
+        ],
+        "up": [
+          0.092696529160535682,
+          0.48198011561588072,
+          0.87126489750964509
+        ],
+        "target": [
+          93.962207123769019,
+          41.949316362566776,
+          3.3379670161999933
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -0.6096000000000017,
+            -0.60960000000000225,
+            -4.2926000000000011
+          ],
+          "localMaxMeters": [
+            0.99329269783863527,
+            0.60960000000000225,
+            4.2926000000000011
+          ],
+          "transform": {
+            "originMeters": [
+              7.2898000000000751,
+              -3.8735000000002651,
+              9.72819999999993
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 1962608,
+      "uniqueId": "afdfbf8b-89a6-499e-944e-8f13c5a4bf8a-001df270",
+      "name": "Coord - Arch Roofs",
+      "isPerspective": false,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          6.8205475006189067,
+          17.053252430351275,
+          40.506061261997949
+        ],
+        "target": [
+          1.5298902024120702,
+          12.594605415493078,
+          33.28599116885988
+        ],
+        "up": [
+          -0.26353662924009891,
+          0.89510036753928368,
+          -0.35964395877006727
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          10.774020915512887,
+          -0.3048,
+          0.86261770724627085
+        ],
+        "max": [
+          16.82073670230692,
+          3.7243983392853641,
+          10.774643017021077
+        ],
+        "corners": [
+          [
+            10.774020915512887,
+            -0.3048,
+            10.774643017021077
+          ],
+          [
+            10.774020915512887,
+            3.7243983392853641,
+            10.774643017021077
+          ],
+          [
+            10.774020915512887,
+            -0.3048,
+            0.86261770724627085
+          ],
+          [
+            10.774020915512887,
+            3.7243983392853641,
+            0.86261770724627085
+          ],
+          [
+            16.82073670230692,
+            -0.3048,
+            10.774643017021077
+          ],
+          [
+            16.82073670230692,
+            3.7243983392853641,
+            10.774643017021077
+          ],
+          [
+            16.82073670230692,
+            -0.3048,
+            0.86261770724627085
+          ],
+          [
+            16.82073670230692,
+            3.7243983392853641,
+            0.86261770724627085
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          6.8205475006189067,
+          -40.506061261997949,
+          17.053252430351275
+        ],
+        "forward": [
+          -0.52906572982068367,
+          0.72200700931380735,
+          -0.44586470148581986
+        ],
+        "up": [
+          -0.26353662924009891,
+          0.35964395877006727,
+          0.89510036753928368
+        ],
+        "target": [
+          1.5298902024120702,
+          -33.28599116885988,
+          12.594605415493078
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -2.5165290844871198,
+            -7.77475916339792,
+            -1.5732975907760882
+          ],
+          "localMaxMeters": [
+            3.5301867023069158,
+            2.1372661463768865,
+            2.4559007485092756
+          ],
+          "transform": {
+            "originMeters": [
+              13.290550000000007,
+              -2.9998838536231576,
+              1.2684975907760883
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 1647051,
+      "uniqueId": "29948af7-066b-44c9-b460-4e3a3567113b-001921cb",
+      "name": "Coord - Arch Stairs",
+      "isPerspective": false,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          -12.933141608705482,
+          9.5450211168222356,
+          44.22893602006927
+        ],
+        "target": [
+          -15.339543790911403,
+          6.3967090783986045,
+          35.047576651969607
+        ],
+        "up": [
+          -0.079820086396618764,
+          0.94914767717524784,
+          -0.30454464487241917
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          2.9644981134474917,
+          -1.3589,
+          1.0541000000004552
+        ],
+        "max": [
+          6.1140981134474925,
+          -0.24359135218368971,
+          2.2542500000004617
+        ],
+        "corners": [
+          [
+            2.9644981134474917,
+            -1.3589,
+            2.2542500000004617
+          ],
+          [
+            2.9644981134474917,
+            -0.24359135218368971,
+            2.2542500000004617
+          ],
+          [
+            2.9644981134474917,
+            -1.3589,
+            1.0541000000004552
+          ],
+          [
+            2.9644981134474917,
+            -0.24359135218368971,
+            1.0541000000004552
+          ],
+          [
+            6.1140981134474925,
+            -1.3589,
+            2.2542500000004617
+          ],
+          [
+            6.1140981134474925,
+            -0.24359135218368971,
+            2.2542500000004617
+          ],
+          [
+            6.1140981134474925,
+            -1.3589,
+            1.0541000000004552
+          ],
+          [
+            6.1140981134474925,
+            -0.24359135218368971,
+            1.0541000000004552
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -12.933141608705482,
+          -44.22893602006927,
+          9.5450211168222356
+        ],
+        "forward": [
+          -0.24064021822059209,
+          0.9181359368099663,
+          -0.31483120384236313
+        ],
+        "up": [
+          -0.079820086396618764,
+          0.30454464487241917,
+          0.94914767717524784
+        ],
+        "target": [
+          -15.339543790911403,
+          -35.047576651969607,
+          6.3967090783986045
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -1.5748000000000004,
+            -0.60007500000000324,
+            -0.55765432390815517
+          ],
+          "localMaxMeters": [
+            1.5748000000000004,
+            0.60007500000000324,
+            0.55765432390815517
+          ],
+          "transform": {
+            "originMeters": [
+              4.5392981134474919,
+              -1.6541750000004587,
+              -0.80124567609184483
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 1647017,
+      "uniqueId": "29948af7-066b-44c9-b460-4e3a3567113b-001921a9",
+      "name": "Coord - Arch Walls",
+      "isPerspective": false,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          9.6681316867486036,
+          -8.0038354886012684,
+          -39.795939562401088
+        ],
+        "target": [
+          7.7572385991486366,
+          -15.890203654801267,
+          -45.640054957814662
+        ],
+        "up": [
+          -0.24509682397962376,
+          0.61485931030722207,
+          -0.74958360134385849
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -34.12966250000003,
+          12.500842878203166,
+          -2.2617595535333921
+        ],
+        "max": [
+          17.243424999999988,
+          19.659600000000538,
+          1.6002000000000536
+        ],
+        "corners": [
+          [
+            -34.12966250000003,
+            12.500842878203166,
+            1.6002000000000536
+          ],
+          [
+            -34.12966250000003,
+            19.659600000000538,
+            1.6002000000000536
+          ],
+          [
+            -34.12966250000003,
+            12.500842878203166,
+            -2.2617595535333921
+          ],
+          [
+            -34.12966250000003,
+            19.659600000000538,
+            -2.2617595535333921
+          ],
+          [
+            17.243424999999988,
+            12.500842878203166,
+            1.6002000000000536
+          ],
+          [
+            17.243424999999988,
+            19.659600000000538,
+            1.6002000000000536
+          ],
+          [
+            17.243424999999988,
+            12.500842878203166,
+            -2.2617595535333921
+          ],
+          [
+            17.243424999999988,
+            19.659600000000538,
+            -2.2617595535333921
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          9.6681316867486036,
+          39.795939562401088,
+          -8.0038354886012684
+        ],
+        "forward": [
+          -0.19108930875999672,
+          0.58441153954135727,
+          -0.78863681661999985
+        ],
+        "up": [
+          -0.24509682397962376,
+          0.74958360134385849,
+          0.61485931030722207
+        ],
+        "target": [
+          7.7572385991486366,
+          45.640054957814662,
+          -15.890203654801267
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -25.686543750000009,
+            -1.0872189038285049,
+            -4.11075712179707
+          ],
+          "localMaxMeters": [
+            25.686543750000009,
+            2.7747406497049409,
+            3.0480000000003034
+          ],
+          "transform": {
+            "originMeters": [
+              -8.4431187500000213,
+              -0.51298109617154863,
+              16.611600000000234
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 789584,
+      "uniqueId": "1f7f1eea-b08d-416f-9e1c-b079e9c46b83-000c0c50",
+      "name": "Cutaway - Stair 1",
+      "isPerspective": false,
+      "displayStyle": "HLR",
+      "viewerMode": "hiddenLine",
+      "gltf": {
+        "eye": [
+          -36.961981911856753,
+          17.907104758331535,
+          2.6003123366610508
+        ],
+        "target": [
+          -28.695318211480817,
+          12.831113047160223,
+          5.0285996781853113
+        ],
+        "up": [
+          0.487022293836679,
+          0.86159333880967381,
+          0.14306014058730065
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": true,
+        "min": [
+          -32.6608992756443,
+          -6.1955251890440621,
+          -13.230964590455208
+        ],
+        "max": [
+          -30.256205962151203,
+          23.04900419429946,
+          -5.55105400809508
+        ],
+        "corners": [
+          [
+            -32.6608992756443,
+            -6.1955251890440621,
+            -5.55105400809508
+          ],
+          [
+            -32.6608992756443,
+            23.04900419429946,
+            -5.55105400809508
+          ],
+          [
+            -32.6608992756443,
+            -6.1955251890440621,
+            -13.230964590455208
+          ],
+          [
+            -32.6608992756443,
+            23.04900419429946,
+            -13.230964590455208
+          ],
+          [
+            -30.256205962151203,
+            -6.1955251890440621,
+            -5.55105400809508
+          ],
+          [
+            -30.256205962151203,
+            23.04900419429946,
+            -5.55105400809508
+          ],
+          [
+            -30.256205962151203,
+            -6.1955251890440621,
+            -13.230964590455208
+          ],
+          [
+            -30.256205962151203,
+            23.04900419429946,
+            -13.230964590455208
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -36.961981911856753,
+          -2.6003123366610508,
+          17.907104758331535
+        ],
+        "forward": [
+          0.82666637003759369,
+          -0.24282873415242603,
+          -0.50759917111713126
+        ],
+        "up": [
+          0.487022293836679,
+          -0.14306014058730065,
+          0.86159333880967381
+        ],
+        "target": [
+          -28.695318211480817,
+          -5.0285996781853113,
+          12.831113047160223
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": true,
+          "localMinMeters": [
+            9.6838814644219369,
+            -3.7773163409432695,
+            -14.336225189044024
+          ],
+          "localMaxMeters": [
+            12.088574777915031,
+            3.9025942414168591,
+            14.908304194299498
+          ],
+          "transform": {
+            "originMeters": [
+              -42.344780740066234,
+              9.32837034903835,
+              8.1406999999999616
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 789453,
+      "uniqueId": "1f7f1eea-b08d-416f-9e1c-b079e9c46b83-000c0bcd",
+      "name": "Cutaway - Stair 2",
+      "isPerspective": false,
+      "displayStyle": "HLR",
+      "viewerMode": "hiddenLine",
+      "gltf": {
+        "eye": [
+          -12.861171138678802,
+          14.232745541049463,
+          -6.4653103468682813
+        ],
+        "target": [
+          -4.4170148337903328,
+          10.600703501926077,
+          -2.527735595240987
+        ],
+        "up": [
+          0.32917479829020019,
+          0.93170956110818381,
+          0.15349672931434605
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": true,
+        "min": [
+          -14.260973389005079,
+          -5.980490524275913,
+          -13.266583138241934
+        ],
+        "max": [
+          -11.666175483398831,
+          23.477312260190004,
+          -5.4069862719282664
+        ],
+        "corners": [
+          [
+            -14.260973389005079,
+            -5.980490524275913,
+            -5.4069862719282664
+          ],
+          [
+            -14.260973389005079,
+            23.477312260190004,
+            -5.4069862719282664
+          ],
+          [
+            -14.260973389005079,
+            -5.980490524275913,
+            -13.266583138241934
+          ],
+          [
+            -14.260973389005079,
+            23.477312260190004,
+            -13.266583138241934
+          ],
+          [
+            -11.666175483398831,
+            -5.980490524275913,
+            -5.4069862719282664
+          ],
+          [
+            -11.666175483398831,
+            23.477312260190004,
+            -5.4069862719282664
+          ],
+          [
+            -11.666175483398831,
+            -5.980490524275913,
+            -13.266583138241934
+          ],
+          [
+            -11.666175483398831,
+            23.477312260190004,
+            -13.266583138241934
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -12.861171138678802,
+          6.4653103468682813,
+          14.232745541049463
+        ],
+        "forward": [
+          0.844415630488847,
+          -0.39375747516272941,
+          -0.3632042039123386
+        ],
+        "up": [
+          0.32917479829020019,
+          -0.15349672931434605,
+          0.93170956110818381
+        ],
+        "target": [
+          -4.4170148337903328,
+          2.527735595240987,
+          10.600703501926077
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": true,
+          "localMinMeters": [
+            9.865398712359319,
+            -2.3274798537408548,
+            -14.121190524275875
+          ],
+          "localMaxMeters": [
+            12.460196617965568,
+            5.5321170125728143,
+            15.336612260190043
+          ],
+          "transform": {
+            "originMeters": [
+              -24.1263721013644,
+              7.7344661256691207,
+              8.1406999999999616
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 686323,
+      "uniqueId": "ba8abc87-1993-4a27-9c7e-28f6d5ef2e36-000a78f3",
+      "name": "Cutaway - Stair 3",
+      "isPerspective": false,
+      "displayStyle": "HLR",
+      "viewerMode": "hiddenLine",
+      "gltf": {
+        "eye": [
+          188.62251509281313,
+          78.793267095792359,
+          54.926304105421394
+        ],
+        "target": [
+          179.70821352667477,
+          75.412081916778078,
+          51.909217037874754
+        ],
+        "up": [
+          -0.32027192697941081,
+          0.94110353726470608,
+          -0.10839753196799681
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": true,
+        "min": [
+          12.279125884989929,
+          -5.9886440642220116,
+          -1.1660286324366143
+        ],
+        "max": [
+          14.863740529381074,
+          23.548767764086271,
+          9.8982053927090146
+        ],
+        "corners": [
+          [
+            12.279125884989929,
+            -5.9886440642220116,
+            9.8982053927090146
+          ],
+          [
+            12.279125884989929,
+            23.548767764086271,
+            9.8982053927090146
+          ],
+          [
+            12.279125884989929,
+            -5.9886440642220116,
+            -1.1660286324366143
+          ],
+          [
+            12.279125884989929,
+            23.548767764086271,
+            -1.1660286324366143
+          ],
+          [
+            14.863740529381074,
+            -5.9886440642220116,
+            9.8982053927090146
+          ],
+          [
+            14.863740529381074,
+            23.548767764086271,
+            9.8982053927090146
+          ],
+          [
+            14.863740529381074,
+            -5.9886440642220116,
+            -1.1660286324366143
+          ],
+          [
+            14.863740529381074,
+            23.548767764086271,
+            -1.1660286324366143
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          188.62251509281313,
+          -54.926304105421394,
+          78.793267095792359
+        ],
+        "forward": [
+          -0.89143015661383718,
+          0.30170870675466394,
+          -0.33811851790142755
+        ],
+        "up": [
+          -0.32027192697941081,
+          0.10839753196799681,
+          0.94110353726470608
+        ],
+        "target": [
+          179.70821352667477,
+          -51.909217037874754,
+          75.412081916778078
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": true,
+          "localMinMeters": [
+            8.820106388648119,
+            -5.5321170125728143,
+            -14.129344064221973
+          ],
+          "localMaxMeters": [
+            11.404721033039266,
+            5.5321170125728143,
+            15.408067764086308
+          ],
+          "transform": {
+            "originMeters": [
+              3.4590194963418082,
+              -4.3660883801361994,
+              8.1406999999999616
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 1413473,
+      "uniqueId": "95941d7e-1231-48bf-8dc6-388aed50c3b5-00159161",
+      "name": "Green Roof - By Stair 1",
+      "isPerspective": true,
+      "displayStyle": "RealisticWithEdges",
+      "viewerMode": null,
+      "gltf": {
+        "eye": [
+          -30.021138867553574,
+          19.608799999999935,
+          -6.3462658617351382
+        ],
+        "target": [
+          -20.126320401297022,
+          19.608799999999935,
+          -4.8996949095076561
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -30.021138867553574,
+          6.3462658617351382,
+          19.608799999999935
+        ],
+        "forward": [
+          0.9894818466256553,
+          -0.14465709522274819,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "target": [
+          -20.126320401297022,
+          4.8996949095076561,
+          19.608799999999935
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      },
+      "farClipMeters": 131.199
+    },
+    {
+      "viewId": 851667,
+      "uniqueId": "487309ac-3af1-4fab-a7bb-9b30a3910b36-000cfed3",
+      "name": "Loft Unit",
+      "isPerspective": true,
+      "displayStyle": "HLR",
+      "viewerMode": "hiddenLine",
+      "gltf": {
+        "eye": [
+          0.56080757440438433,
+          12.393236660644463,
+          9.0465170353893356
+        ],
+        "target": [
+          -2.6979546336881972,
+          11.36482937844452,
+          -0.35150655114340346
+        ],
+        "up": [
+          -0.033691988310596992,
+          0.99469783583718607,
+          -0.097165144493781011
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          0.56080757440438433,
+          -9.0465170353893356,
+          12.393236660644463
+        ],
+        "forward": [
+          -0.32587622080925815,
+          0.93980235865327388,
+          -0.10284072821999435
+        ],
+        "up": [
+          -0.033691988310596992,
+          0.097165144493781011,
+          0.99469783583718607
+        ],
+        "target": [
+          -2.6979546336881972,
+          0.35150655114340346,
+          11.36482937844452
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      },
+      "farClipMeters": 20.732
+    },
+    {
+      "viewId": 851721,
+      "uniqueId": "487309ac-3af1-4fab-a7bb-9b30a3910b36-000cff09",
+      "name": "Residential Lobby",
+      "isPerspective": true,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          0.45159159959641515,
+          1.9120803664147656,
+          8.678107879227797
+        ],
+        "target": [
+          -4.1776518538899614,
+          1.9120803664147656,
+          -0.18587006796687788
+        ],
+        "up": [
+          -1.4887385706199182E-18,
+          1.0,
+          7.7749892012942764E-19
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          0.45159159959641515,
+          -8.678107879227797,
+          1.9120803664147656
+        ],
+        "forward": [
+          -0.46292434534863758,
+          0.88639779471946756,
+          0.0
+        ],
+        "up": [
+          -1.4887385706199182E-18,
+          -7.7749892012942764E-19,
+          1.0
+        ],
+        "target": [
+          -4.1776518538899614,
+          0.18587006796687788,
+          1.9120803664147656
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      },
+      "farClipMeters": 34.301
+    },
+    {
+      "viewId": 1069272,
+      "uniqueId": "55e68009-67e5-47f1-bde4-a1104ad548a8-001050d8",
+      "name": "Rooftop Seating Looking toward bandstand",
+      "isPerspective": true,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          -3.6750724415912641,
+          18.822031914938936,
+          -2.1026490083254257
+        ],
+        "target": [
+          -3.6750724415912797,
+          17.394449767966194,
+          7.7949269178114733
+        ],
+        "up": [
+          -2.2605851972574983E-16,
+          0.9897575926136899,
+          0.14275821469727434
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -3.6750724415912641,
+          2.1026490083254257,
+          18.822031914938936
+        ],
+        "forward": [
+          -1.5480232728621002E-15,
+          -0.9897575926136899,
+          -0.14275821469727434
+        ],
+        "up": [
+          -2.2605851972574983E-16,
+          -0.14275821469727434,
+          0.9897575926136899
+        ],
+        "target": [
+          -3.6750724415912797,
+          -7.7949269178114733,
+          17.394449767966194
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      },
+      "farClipMeters": 26.946
+    },
+    {
+      "viewId": 851735,
+      "uniqueId": "487309ac-3af1-4fab-a7bb-9b30a3910b36-000cff17",
+      "name": "Spiral Stair Loft",
+      "isPerspective": true,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          -3.4389188715573491,
+          17.52423537546564,
+          -7.2449042837559272
+        ],
+        "target": [
+          -5.70317977274194,
+          9.175398672337332,
+          -12.261880292853878
+        ],
+        "up": [
+          -0.34344180108788197,
+          0.55042643200065944,
+          -0.760972057450558
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -3.4389188715573491,
+          7.2449042837559272,
+          17.52423537546564
+        ],
+        "forward": [
+          -0.2264260901184591,
+          0.50169760090979509,
+          -0.83488367031283073
+        ],
+        "up": [
+          -0.34344180108788197,
+          0.760972057450558,
+          0.55042643200065944
+        ],
+        "target": [
+          -5.70317977274194,
+          12.261880292853878,
+          9.175398672337332
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      },
+      "farClipMeters": 10.015
+    },
+    {
+      "viewId": 1435945,
+      "uniqueId": "4a1f8090-de71-4b19-befb-d326bf245a12-0015e929",
+      "name": "Unit 302 - Toward Interior",
+      "isPerspective": true,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          -14.573470414287151,
+          7.4848641797502111,
+          8.3464383943507414
+        ],
+        "target": [
+          -8.2426544037341678,
+          7.4848641797502111,
+          0.60558775372176576
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -14.573470414287151,
+          -8.3464383943507414,
+          7.4848641797502111
+        ],
+        "forward": [
+          0.63308160105529832,
+          0.77408506406289757,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "target": [
+          -8.2426544037341678,
+          -0.60558775372176576,
+          7.4848641797502111
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      },
+      "farClipMeters": 23.451
+    },
+    {
+      "viewId": 1435931,
+      "uniqueId": "ca467f11-815a-4eba-aa8d-e17643c8d8a8-0015e91b",
+      "name": "Unit 302 - Toward Windows",
+      "isPerspective": true,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          -7.47242142685663,
+          7.821414036019541,
+          3.7071787321040079
+        ],
+        "target": [
+          -16.312958275178961,
+          7.4409883530467313,
+          8.365524418416884
+        ],
+        "up": [
+          -0.033656035631688994,
+          0.9992761194971822,
+          0.0177343809650003
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -7.47242142685663,
+          -3.7071787321040079,
+          7.821414036019541
+        ],
+        "forward": [
+          -0.884053684832233,
+          -0.46583456863128758,
+          -0.038042568297280935
+        ],
+        "up": [
+          -0.033656035631688994,
+          -0.0177343809650003,
+          0.9992761194971822
+        ],
+        "target": [
+          -16.312958275178961,
+          -8.365524418416884,
+          7.4409883530467313
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      },
+      "farClipMeters": 23.451
+    },
+    {
+      "viewId": 2141690,
+      "uniqueId": "16db3741-dea8-4da9-b119-e964178cf1d7-0020adfa",
+      "name": "WV_3D Beam Wraps",
+      "isPerspective": false,
+      "displayStyle": "HLR",
+      "viewerMode": "hiddenLine",
+      "gltf": {
+        "eye": [
+          0.08668843219403724,
+          19.707611247332519,
+          14.89124397032713
+        ],
+        "target": [
+          -7.0066053981528365,
+          16.471527616903522,
+          8.62921990671699
+        ],
+        "up": [
+          -0.24259889646086685,
+          0.94619111566781,
+          -0.21416850391053052
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -36.715382192531195,
+          -7.8468401043604095,
+          -18.327695272235914
+        ],
+        "max": [
+          -14.671051033734718,
+          22.937795272235849,
+          11.545895272235958
+        ],
+        "corners": [
+          [
+            -14.671051033734718,
+            -7.8468401043604095,
+            -18.327695272235875
+          ],
+          [
+            -14.671051033734718,
+            22.937795272235849,
+            -18.327695272235875
+          ],
+          [
+            -14.671051033734768,
+            -7.8468401043604095,
+            11.545895272235958
+          ],
+          [
+            -14.671051033734768,
+            22.937795272235849,
+            11.545895272235958
+          ],
+          [
+            -36.715382192531145,
+            -7.8468401043604095,
+            -18.327695272235914
+          ],
+          [
+            -36.715382192531145,
+            22.937795272235849,
+            -18.327695272235914
+          ],
+          [
+            -36.715382192531195,
+            -7.8468401043604095,
+            11.545895272235921
+          ],
+          [
+            -36.715382192531195,
+            22.937795272235849,
+            11.545895272235921
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          0.08668843219403724,
+          -14.89124397032713,
+          19.707611247332519
+        ],
+        "forward": [
+          -0.7093293830346874,
+          0.626202406361014,
+          -0.32360836304289986
+        ],
+        "up": [
+          -0.24259889646086685,
+          0.21416850391053052,
+          0.94619111566781
+        ],
+        "target": [
+          -7.0066053981528365,
+          -8.62921990671699,
+          16.471527616903522
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -14.673286608823531,
+            -14.518102365974785,
+            -16.127240104360375
+          ],
+          "localMaxMeters": [
+            7.3710445499728934,
+            15.355488178497049,
+            14.657395272235885
+          ],
+          "transform": {
+            "originMeters": [
+              -29.344337642558273,
+              3.8095929062611149,
+              8.2803999999999647
+            ],
+            "basisX": [
+              -1.0,
+              1.6404129388966858E-15,
+              0.0
+            ],
+            "basisY": [
+              -1.6404129388966858E-15,
+              -1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 1296841,
+      "uniqueId": "7b276db5-6208-405d-9537-3c117d21bc7e-0013c9c9",
+      "name": "WV_3D Concrete Walls Only",
+      "isPerspective": false,
+      "displayStyle": "HLR",
+      "viewerMode": "hiddenLine",
+      "gltf": {
+        "eye": [
+          444.85312365519917,
+          1009.3989828849029,
+          1167.5414585849471
+        ],
+        "target": [
+          442.3991319544408,
+          1002.7164511457332,
+          1160.5185180122526
+        ],
+        "up": [
+          -0.22029118394948877,
+          0.74393392366416966,
+          -0.63089944642214268
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -6.6835020000012628,
+          -1.3842999999999996,
+          6.5650256155091178
+        ],
+        "max": [
+          23.522987360732849,
+          5.308600000000002,
+          10.845159025144653
+        ],
+        "corners": [
+          [
+            -6.6835020000012628,
+            -1.3842999999999996,
+            10.845159025144653
+          ],
+          [
+            -6.6835020000012628,
+            5.308600000000002,
+            10.845159025144653
+          ],
+          [
+            -6.6835020000012628,
+            -1.3842999999999996,
+            6.5650256155091178
+          ],
+          [
+            -6.6835020000012628,
+            5.308600000000002,
+            6.5650256155091178
+          ],
+          [
+            23.522987360732849,
+            -1.3842999999999996,
+            10.845159025144653
+          ],
+          [
+            23.522987360732849,
+            5.308600000000002,
+            10.845159025144653
+          ],
+          [
+            23.522987360732849,
+            -1.3842999999999996,
+            6.5650256155091178
+          ],
+          [
+            23.522987360732849,
+            5.308600000000002,
+            6.5650256155091178
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          444.85312365519917,
+          -1167.5414585849471,
+          1009.3989828849029
+        ],
+        "forward": [
+          -0.24539917007583686,
+          0.70229405726945149,
+          -0.66825317391696915
+        ],
+        "up": [
+          -0.22029118394948877,
+          0.63089944642214268,
+          0.74393392366416966
+        ],
+        "target": [
+          442.3991319544408,
+          -1160.5185180122526,
+          1002.7164511457332
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -10.545350056724365,
+            -1.6765585096697135,
+            -3.3464500000000004
+          ],
+          "localMaxMeters": [
+            19.661139304009748,
+            2.6035748999658224,
+            3.3464500000000004
+          ],
+          "transform": {
+            "originMeters": [
+              3.8618480567231015,
+              -9.16860051547494,
+              1.9621500000000009
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 1221138,
+      "uniqueId": "9bd3aa6c-2785-4080-985d-83d6cac9401d-0012a212",
+      "name": "WV_3D Walls Only",
+      "isPerspective": false,
+      "displayStyle": "HLR",
+      "viewerMode": "hiddenLine",
+      "gltf": {
+        "eye": [
+          444.85312365519917,
+          1009.3989828849029,
+          1167.5414585849471
+        ],
+        "target": [
+          442.3991319544408,
+          1002.7164511457332,
+          1160.5185180122526
+        ],
+        "up": [
+          -0.22029118394948877,
+          0.74393392366416966,
+          -0.63089944642214268
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -6.6835020000012628,
+          -1.3842999999999996,
+          6.5650256155091178
+        ],
+        "max": [
+          23.522987360732849,
+          5.308600000000002,
+          10.845159025144653
+        ],
+        "corners": [
+          [
+            -6.6835020000012628,
+            -1.3842999999999996,
+            10.845159025144653
+          ],
+          [
+            -6.6835020000012628,
+            5.308600000000002,
+            10.845159025144653
+          ],
+          [
+            -6.6835020000012628,
+            -1.3842999999999996,
+            6.5650256155091178
+          ],
+          [
+            -6.6835020000012628,
+            5.308600000000002,
+            6.5650256155091178
+          ],
+          [
+            23.522987360732849,
+            -1.3842999999999996,
+            10.845159025144653
+          ],
+          [
+            23.522987360732849,
+            5.308600000000002,
+            10.845159025144653
+          ],
+          [
+            23.522987360732849,
+            -1.3842999999999996,
+            6.5650256155091178
+          ],
+          [
+            23.522987360732849,
+            5.308600000000002,
+            6.5650256155091178
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          444.85312365519917,
+          -1167.5414585849471,
+          1009.3989828849029
+        ],
+        "forward": [
+          -0.24539917007583686,
+          0.70229405726945149,
+          -0.66825317391696915
+        ],
+        "up": [
+          -0.22029118394948877,
+          0.63089944642214268,
+          0.74393392366416966
+        ],
+        "target": [
+          442.3991319544408,
+          -1160.5185180122526,
+          1002.7164511457332
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -10.545350056724365,
+            -1.6765585096697135,
+            -3.3464500000000004
+          ],
+          "localMaxMeters": [
+            19.661139304009748,
+            2.6035748999658224,
+            3.3464500000000004
+          ],
+          "transform": {
+            "originMeters": [
+              3.8618480567231015,
+              -9.16860051547494,
+              1.9621500000000009
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "viewId": 2304727,
+      "uniqueId": "eb5026a4-55ed-4792-8b05-071bfb38f735-00232ad7",
+      "name": "Walkthrough Lobby Stair",
+      "isPerspective": true,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          -0.68230472504516437,
+          7.4833462595897391,
+          -1.2197477382333441
+        ],
+        "target": [
+          -3.6132312060754073,
+          5.4876598699948378,
+          8.1304878629256638
+        ],
+        "up": [
+          -0.05969289207684049,
+          0.979883849414744,
+          0.1904321409102098
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          -30.48,
+          -30.48,
+          -30.48
+        ],
+        "max": [
+          30.48,
+          30.48,
+          30.48
+        ],
+        "corners": [
+          [
+            -30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            30.48
+          ],
+          [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            -30.48,
+            30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            30.48
+          ],
+          [
+            30.48,
+            30.48,
+            30.48
+          ],
+          [
+            30.48,
+            -30.48,
+            -30.48
+          ],
+          [
+            30.48,
+            30.48,
+            -30.48
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          -0.68230472504516437,
+          1.2197477382333441,
+          7.4833462595897391
+        ],
+        "forward": [
+          -0.29309264810302427,
+          -0.93502356011590082,
+          -0.19956863895949012
+        ],
+        "up": [
+          -0.05969289207684049,
+          -0.1904321409102098,
+          0.979883849414744
+        ],
+        "target": [
+          -3.6132312060754073,
+          -8.1304878629256638,
+          5.4876598699948378
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -30.48,
+            -30.48,
+            -30.48
+          ],
+          "localMaxMeters": [
+            30.48,
+            30.48,
+            30.48
+          ],
+          "transform": {
+            "originMeters": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      },
+      "farClipMeters": 30.48
+    },
+    {
+      "viewId": 2448207,
+      "uniqueId": "ef222a91-e151-45ee-ab0b-cccc6ea80ab7-00255b4f",
+      "name": "{3D}",
+      "isPerspective": false,
+      "displayStyle": "FlatColors",
+      "viewerMode": "consistent",
+      "gltf": {
+        "eye": [
+          2.2064391789371545,
+          10.326668341704275,
+          160.43863860047264
+        ],
+        "target": [
+          2.8332839008242128,
+          6.1514594158172056,
+          151.37361261485984
+        ],
+        "up": [
+          0.028802704919006186,
+          0.90866732320026211,
+          -0.41652622959114977
+        ],
+        "fovVerticalDeg": null,
+        "orthoWidthMeters": null,
+        "orthoHeightMeters": null
+      },
+      "sectionBox": {
+        "enabled": false,
+        "min": [
+          15.428988807143872,
+          13.563599999999932,
+          2.4363270214582968
+        ],
+        "max": [
+          21.839103901146366,
+          18.237199999999934,
+          7.7225901747407644
+        ],
+        "corners": [
+          [
+            15.428988807143872,
+            13.563599999999932,
+            7.7225901747407644
+          ],
+          [
+            15.428988807143872,
+            18.237199999999934,
+            7.7225901747407644
+          ],
+          [
+            15.428988807143872,
+            13.563599999999932,
+            2.4363270214582968
+          ],
+          [
+            15.428988807143872,
+            18.237199999999934,
+            2.4363270214582968
+          ],
+          [
+            21.839103901146366,
+            13.563599999999932,
+            7.7225901747407644
+          ],
+          [
+            21.839103901146366,
+            18.237199999999934,
+            7.7225901747407644
+          ],
+          [
+            21.839103901146366,
+            13.563599999999932,
+            2.4363270214582968
+          ],
+          [
+            21.839103901146366,
+            18.237199999999934,
+            2.4363270214582968
+          ]
+        ],
+        "boundsType": "axisAlignedBoundingBox"
+      },
+      "revit": {
+        "coordinateSystem": "Revit internal coordinates (Z up, right-handed), meters; not shared/survey coordinates",
+        "eye": [
+          2.2064391789371545,
+          -160.43863860047264,
+          10.326668341704275
+        ],
+        "forward": [
+          0.062684472188705834,
+          0.9065025985612799,
+          -0.41752089258870695
+        ],
+        "up": [
+          0.028802704919006186,
+          0.41652622959114977,
+          0.90866732320026211
+        ],
+        "target": [
+          2.8332839008242128,
+          -151.37361261485984,
+          6.1514594158172056
+        ],
+        "targetDistanceMeters": 10.0,
+        "sectionBox": {
+          "enabled": false,
+          "localMinMeters": [
+            -3.205057547001247,
+            -2.6431315766412338,
+            -2.3368000000000007
+          ],
+          "localMaxMeters": [
+            3.205057547001247,
+            2.6431315766412338,
+            2.3368000000000007
+          ],
+          "transform": {
+            "originMeters": [
+              18.63404635414512,
+              -5.0794585980995306,
+              15.900399999999934
+            ],
+            "basisX": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "basisY": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "basisZ": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "warnings": [
+    "視圖「3D (Shaded) Uncropped」（eef8f958-26eb-4a9b-b56c-b051bb5a4052-00224ebd）：正交寬高為 null，視圖沒有已開啟的 UIView；只讀匯出不會切換或開啟視圖。",
+    "視圖「3D Solar Study」（f7e016f8-abd3-4ed5-8500-9a419490f0d3-000d0582）：正交寬高為 null，視圖沒有已開啟的 UIView；只讀匯出不會切換或開啟視圖。",
+    "視圖「At Ramp」（487309ac-3af1-4fab-a7bb-9b30a3910b36-000cfad3）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Camera - Commercial Space L3」（ef8b9a24-5ee1-4a06-92a2-13268dc6414d-0020aa5a）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Camera - Commercial Space L4」（ef8b9a24-5ee1-4a06-92a2-13268dc6414d-0020aa64）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Camera - Exterior River View」（e8f5ed51-3512-4447-8e71-fd65a8d34f77-000f990a）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Camera - Exterior Street View (Hidden)」（1bdb1a99-51fc-45af-9e94-e5ebfb93b925-00222a2f）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Camera - Exterior Street View (Real)」（e64e615f-7ae6-4ece-8d57-3d13b8984cf7-000ac495）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Camera - Exterior Street View (Real)」（e64e615f-7ae6-4ece-8d57-3d13b8984cf7-000ac495）：RealisticWithEdges 沒有對應的 viewerMode，輸出 null。",
+    "視圖「Camera - Fifth Floor Roof Garden」（2553438d-cad6-4f49-b241-fd6c178f312b-001e6158）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Camera - Unit 304 - Toward Core」（7d93bf0a-d1e0-437f-aa07-aef397936d1e-001fb144）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Camera at Kitchen 01」（72cd5026-6fb2-4910-830d-17becedaeda3-000f96bf）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Camera at Kitchen 03」（72cd5026-6fb2-4910-830d-17becedaeda3-000f98f2）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Camera fr Above (Realistic) wo Point Cloud」（ea46321a-4f48-48f9-a322-547ef6ee6f6a-0009455f）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Camera fr Above (Realistic) wo Point Cloud」（ea46321a-4f48-48f9-a322-547ef6ee6f6a-0009455f）：RealisticWithEdges 沒有對應的 viewerMode，輸出 null。",
+    "視圖「Camera in Stair 3 - Parking Level」（ece1da13-827a-4be8-a471-e96658d312f0-001f0808）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Coord - Arch Floors」（29948af7-066b-44c9-b460-4e3a3567113b-001921b5）：正交寬高為 null，視圖沒有已開啟的 UIView；只讀匯出不會切換或開啟視圖。",
+    "視圖「Coord - Arch Floors & Walls」（c7617e2a-b174-4d1e-a3a1-fb5d6a5b20db-00204f67）：正交寬高為 null，視圖沒有已開啟的 UIView；只讀匯出不會切換或開啟視圖。",
+    "視圖「Coord - Arch Lighting」（e04e969e-4680-4a0f-b085-592fbbbb7b9f-001967fe）：正交寬高為 null，視圖沒有已開啟的 UIView；只讀匯出不會切換或開啟視圖。",
+    "視圖「Coord - Arch Residential Cores」（0cb4bdca-0f32-466f-96e9-e4d6ddcd1b9b-0022926f）：正交寬高為 null，視圖沒有已開啟的 UIView；只讀匯出不會切換或開啟視圖。",
+    "視圖「Coord - Arch Roofs」（afdfbf8b-89a6-499e-944e-8f13c5a4bf8a-001df270）：正交寬高為 null，視圖沒有已開啟的 UIView；只讀匯出不會切換或開啟視圖。",
+    "視圖「Coord - Arch Stairs」（29948af7-066b-44c9-b460-4e3a3567113b-001921cb）：正交寬高為 null，視圖沒有已開啟的 UIView；只讀匯出不會切換或開啟視圖。",
+    "視圖「Coord - Arch Walls」（29948af7-066b-44c9-b460-4e3a3567113b-001921a9）：正交寬高為 null，視圖沒有已開啟的 UIView；只讀匯出不會切換或開啟視圖。",
+    "視圖「Cutaway - Stair 1」（1f7f1eea-b08d-416f-9e1c-b079e9c46b83-000c0c50）：正交寬高為 null，視圖沒有已開啟的 UIView；只讀匯出不會切換或開啟視圖。",
+    "視圖「Cutaway - Stair 2」（1f7f1eea-b08d-416f-9e1c-b079e9c46b83-000c0bcd）：正交寬高為 null，視圖沒有已開啟的 UIView；只讀匯出不會切換或開啟視圖。",
+    "視圖「Cutaway - Stair 3」（ba8abc87-1993-4a27-9c7e-28f6d5ef2e36-000a78f3）：正交寬高為 null，視圖沒有已開啟的 UIView；只讀匯出不會切換或開啟視圖。",
+    "視圖「Green Roof - By Stair 1」（95941d7e-1231-48bf-8dc6-388aed50c3b5-00159161）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Green Roof - By Stair 1」（95941d7e-1231-48bf-8dc6-388aed50c3b5-00159161）：RealisticWithEdges 沒有對應的 viewerMode，輸出 null。",
+    "視圖「Loft Unit」（487309ac-3af1-4fab-a7bb-9b30a3910b36-000cfed3）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Residential Lobby」（487309ac-3af1-4fab-a7bb-9b30a3910b36-000cff09）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Rooftop Seating Looking toward bandstand」（55e68009-67e5-47f1-bde4-a1104ad548a8-001050d8）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Spiral Stair Loft」（487309ac-3af1-4fab-a7bb-9b30a3910b36-000cff17）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Unit 302 - Toward Interior」（4a1f8090-de71-4b19-befb-d326bf245a12-0015e929）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「Unit 302 - Toward Windows」（ca467f11-815a-4eba-aa8d-e17643c8d8a8-0015e91b）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「WV_3D Beam Wraps」（16db3741-dea8-4da9-b119-e964178cf1d7-0020adfa）：正交寬高為 null，視圖沒有已開啟的 UIView；只讀匯出不會切換或開啟視圖。",
+    "視圖「WV_3D Concrete Walls Only」（7b276db5-6208-405d-9537-3c117d21bc7e-0013c9c9）：正交寬高為 null，視圖沒有已開啟的 UIView；只讀匯出不會切換或開啟視圖。",
+    "視圖「WV_3D Walls Only」（9bd3aa6c-2785-4080-985d-83d6cac9401d-0012a212）：正交寬高為 null，視圖沒有已開啟的 UIView；只讀匯出不會切換或開啟視圖。",
+    "視圖「Walkthrough Lobby Stair」（eb5026a4-55ed-4792-8b05-071bfb38f735-00232ad7）：透視 FOV 尚未驗證，fovVerticalDeg 為 null（LESSONS L-06）；保留真實眼點與方向，未推測視角。",
+    "視圖「{3D}」（ef222a91-e151-45ee-ab0b-cccc6ea80ab7-00255b4f）：正交寬高為 null，視圖沒有已開啟的 UIView；只讀匯出不會切換或開啟視圖。"
+  ]
+}

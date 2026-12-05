@@ -1,0 +1,142 @@
+[
+ {
+  "name": "At Ramp",
+  "farClipMeters": 41.511,
+  "cropFarFt": 136.1913608897302,
+  "cropFarM": 41.511,
+  "cropActive": true
+ },
+ {
+  "name": "Camera - Commercial Space L3",
+  "farClipMeters": 47.178,
+  "cropFarFt": 154.7840226674096,
+  "cropFarM": 47.178,
+  "cropActive": true
+ },
+ {
+  "name": "Camera - Commercial Space L4",
+  "farClipMeters": 47.178,
+  "cropFarFt": 154.7840226674096,
+  "cropFarM": 47.178,
+  "cropActive": true
+ },
+ {
+  "name": "Camera - Exterior River View",
+  "farClipMeters": null,
+  "cropFarFt": 496.9080656239204,
+  "cropFarM": 151.458,
+  "cropActive": true
+ },
+ {
+  "name": "Camera - Exterior Street View (Hidden)",
+  "farClipMeters": null,
+  "cropFarFt": 496.9080656239204,
+  "cropFarM": 151.458,
+  "cropActive": true
+ },
+ {
+  "name": "Camera - Exterior Street View (Real)",
+  "farClipMeters": null,
+  "cropFarFt": 496.9080656239204,
+  "cropFarM": 151.458,
+  "cropActive": true
+ },
+ {
+  "name": "Camera - Fifth Floor Roof Garden",
+  "farClipMeters": null,
+  "cropFarFt": 179.4781700684811,
+  "cropFarM": 54.705,
+  "cropActive": true
+ },
+ {
+  "name": "Camera - Unit 304 - Toward Core",
+  "farClipMeters": 19.155,
+  "cropFarFt": 62.843282384779144,
+  "cropFarM": 19.155,
+  "cropActive": true
+ },
+ {
+  "name": "Camera at Kitchen 01",
+  "farClipMeters": 24.126,
+  "cropFarFt": 79.1543155185466,
+  "cropFarM": 24.126,
+  "cropActive": true
+ },
+ {
+  "name": "Camera at Kitchen 03",
+  "farClipMeters": 24.126,
+  "cropFarFt": 79.1543155185466,
+  "cropFarM": 24.126,
+  "cropActive": true
+ },
+ {
+  "name": "Camera fr Above (Realistic) wo Point Cloud",
+  "farClipMeters": null,
+  "cropFarFt": 1000,
+  "cropFarM": 304.8,
+  "cropActive": true
+ },
+ {
+  "name": "Camera in Stair 3 - Parking Level",
+  "farClipMeters": 14.829,
+  "cropFarFt": 48.65085414718313,
+  "cropFarM": 14.829,
+  "cropActive": true
+ },
+ {
+  "name": "Green Roof - By Stair 1",
+  "farClipMeters": 131.199,
+  "cropFarFt": 430.4417536678236,
+  "cropFarM": 131.199,
+  "cropActive": true
+ },
+ {
+  "name": "Loft Unit",
+  "farClipMeters": 20.732,
+  "cropFarFt": 68.01889582719409,
+  "cropFarM": 20.732,
+  "cropActive": true
+ },
+ {
+  "name": "Residential Lobby",
+  "farClipMeters": 34.301,
+  "cropFarFt": 112.53570278107861,
+  "cropFarM": 34.301,
+  "cropActive": true
+ },
+ {
+  "name": "Rooftop Seating Looking toward bandstand",
+  "farClipMeters": 26.946,
+  "cropFarFt": 88.40487244419657,
+  "cropFarM": 26.946,
+  "cropActive": true
+ },
+ {
+  "name": "Spiral Stair Loft",
+  "farClipMeters": 10.015,
+  "cropFarFt": 32.85599855681715,
+  "cropFarM": 10.015,
+  "cropActive": true
+ },
+ {
+  "name": "Unit 302 - Toward Interior",
+  "farClipMeters": 23.451,
+  "cropFarFt": 76.93853842945232,
+  "cropFarM": 23.451,
+  "cropActive": true
+ },
+ {
+  "name": "Unit 302 - Toward Windows",
+  "farClipMeters": 23.451,
+  "cropFarFt": 76.93853842945232,
+  "cropFarM": 23.451,
+  "cropActive": true
+ },
+ {
+  "name": "Walkthrough Lobby Stair",
+  "farClipMeters": 30.48,
+  "cropFarFt": 100,
+  "cropFarM": 30.48,
+  "cropActive": true
+ }
+]
