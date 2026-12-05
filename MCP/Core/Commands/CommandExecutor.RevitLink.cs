@@ -43,6 +43,116 @@ namespace RevitMCP.Core
             }
         }
 
+        // ------------------------------------------------------------------ 結構指紋（docs/REVIT_LINK.md §8、ADR D-018）
+
+        /// <summary>量一個元件的結構指紋（唯讀）：類別、類型、樓層、邊界框中心與尺寸（公釐）。任何一項讀不到就省略，整體不丟例外。</summary>
+        internal static JObject RevitLinkElementFingerprint(Document doc, Element element)
+        {
+            if (element == null) return null;
+            try
+            {
+                string category = null, typeName = null, levelName = null;
+                try { category = element.Category?.Name; } catch (Exception) { }
+                try
+                {
+                    var typeId = element.GetTypeId();
+                    if (typeId != null && typeId != ElementId.InvalidElementId)
+                    {
+                        var type = doc.GetElement(typeId) as ElementType;
+                        if (type != null) typeName = string.IsNullOrEmpty(type.FamilyName) ? type.Name : type.FamilyName + ":" + type.Name;
+                    }
+                }
+                catch (Exception) { }
+                try
+                {
+                    if (element.LevelId != ElementId.InvalidElementId) levelName = (doc.GetElement(element.LevelId) as Level)?.Name;
+                }
+                catch (Exception) { }
+
+                double[] center = null, size = null;
+                try
+                {
+                    var box = element.get_BoundingBox(null);
+                    if (box != null && box.Min != null && box.Max != null)
+                    {
+                        center = new[]
+                        {
+                            StructureFingerprint.FeetToMillimeters((box.Min.X + box.Max.X) / 2.0),
+                            StructureFingerprint.FeetToMillimeters((box.Min.Y + box.Max.Y) / 2.0),
+                            StructureFingerprint.FeetToMillimeters((box.Min.Z + box.Max.Z) / 2.0),
+                        };
+                        size = new[]
+                        {
+                            StructureFingerprint.FeetToMillimeters(box.Max.X - box.Min.X),
+                            StructureFingerprint.FeetToMillimeters(box.Max.Y - box.Min.Y),
+                            StructureFingerprint.FeetToMillimeters(box.Max.Z - box.Min.Z),
+                        };
+                    }
+                }
+                catch (Exception) { }
+                if (center == null)
+                {
+                    try
+                    {
+                        XYZ point = null;
+                        var location = element.Location;
+                        var byPoint = location as LocationPoint;
+                        var byCurve = location as LocationCurve;
+                        if (byPoint != null) point = byPoint.Point;
+                        else if (byCurve != null && byCurve.Curve != null) point = byCurve.Curve.Evaluate(0.5, true);
+                        if (point != null)
+                            center = new[] { StructureFingerprint.FeetToMillimeters(point.X), StructureFingerprint.FeetToMillimeters(point.Y), StructureFingerprint.FeetToMillimeters(point.Z) };
+                    }
+                    catch (Exception) { }
+                }
+                return StructureFingerprint.BuildElement(category, typeName, levelName, center, size);
+            }
+            catch (Exception)
+            {
+                return null; // 量不到指紋不能害跳轉或建連結失敗
+            }
+        }
+
+        /// <summary>量一張視圖的結構指紋（唯讀）：名稱、種類、對應樓層（平面圖）、裁剪框中心與大小（公釐，視圖座標；沒啟用裁剪框就省略）。</summary>
+        internal static JObject RevitLinkViewFingerprint(Document doc, View view)
+        {
+            if (view == null) return null;
+            try
+            {
+                string levelName = null;
+                try { levelName = (view as ViewPlan)?.GenLevel?.Name; } catch (Exception) { }
+                double[] center = null, size = null;
+                try
+                {
+                    if (!(view is ViewSheet) && view.CropBoxActive)
+                    {
+                        var box = view.CropBox;
+                        if (box != null && box.Min != null && box.Max != null)
+                        {
+                            center = new[]
+                            {
+                                StructureFingerprint.FeetToMillimeters((box.Min.X + box.Max.X) / 2.0),
+                                StructureFingerprint.FeetToMillimeters((box.Min.Y + box.Max.Y) / 2.0),
+                                StructureFingerprint.FeetToMillimeters((box.Min.Z + box.Max.Z) / 2.0),
+                            };
+                            size = new[]
+                            {
+                                StructureFingerprint.FeetToMillimeters(box.Max.X - box.Min.X),
+                                StructureFingerprint.FeetToMillimeters(box.Max.Y - box.Min.Y),
+                                StructureFingerprint.FeetToMillimeters(box.Max.Z - box.Min.Z),
+                            };
+                        }
+                    }
+                }
+                catch (Exception) { }
+                return StructureFingerprint.BuildView(view.Name, view.ViewType.ToString(), levelName, center, size);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         private static JObject RevitLinkModelJson(Document doc)
         {
             var info = ViewSyncModelInfo.FromDocument(doc);
@@ -92,15 +202,12 @@ namespace RevitMCP.Core
 
             var currentRevision = RevitLinkRevisionOf(doc);
             var linkRevision = model.Value<string>("revision");
-            bool? differs = (currentRevision != null && !string.IsNullOrWhiteSpace(linkRevision)) ? (bool?)(currentRevision != linkRevision) : null;
+            // 存檔版次是否與連結不同（原始事實）；要不要提醒由下面的結構判定依 warnMode 決定（§8.3）
+            bool? revisionChanged = (currentRevision != null && !string.IsNullOrWhiteSpace(linkRevision)) ? (bool?)(currentRevision != linkRevision) : null;
             var policy = p.Value<string>("revisionPolicy") ?? "continue";
-            if (differs == true && policy == "block")
-                throw new ViewSyncException("model_revision_differs", "模型在連結建立後又存過檔，設定為不跳轉。");
 
             var link = p["link"] as JObject ?? new JObject();
             var uniqueIds = (link["elementUniqueIds"] as JArray)?.Select(t => t.Value<string>()).Where(s => !string.IsNullOrWhiteSpace(s)).ToList() ?? new List<string>();
-            var sheetOnly = differs == true && policy == "sheet_only"; // 「只開到圖紙，不選元素」
-            if (sheetOnly) uniqueIds.Clear();
             var viewUniqueId = link.Value<string>("viewUniqueId");
             var sheetNumber = link.Value<string>("sheetNumber");
             var allowFallback = p["allowFallback"]?.Value<bool>() ?? true;
@@ -114,6 +221,53 @@ namespace RevitMCP.Core
                 try { element = doc.GetElement(uid); } catch (Exception) { /* 格式怪異的字串當作找不到 */ }
                 if (element != null) found.Add(element); else missing.Add(uid);
             }
+
+            // 1.5 結構指紋比對與提醒判定（唯讀；沒送指紋＝舊連結，見 StructureFingerprint.Decide）
+            var warnRules = StructureWarnRules.Resolve(RevitLinkSettings.Load(RevitLinkSettings.DefaultConfigPath()).WarnRules, p["warnRules"] as JObject);
+            var storedElementFingerprints = new Dictionary<string, JObject>();
+            if (link["fingerprints"] is JObject fingerprintMap)
+            {
+                foreach (var property in fingerprintMap.Properties())
+                {
+                    var accepted = StructureFingerprint.Accept(property.Value);
+                    if (accepted != null && storedElementFingerprints.Count < 50) storedElementFingerprints[property.Name] = accepted;
+                }
+            }
+            var storedViewFingerprint = StructureFingerprint.Accept(link["viewFingerprint"]);
+            var anyFingerprintSent = storedElementFingerprints.Count > 0 || storedViewFingerprint != null;
+            View fingerprintView = null;
+            if (!string.IsNullOrWhiteSpace(viewUniqueId))
+            {
+                try { fingerprintView = doc.GetElement(viewUniqueId) as View; } catch (Exception) { fingerprintView = null; }
+            }
+            var structureChanges = new List<StructureChange>();
+            if (warnRules.WarnMode != StructureWarnRules.ModeOff)
+            {
+                foreach (var pair in storedElementFingerprints)
+                {
+                    var current = found.FirstOrDefault(e => e.UniqueId == pair.Key);
+                    structureChanges.AddRange(StructureFingerprint.CompareElement(pair.Key, pair.Value, current == null ? null : RevitLinkElementFingerprint(doc, current), warnRules));
+                }
+                if (storedViewFingerprint != null && !string.IsNullOrWhiteSpace(viewUniqueId))
+                    structureChanges.AddRange(StructureFingerprint.CompareView(viewUniqueId, storedViewFingerprint, fingerprintView == null ? null : RevitLinkViewFingerprint(doc, fingerprintView), warnRules));
+            }
+            var decision = StructureFingerprint.Decide(warnRules, anyFingerprintSent, revisionChanged, structureChanges);
+            var differs = decision.Differs;
+            var currentFingerprints = new JObject();
+            var currentElementFingerprints = new JObject();
+            foreach (var element in found.Take(50))
+            {
+                var fp = RevitLinkElementFingerprint(doc, element);
+                if (fp != null) currentElementFingerprints[element.UniqueId] = fp;
+            }
+            currentFingerprints["elements"] = currentElementFingerprints;
+            var currentViewFingerprint = fingerprintView == null ? null : RevitLinkViewFingerprint(doc, fingerprintView);
+            if (currentViewFingerprint != null) currentFingerprints["view"] = currentViewFingerprint;
+
+            if (differs == true && policy == "block")
+                throw new ViewSyncException("model_revision_differs", "連結指到的元件或視圖在模型裡有變動（或模型在連結建立後又存過檔），設定為不跳轉。");
+            var sheetOnly = differs == true && policy == "sheet_only"; // 「只開到圖紙，不選元素」
+            if (sheetOnly) { found.Clear(); missing.Clear(); }
             var hintUsed = false;
             if (found.Count == 0 && !sheetOnly)
             {
@@ -161,7 +315,7 @@ namespace RevitMCP.Core
             else level = "none";
 
             if (level == "none")
-                return RevitLinkOpenResult("none", found, missing, hintUsed, null, 0, currentRevision, differs, warnings);
+                return RevitLinkOpenResult("none", found, missing, hintUsed, null, 0, currentRevision, differs, warnings, revisionChanged, decision, currentFingerprints);
 
             // 3. 切視圖並選取（Revit 正忙、在編輯模式時 ExternalEvent 排不進來，由 SocketService 逾時回應）
             if (!ViewSyncActivate(uiDoc, view, warnings))
@@ -174,10 +328,10 @@ namespace RevitMCP.Core
                 try { uiDoc.ShowElements(ids); } catch (Exception) { warnings.Add("show_elements_failed"); }
                 selected = ids.Count;
             }
-            return RevitLinkOpenResult(level, found, missing, hintUsed, view, selected, currentRevision, differs, warnings);
+            return RevitLinkOpenResult(level, found, missing, hintUsed, view, selected, currentRevision, differs, warnings, revisionChanged, decision, currentFingerprints);
         }
 
-        private static JObject RevitLinkOpenResult(string level, List<Element> found, List<string> missing, bool hintUsed, View view, int selected, string revision, bool? differs, List<string> warnings)
+        private static JObject RevitLinkOpenResult(string level, List<Element> found, List<string> missing, bool hintUsed, View view, int selected, string revision, bool? differs, List<string> warnings, bool? revisionChanged, WarnDecision decision, JObject currentFingerprints)
         {
             var result = new JObject
             {
@@ -190,7 +344,11 @@ namespace RevitMCP.Core
                 ["warnings"] = new JArray(warnings),
             };
             if (revision != null) result["modelRevision"] = revision;
-            if (differs.HasValue) result["modelRevisionDiffers"] = differs.Value; // 沒送 model.revision 就不回（網頁當作無法比對）
+            if (differs.HasValue) result["modelRevisionDiffers"] = differs.Value; // 依 warnMode 判定「該不該提醒」；無法判斷就不回（網頁當作無法比對）
+            if (revisionChanged.HasValue) result["modelRevisionChanged"] = revisionChanged.Value; // 存檔版次是否不同（原始事實，資訊用）
+            result["structureCompared"] = decision != null && decision.Compared;
+            if (decision != null && decision.Compared) result["structureChanges"] = new JArray(decision.Changes.Select(c => c.ToJson()));
+            if (currentFingerprints != null) result["currentFingerprints"] = currentFingerprints;
             return result;
         }
 
@@ -253,14 +411,17 @@ namespace RevitMCP.Core
                 catch (Exception) { /* 取不到樓層就不帶 */ }
                 string name = null;
                 try { name = element.Name; } catch (Exception) { /* 少數元素讀 Name 會丟例外 */ }
-                elements.Add(new JObject
+                var elementJson = new JObject
                 {
                     ["uniqueId"] = element.UniqueId,
                     ["elementId"] = id.GetIdValue().ToString(),
                     ["category"] = element.Category?.Name,
                     ["name"] = name,
                     ["level"] = levelName,
-                });
+                };
+                var elementFingerprint = RevitLinkElementFingerprint(doc, element);
+                if (elementFingerprint != null) elementJson["fingerprint"] = elementFingerprint;
+                elements.Add(elementJson);
             }
             var view = uiDoc.ActiveView;
             var modelJson = RevitLinkModelJson(doc);
@@ -276,6 +437,7 @@ namespace RevitMCP.Core
                     ["name"] = view?.Name,
                     ["type"] = view?.ViewType.ToString(),
                     ["sheetNumber"] = RevitLinkSheetNumberOf(doc, view),
+                    ["fingerprint"] = RevitLinkViewFingerprint(doc, view),
                 },
                 ["elements"] = elements,
             };

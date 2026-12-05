@@ -266,6 +266,7 @@ namespace RevitMCP.Tests.ViewSync
             "MCP/Commands/RevitLinkCommands.cs",
             "MCP/Core/ViewSync/RevitLinkDraftStore.cs",
             "MCP/Core/ViewSync/RevitLinkSettings.cs",
+            "MCP/Core/ViewSync/StructureFingerprint.cs",
         };
 
         private static string RepoRoot()
