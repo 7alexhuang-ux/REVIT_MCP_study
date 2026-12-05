@@ -223,7 +223,7 @@ namespace RevitMCP.Core
             var viewerMode = WebCompareModes.FirstOrDefault(m => m.Style == view.DisplayStyle).WebMode;
             if (viewerMode == null)
                 warnings.Add($"視圖「{view.Name}」（{view.UniqueId}）：{view.DisplayStyle} 沒有對應的 viewerMode，輸出 null。");
-            return new JObject
+            var result = new JObject
             {
                 ["viewId"] = view.Id.GetIdValue(),
                 ["uniqueId"] = view.UniqueId,
@@ -235,6 +235,30 @@ namespace RevitMCP.Core
                 ["sectionBox"] = section,
                 ["revit"] = revit
             };
+            // D-1105：遠裁剪距離（公尺）。只有透視、遠裁剪啟用且在 0.5～2000 m 才輸出，其餘整個省略（網站視為缺值，用預設長度）。
+            var farClipMeters = ReadNamedViewFarClipMeters(view);
+            if (farClipMeters.HasValue) result["farClipMeters"] = farClipMeters.Value;
+            return result;
+        }
+
+        /// <summary>讀 Revit 遠裁剪參數，判斷交給 <see cref="NamedViewsMath.FarClipMeters"/>（純函式，有單元測試）。讀不到＝不輸出。</summary>
+        private static double? ReadNamedViewFarClipMeters(View3D view)
+        {
+            try
+            {
+                if (!view.IsPerspective) return null;
+                bool? active = null;
+                var activeParam = view.get_Parameter(BuiltInParameter.VIEWER_BOUND_ACTIVE_FAR);
+                if (activeParam != null) active = activeParam.AsInteger() != 0;
+                double? offsetFeet = null;
+                var offsetParam = CameraMath.FindFarClipOffsetParameter(view);
+                if (offsetParam != null) offsetFeet = offsetParam.AsDouble();
+                return NamedViewsMath.FarClipMeters(true, active, offsetFeet);
+            }
+            catch (Exception)
+            {
+                return null; // 讀參數失敗不拖累整份匯出；缺值＝網站用預設扇形長度
+            }
         }
 
         private static Vec3 NamedViewsMeters(XYZ p) => new Vec3(p.X, p.Y, p.Z) * CameraPathMath.FeetToMeters;
