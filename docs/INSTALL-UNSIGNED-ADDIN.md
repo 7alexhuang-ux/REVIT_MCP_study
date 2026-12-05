@@ -49,7 +49,7 @@ Revit 記的是「這個檔案」。重新執行 `install-addon.ps1` 換掉 `Rev
 
 1. 關閉 Revit。
 2. 到 `%APPDATA%\Autodesk\Revit\Addins\<版本>\`，把 `RevitMCP.addin` 暫時改名（例如加 `.off`）或移走。
-3. 重新啟動 Revit 並放回 `.addin`，視窗會重新詢問；這次選「載入一次」或「不要載入」。
+3. 重新啟動 Revit 並放回 `.addin`，視窗會重新詢問（推測，未實測）；這次選「載入一次」或「不要載入」。
 4. 若仍直接載入，代表信任紀錄存在 Revit 的使用者設定中，需在 Revit 選項（Options）的相關信任／增益集設定重設，位置因版本而異，未查證。
 
 ## 為什麼不乾脆買簽章
