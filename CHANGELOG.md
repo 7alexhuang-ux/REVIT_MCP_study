@@ -8,6 +8,11 @@
 
 ## [Unreleased]
 
+### 規格 — Revit 跳轉：模型版本提醒改成「只在結構變動才提醒」（2026-12-06，ADR D-018、issue-manager D-1136）
+
+- 新增 `docs/REVIT_LINK.md` §8、`docs/adr/D-018-link-structure-warning.md`：連結建立時記「結構指紋」（元件：類別／類型／樓層／邊界框中心與尺寸；視圖：名稱／種類／樓層／裁剪框），跳轉時由外掛重量比對，只有超過門檻的變動才提醒，並用白話說哪裡變了；門檻與每種變動要不要提醒都可編輯（`warnRules`）；`warnMode=every_save` 可回到舊行為。
+- 這是派工排程 parent 於 2026-12-06 07:18 代 Alex 的選擇（維持現狀 vs 只在結構變動才提醒），Alex 可改回。本條只有規格，實作與測試見後續條目。
+
 ### 新增 — export_named_views 輸出 farClipMeters（2026-12-05，issue-manager D-1105）
 
 - `named_views.json` 的透視 3D 視圖多一個選填頂層欄位 `farClipMeters`（公尺，三位小數）：遠裁剪啟用（`VIEWER_BOUND_ACTIVE_FAR` 不為 0；讀不到＝視為啟用）且偏移量換算後在 0.5～2000 m 才輸出，否則整個欄位省略（網站視為缺值，索引圖扇形用預設長度）。

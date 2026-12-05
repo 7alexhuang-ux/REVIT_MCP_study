@@ -120,3 +120,109 @@ Alex 2026-11-18 對 IM 規格 §26 的六題給了答案，外掛端照做、不
 - IFC 換算修正（imifcfloorfix）。外掛只用 UniqueId 找元素。
 - 網頁端頁面、資料庫、API、權限（imperms）。
 - 圖紙上圖釘座標回 Revit 視口座標、即時雙向同步、手機跳轉。
+
+## 8. 補記（2026-12-06，parent 代 Alex）：版本提醒改成「只在結構變動才提醒」（imrevitlinkwarn，ADR D-018）
+
+> 來源：盤點 `docs/backlog/2026-12-06_revit_backlog_scan.md` #4；`imrevitaddinjump` 報告 §5-6、§7-3；IM 規格 `revit-link.md` §27 Q3。IM 端對應 §28、決策 D-1136。
+> 決定：Alex 的派工排程 parent 於 2026-12-06 07:18 代 Alex 在「維持現狀」與「只在結構變動才提醒」之間選了後者（題目原文：3F 平面圖連結是上週建的，之後模型存了十次檔，每次按都多一行提醒）。**這是代決，Alex 可隨時改回**——下面第 8.3 節的 `warnMode` 設成 `every_save` 就回到舊行為。
+
+### 8.1 問題與新定義
+
+舊做法：`model_revision`＝存檔次數＋GUID，只要存過檔就不同，所以 §1.1 的 `modelRevisionDiffers` 在日常使用下幾乎每次都是 true。
+
+新做法：連結建立時，外掛順便記下「被連結的元件／視圖當時長什麼樣」（**結構指紋**）。跳轉時重新量一次，**只有明顯變動才提醒**，而且提醒要白話說哪裡變了。存檔次數仍然記、仍然回傳，但**預設不再單獨觸發提醒**。
+
+### 8.2 結構指紋（`fingerprint`，版本 `v:1`）
+
+由外掛量，網頁端原樣存、原樣送回（網頁不解讀內容，只當不透明 JSON）。長度上限 2 KB／筆。
+
+元件指紋 `element`：
+
+| 欄位 | 內容 | 說明 |
+|---|---|---|
+| `v` | 1 | 指紋版本 |
+| `category` | 類別名稱 | 例：牆 |
+| `typeName` | 類型名稱（`族群:類型`） | 讀不到＝省略 |
+| `levelName` | 樓層名稱 | 沒有樓層的元素省略 |
+| `center` | `[x,y,z]` 公釐（整數） | 邊界框中心，專案座標（`Element.get_BoundingBox(null)`）；沒有邊界框的元素用 `Location`（點或線中點）；都沒有＝省略 |
+| `size` | `[dx,dy,dz]` 公釐（整數） | 邊界框尺寸；沒有邊界框＝省略 |
+
+視圖指紋 `view`：
+
+| 欄位 | 內容 |
+|---|---|
+| `v`、`name`、`type`（`ViewType`）、`levelName`（平面圖才有） | 版本、名稱、種類、對應樓層 |
+| `cropCenter`、`cropSize` | 裁剪框中心與大小，公釐；沒有啟用裁剪框＝省略 |
+
+`viewsync_get_selection` 的回傳補：每個元素多 `fingerprint`（元件指紋）；`view` 多 `fingerprint`（視圖指紋）。網頁存進 `revit_links.structure_fingerprint`（見 IM §28）。舊欄位不動。
+
+### 8.3 提醒規則（全部使用者可編輯，ALEX 規則）
+
+規則由網頁專案設定決定、經 `warnRules` 送進來；沒送的鍵用外掛設定檔 `revit-link.json` 的 `warnRules`，再沒有就用下面的預設。
+
+| 鍵 | 預設 | 說明 |
+|---|---|---|
+| `warnMode` | `structural` | `structural`＝只在結構變動才提醒（新）；`every_save`＝存過檔就提醒（舊行為）；`off`＝不提醒 |
+| `moveToleranceMm` | 100 | 邊界框中心移動超過這個距離（三維直線距離）才算「位置變動」 |
+| `sizeToleranceMm` | 50 | 某一軸尺寸變化超過 max(這個值, 原尺寸 × `sizeTolerancePercent`) 才算「大小變動」 |
+| `sizeTolerancePercent` | 10 | 同上 |
+| `warnTypeChange` | true | 類別或類型變了要提醒 |
+| `warnLevelChange` | true | 樓層變了要提醒 |
+| `warnDeleted` | true | 元件或視圖已被刪除要提醒 |
+| `warnViewChange` | true | 視圖種類、樓層、裁剪框（用同樣的位置／大小門檻）變了要提醒 |
+| `warnViewRename` | false | 視圖改名要提醒（預設不提醒：改名不影響跳轉，靠 UniqueId） |
+
+判定結果（`modelRevisionDiffers` 的新語意）：
+
+| `warnMode` | `modelRevisionDiffers` |
+|---|---|
+| `every_save` | 存檔版次與連結不同（舊行為，不變） |
+| `structural` | 連結**有**指紋且量到至少一項「超過門檻的變動」→ true；有指紋但沒有超過門檻的變動 → false；連結**沒有**指紋（舊連結）→ 不回（網頁當作無法比對、不提醒） |
+| `off` | 不回 |
+
+`revisionPolicy`（continue／block／sheet_only）照舊：只在 `modelRevisionDiffers=true` 時生效。也就是說，預設的 block／sheet_only 現在也變成「結構變動時才擋」。
+
+### 8.4 指令合約變動
+
+`viewsync_open_link` 輸入新增（全部選填，舊網頁不送＝舊行為）：
+
+| 鍵 | 內容 |
+|---|---|
+| `link.fingerprints` | `{ "<elementUniqueId>": 元件指紋, … }` |
+| `link.viewFingerprint` | 視圖指紋（元素連結的視圖、或視圖／圖紙連結的視圖） |
+| `warnRules` | 8.3 的鍵值，可只送部分 |
+
+**`warnMode` 沒送時：** 有送指紋就當 `structural`；沒送指紋也沒送 `warnMode` 就維持舊行為（版次不同就 true），讓舊網頁不受影響。已送 `warnMode=structural` 但沒有指紋 → `modelRevisionDiffers` 不回（見上表）。
+
+輸出新增：
+
+| 鍵 | 內容 |
+|---|---|
+| `modelRevisionChanged` | 版次是否與連結不同（原始事實，不受 `warnMode` 影響；沒送 `model.revision` 就不回） |
+| `structureCompared` | 這次有沒有真的比對結構（連結有指紋且 `warnMode=structural`） |
+| `structureChanges` | `[{ target:"element"｜"view", uniqueId, kind, text }]`；`kind`：`deleted`、`type_changed`、`level_changed`、`moved`、`resized`、`view_deleted`、`view_type_changed`、`view_level_changed`、`view_cropped`、`view_renamed`；`text` 是白話一句（8.5）。最多回 20 筆 |
+| `currentFingerprints` | `{ elements:{ "<uniqueId>": 元件指紋 }, view: 視圖指紋 }`，目前模型裡的樣子；給網頁補基準或更新基準用 |
+
+### 8.5 白話提醒文字（外掛產生，繁體中文）
+
+| kind | 範例 |
+|---|---|
+| `moved` | 牆「外牆-200」位置移動了約 35 公分（往東約 30 公分、往北約 18 公分，依專案座標） |
+| `resized` | 牆「外牆-200」大小改變（長度 4.2 公尺→5.0 公尺） |
+| `type_changed` | 這個元件的類型從「外牆-200」換成「外牆-300」 |
+| `level_changed` | 這個元件的樓層從「3F」換成「4F」 |
+| `deleted` | 這個元件已經被刪除了 |
+| `view_deleted` | 這張視圖已經被刪除了 |
+| `view_cropped` | 視圖「3F 平面圖」的裁剪範圍改變了（位置移動約 1.2 公尺） |
+| `view_type_changed`、`view_level_changed`、`view_renamed` | 同上格式，說明「從 A 換成 B」 |
+
+距離 <10 mm 寫「不到 1 公分」、<1000 mm 寫公分（四捨五入）、其餘寫公尺（兩位小數）。方向用專案座標的東／西／北／南／上／下，只列超過 10 mm 的軸。
+
+### 8.6 安全與唯讀
+
+量指紋只讀（`get_BoundingBox`、`Location`、`GetElement`），不開 Transaction；§3 的唯讀掃描照樣適用。指紋只含類別／類型／樓層／座標／尺寸，不含檔案路徑與人名。
+
+### 8.7 驗收
+
+離線：`StructureFingerprintTests`（純函式，`MCP.Tests`）——門檻邊界（剛好等於門檻不提醒、超過才提醒）、各 kind、舊連結無指紋、`warnMode` 三種、白話文字、上限 20 筆、唯讀掃描含新檔。
+實機（Revit 2025，模型複本；`REVIT_LOCK` 規則）：LW-1 存檔 5 次不動元件 → `modelRevisionDiffers` 不是 true；LW-2 移動元件 >門檻 → true 且 `structureChanges` 有 `moved`；LW-3 刪除元件 → `deleted`；LW-4 移動 <門檻 → 不提醒。
