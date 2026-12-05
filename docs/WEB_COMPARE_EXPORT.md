@@ -147,7 +147,7 @@ node tools/inspect-option-glb.mjs C:/Temp/revit-design-options-fast/cpc.glb C:/T
 node tools/revit-command.mjs export_named_views C:/Temp/named-views-request.json C:/Temp/named-views-result.json
 ```
 
-輸出 `{originOffsetMeters,views,warnings}`；每個 view 含 viewId、uniqueId、name、isPerspective、displayStyle、viewerMode、gltf、sectionBox、revit。gltf 含 eye／target／up、fovVerticalDeg、orthoWidthMeters／orthoHeightMeters。點／向量轉換沿用上節；target 沿 forward 十公尺。viewerMode 無對應時為 null。
+輸出 `{originOffsetMeters,views,warnings}`；每個 view 含 viewId、uniqueId、name、isPerspective、displayStyle、viewerMode、gltf、sectionBox、revit。透視視圖另有選填 `farClipMeters`（公尺；遠裁剪啟用且 0.5～2000 m 才輸出，否則省略）。gltf 含 eye／target／up、fovVerticalDeg、orthoWidthMeters／orthoHeightMeters。點／向量轉換沿用上節；target 沿 forward 十公尺。viewerMode 無對應時為 null。
 
 - `fovVerticalDeg:null`：目前沒有可靠校準，詳 L-06。正交尺寸僅讀已開 UIView；未開啟則 null，匯出不開視圖、不切相機。raw orientation 與 UIView pan／zoom 尚未驗證像素對齊。
 - sectionBox 的 min／max 已是 glTF 座標；旋轉框取八角點 AABB，另帶 corners。`revit.sectionBox` 保留 localMinMeters／localMaxMeters 與 transform，不會假裝 AABB 就是精確旋轉裁切框。

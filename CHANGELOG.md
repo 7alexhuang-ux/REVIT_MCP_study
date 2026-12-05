@@ -8,6 +8,12 @@
 
 ## [Unreleased]
 
+### 新增 — export_named_views 輸出 farClipMeters（2026-12-05，issue-manager D-1105）
+
+- `named_views.json` 的透視 3D 視圖多一個選填頂層欄位 `farClipMeters`（公尺，三位小數）：遠裁剪啟用（`VIEWER_BOUND_ACTIVE_FAR` 不為 0；讀不到＝視為啟用）且偏移量換算後在 0.5～2000 m 才輸出，否則整個欄位省略（網站視為缺值，索引圖扇形用預設長度）。
+- 判斷抽成純函式 `NamedViewsMath.FarClipMeters`（`MCP.Tests` 10 項單元測試通過）；`Release.R24` 建置 0 錯誤（`Release.R25` 有既有的 System.Drawing 錯誤，與本次無關）。
+- ⚠️ **未在 Revit 實機驗證**：偏移量是「相對眼點」還是「相對目標點」沿用 `CameraKeyPlanService` 的既有假設（相對眼點），尚未實測。
+
 ### 新增 — export_family_previews：族群各類型的 Revit 平面／立面／3D 預覽圖（2026-11-03）
 
 - 新工具 `export_family_previews`：以獨立族群文件開啟 .rfa（不載入、不修改目前專案），逐類型匯出平面、前立面、3D 擬真 PNG 與 manifest.json，結束不存檔關閉；單筆失敗只記錄。
