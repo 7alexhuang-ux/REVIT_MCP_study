@@ -34,7 +34,7 @@ CATEGORIES = [
      "產生或修改實體構件：牆、柱、樑、帷幕、地形、IFC 同步。",
      "產生或修改實體構件：牆、柱、樑、帷幕、地形、IFC 同步。",
      ["cad-block-placement-tools", "cad-link-tools", "curtain-wall-tools", "dwg-beam-tools",
-      "dwg-column-tools", "grading-tools", "grid-tools", "ifc-structural-sync-tools", "opening-type-tools",
+      "dwg-column-tools", "grading-tools", "grid-tools", "ifc-structural-sync-tools", "opening-type-tools", "site-elevation-tools",
       "structure-tools", "wall-tools"]),
     ("C", "房間與空間",
      "房間邊界、編號、面積、走廊、施工架周長。",

@@ -2688,7 +2688,10 @@ else {
         # Pass 2: index the called methods, then scan each tool's handler for write constructs.
         $methodBodies = Get-CSharpMethodBodies @($neededMethodNames)
         $txnRx = [regex]'new\s+Transaction\s*\(|new\s+TransactionGroup\s*\('
-        $deleteRx = [regex]'\.Delete\s*\('
+        # System.IO.File.Delete / Directory.Delete remove files on disk (e.g. export_sheets clearing a stale
+        # export before overwrite=true), not Revit elements - annotations.ts classes file-only writers as
+        # read-only. Excluding exactly those two receivers keeps doc.Delete / element deletes in scope.
+        $deleteRx = [regex]'(?<!\bFile)(?<!\bDirectory)\.Delete\s*\('
         $commitRx = [regex]'\.Commit\s*\(|\.Assimilate\s*\('
         $rollbackRx = [regex]'\.RollBack\s*\('
 
