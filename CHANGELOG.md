@@ -17,6 +17,12 @@
 - 返修（imrevitmerge2r）：ADR 由 D-020 改號 D-048（D-020 已被 `docs/camera-manager/adr.zh-TW.md` 的「樓層判定」占用，D-047 被 imrevitsign 占用）；tests／skills／domain／ROADMAP／Antigravity 指南裡殘留的 `Release.R22`／`R23` 可建置文字改為 R24～R26，`tests/Shared/RevitAssemblies.cs` 的提示指令改 `Release.R24`。
 - 未在 Revit 實機驗證；只有編譯、單元測試與 QA/QC。
 
+### 變更 — 反向入口按鈕改名「開啟 IM 議題」、按鈕文字可由設定檔編輯（2026-12-06，ADR D-049，issue-manager D-1140）
+
+- 功能區「這個元素有哪些議題」預設文字改為「開啟 IM 議題」，提示寫明「只有一個議題會直接開啟，有多個會列出清單」（網頁端 D-1140 負責倒數後直接開）。MCP 工具名稱 `open_element_issues` 不變，描述補同樣說明。
+- 兩顆反向按鈕的文字進 `%APPDATA%\RevitMCP\revit-link.json`（`createButtonText`、`lookupButtonText`，1–20 字，壞值退回預設）；改檔後重開 Revit 生效。
+- 測試：`RevitLinkSettingsTests` 新增 3 項。⚠️ 未在 Revit 實機驗證（功能區實際顯示待實機）。
+
 ### 新增 — export_named_views 輸出 farClipMeters（2026-12-05，issue-manager D-1105）
 
 - `named_views.json` 的透視 3D 視圖多一個選填頂層欄位 `farClipMeters`（公尺，三位小數）：遠裁剪啟用（`VIEWER_BOUND_ACTIVE_FAR` 不為 0；讀不到＝視為啟用）且偏移量換算後在 0.5～2000 m 才輸出，否則整個欄位省略（網站視為缺值，索引圖扇形用預設長度）。

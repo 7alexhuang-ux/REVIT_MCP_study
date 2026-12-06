@@ -19,7 +19,7 @@ export const revitLinkTools: Tool[] = [
     {
         name: "open_element_issues",
         description:
-            "查 Issue Manager 上與 Revit 目前選取元素相關的議題（用預設瀏覽器開啟「這個元素有哪些議題」頁）。需要 Revit 已開專案且至少選了一個元素；需要使用者已在 Revit 啟動 MCP 服務並完成網頁配對。唯讀，不修改 Revit 模型。觸發條件：使用者說「這個元素有哪些議題」「W-12 牆有沒有人開過議題」「看一下這個元件的議題」。回傳 { opened, kind, url, elementCount, pairedWebDevices }。",
+            "開啟 Issue Manager 上與 Revit 目前選取元素相關的議題（用預設瀏覽器開啟「這個元素有哪些議題」頁；網頁端只有一個議題時會倒數後直接開啟該議題，有多個議題則列出清單讓使用者選）。需要 Revit 已開專案且至少選了一個元素；需要使用者已在 Revit 啟動 MCP 服務並完成網頁配對。唯讀，不修改 Revit 模型。觸發條件：使用者說「開啟 IM 議題」「這個元素有哪些議題」「W-12 牆有沒有人開過議題」「看一下這個元件的議題」。回傳 { opened, kind, url, elementCount, pairedWebDevices }。",
         inputSchema: {
             type: "object",
             properties: {},

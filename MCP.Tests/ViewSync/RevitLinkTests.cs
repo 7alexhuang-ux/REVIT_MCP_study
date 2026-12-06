@@ -196,6 +196,45 @@ namespace RevitMCP.Tests.ViewSync
         }
 
         [Test]
+        public void ButtonText_DefaultsAndLookupSaysOpenImIssue()
+        {
+            var s = RevitLinkSettings.Load(Path.Combine(_dir, "missing.json"));
+            Assert.That(s.CreateButtonText, Is.EqualTo(RevitLinkStrings.ButtonCreateText));
+            Assert.That(s.LookupButtonText, Is.EqualTo(RevitLinkStrings.ButtonLookupText));
+            Assert.That(RevitLinkStrings.ButtonLookupText, Does.Contain("開啟 IM"));
+            Assert.That(RevitLinkStrings.ButtonLookupTooltip, Does.Contain("只有一個議題會直接開啟"));
+        }
+
+        [Test]
+        public void ButtonText_FileValuesApplied_IncludingNewline()
+        {
+            var s = RevitLinkSettings.Load(Write("b1.json", "{\"createButtonText\":\" 建議題 \",\"lookupButtonText\":\"看議題\\n清單\"}"));
+            Assert.That(s.CreateButtonText, Is.EqualTo("建議題"));
+            Assert.That(s.LookupButtonText, Is.EqualTo("看議題\n清單"));
+            Assert.That(s.LoadError, Is.Null);
+        }
+
+        [Test]
+        public void ButtonText_BadValuesFallBackToDefaults()
+        {
+            var tooLong = new string('字', RevitLinkSettings.MaxButtonTextLength + 1);
+            foreach (var json in new[]
+            {
+                "{\"createButtonText\":\"\",\"lookupButtonText\":\"   \"}",
+                "{\"createButtonText\":5,\"lookupButtonText\":true}",
+                "{\"createButtonText\":\"" + tooLong + "\",\"lookupButtonText\":\"" + tooLong + "\"}",
+                "{\"createButtonText\":\"a\\tb\",\"lookupButtonText\":\"x\\u0001y\"}",
+            })
+            {
+                var s = RevitLinkSettings.Load(Write("bad" + Guid.NewGuid().ToString("N") + ".json", json));
+                Assert.That(s.CreateButtonText, Is.EqualTo(RevitLinkStrings.ButtonCreateText), json);
+                Assert.That(s.LookupButtonText, Is.EqualTo(RevitLinkStrings.ButtonLookupText), json);
+            }
+            var exactly = new string('字', RevitLinkSettings.MaxButtonTextLength);
+            Assert.That(RevitLinkSettings.Load(Write("ok20.json", "{\"lookupButtonText\":\"" + exactly + "\"}")).LookupButtonText, Is.EqualTo(exactly));
+        }
+
+        [Test]
         public void Load_ReadsBrowserPath_AndDefaultsToEmpty()
         {
             Assert.That(RevitLinkSettings.Load(Write("c1.json", "{}")).BrowserPath, Is.Null);

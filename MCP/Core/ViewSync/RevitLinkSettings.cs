@@ -16,6 +16,8 @@ namespace RevitMCP.Core.ViewSync
         public const string ConfigFileName = "revit-link.json";
         public const int DefaultDraftMinutes = 10;
         public const int DefaultCaptureMaxEdgePx = 2000;
+        /// <summary>功能區按鈕文字長度上限（ADR D-049）。</summary>
+        public const int MaxButtonTextLength = 20;
 
         /// <summary>開預填頁用的 IM 網址；空＝依序取環境變數、issue-manager.json、網頁白名單第一筆。</summary>
         public string ImBaseUrl { get; private set; }
@@ -24,6 +26,10 @@ namespace RevitMCP.Core.ViewSync
         public bool CaptureEnabled { get; private set; } = true;
         /// <summary>用哪個瀏覽器開預填頁（執行檔完整路徑，網址會當成唯一引數傳入）；空＝系統預設瀏覽器。</summary>
         public string BrowserPath { get; private set; }
+        /// <summary>功能區「在 IM 建立議題」按鈕文字（可用 \n 換行）；設定檔 createButtonText，壞值退回預設（ADR D-049）。</summary>
+        public string CreateButtonText { get; private set; } = RevitLinkStrings.ButtonCreateText;
+        /// <summary>功能區「開啟 IM 議題」按鈕文字；設定檔 lookupButtonText，壞值退回預設（ADR D-049）。</summary>
+        public string LookupButtonText { get; private set; } = RevitLinkStrings.ButtonLookupText;
         /// <summary>讀檔失敗的原因（沒有檔案不算失敗）；null＝正常。</summary>
         public string LoadError { get; private set; }
 
@@ -47,6 +53,8 @@ namespace RevitMCP.Core.ViewSync
                 if (capture != null && capture.Type == JTokenType.Boolean) settings.CaptureEnabled = (bool)capture;
                 var browser = json["browserPath"];
                 if (browser != null && browser.Type == JTokenType.String) settings.BrowserPath = ((string)browser).Trim();
+                settings.CreateButtonText = ButtonText(json["createButtonText"], RevitLinkStrings.ButtonCreateText);
+                settings.LookupButtonText = ButtonText(json["lookupButtonText"], RevitLinkStrings.ButtonLookupText);
             }
             catch (Exception)
             {
@@ -54,6 +62,16 @@ namespace RevitMCP.Core.ViewSync
                 return new RevitLinkSettings { LoadError = ConfigFileName + " 不是有效的 JSON，已改用預設值。" };
             }
             return settings;
+        }
+
+        /// <summary>按鈕文字：字串、去頭尾空白後 1–20 字才採用；換行以外的控制字元視為壞值（退回預設）。</summary>
+        private static string ButtonText(JToken token, string fallback)
+        {
+            if (token == null || token.Type != JTokenType.String) return fallback;
+            var text = ((string)token).Trim();
+            if (text.Length < 1 || text.Length > MaxButtonTextLength) return fallback;
+            foreach (var ch in text) if (char.IsControl(ch) && ch != '\n') return fallback;
+            return text;
         }
 
         private static int ClampInt(JToken token, int min, int max, int fallback)
@@ -90,8 +108,8 @@ namespace RevitMCP.Core.ViewSync
         public const string DialogTitle = "Revit 跳轉（Issue Manager）";
         public const string ButtonCreateText = "在 IM\n建立議題";
         public const string ButtonCreateTooltip = "把 Revit 目前選取的元件與視圖截圖，帶到 Issue Manager 的新議題預填頁（按送出才會建立；需先開 MCP 服務並完成網頁配對）。";
-        public const string ButtonLookupText = "這個元素\n有哪些議題";
-        public const string ButtonLookupTooltip = "查 Issue Manager 上與 Revit 目前選取的元件相關的議題（需先開 MCP 服務並完成網頁配對）。";
+        public const string ButtonLookupText = "開啟 IM\n議題";
+        public const string ButtonLookupTooltip = "把 Revit 目前選取的元件拿去 Issue Manager 查相關議題：只有一個議題會直接開啟，有多個會列出清單讓你選（需先開 MCP 服務並完成網頁配對）。";
 
         public const string NoDocument = "請先開啟一個 Revit 專案文件（族群文件不能使用）。";
         public const string NoSelection = "請先在 Revit 選取至少一個元素。";

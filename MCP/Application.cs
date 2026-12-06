@@ -132,9 +132,12 @@ namespace RevitMCP
                     issueManagerPanel.AddItem(uploadButtonData);
 
                     // Revit 跳轉（docs/REVIT_LINK.md、ADR D-015）：反向入口，與 Claude 指令（open_issue_draft、open_element_issues）共用 OpenIssueDraft。
+                    // 按鈕文字可由 %APPDATA%\RevitMCP\revit-link.json 的 createButtonText／lookupButtonText 改（ADR D-049，重開 Revit 生效）。
+                    var revitLinkSettings = Core.ViewSync.RevitLinkSettings.Load(Core.ViewSync.RevitLinkSettings.DefaultConfigPath());
+                    if (revitLinkSettings.LoadError != null) Logger.Error("[RevitLink] " + revitLinkSettings.LoadError);
                     PushButtonData createIssueButtonData = new PushButtonData(
                         "RevitLinkCreateIssue",
-                        Core.ViewSync.RevitLinkStrings.ButtonCreateText,
+                        revitLinkSettings.CreateButtonText,
                         assemblyPath,
                         "RevitMCP.Commands.CreateIssueFromRevitCommand");
                     createIssueButtonData.ToolTip = Core.ViewSync.RevitLinkStrings.ButtonCreateTooltip;
@@ -142,7 +145,7 @@ namespace RevitMCP
 
                     PushButtonData elementIssuesButtonData = new PushButtonData(
                         "RevitLinkElementIssues",
-                        Core.ViewSync.RevitLinkStrings.ButtonLookupText,
+                        revitLinkSettings.LookupButtonText,
                         assemblyPath,
                         "RevitMCP.Commands.ElementIssuesFromRevitCommand");
                     elementIssuesButtonData.ToolTip = Core.ViewSync.RevitLinkStrings.ButtonLookupTooltip;
