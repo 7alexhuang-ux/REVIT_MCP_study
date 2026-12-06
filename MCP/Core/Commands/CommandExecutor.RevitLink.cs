@@ -43,7 +43,7 @@ namespace RevitMCP.Core
             }
         }
 
-        // ------------------------------------------------------------------ 結構指紋（docs/REVIT_LINK.md §8、ADR D-018）
+        // ------------------------------------------------------------------ 結構指紋（docs/REVIT_LINK.md §8、ADR D-055）
 
         /// <summary>量一個元件的結構指紋（唯讀）：類別、類型、樓層、邊界框中心與尺寸（公釐）。任何一項讀不到就省略，整體不丟例外。</summary>
         internal static JObject RevitLinkElementFingerprint(Document doc, Element element)

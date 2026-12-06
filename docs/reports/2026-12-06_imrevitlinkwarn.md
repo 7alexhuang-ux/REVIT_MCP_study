@@ -1,7 +1,7 @@
 # 報告：Revit 跳轉版本提醒改成「只在結構變動才提醒」（imrevitlinkwarn，外掛端）
 
 > 日期：2026-12-06。分支 `imrevitlinkwarn`（REVIT_MCP_study，起點 `imrevitmerge`）；IM 端同名工作在 issue-manager 分支 `imrevitlinkwarn-im`，報告見該 repo `docs/reports/2026-12-06_imrevitlinkwarn.md`。
-> 規格：[REVIT_LINK.md §8](../REVIT_LINK.md)；決策：[ADR D-018](../adr/D-018-link-structure-warning.md)（IM 端 D-1136、migration 0185）。
+> 規格：[REVIT_LINK.md §8](../REVIT_LINK.md)；決策：[ADR D-055](../adr/D-055-link-structure-warning.md)（IM 端 D-1136、migration 0185）。
 > **這是派工排程 parent 於 2026-12-06 07:18 代 Alex 的選擇**（維持現狀 vs 只在結構變動才提醒）。Alex 可隨時改回：把 `warnMode` 設成 `every_save`（IM 專案設定「提醒方式」或外掛 `revit-link.json` 的 `warnRules`）。
 
 ## 1. 做了什麼（白話）
@@ -16,14 +16,14 @@
 
 | 項 | 值 | 查證 |
 |---|---|---|
-| 外掛 ADR | **D-018** | 掃本 repo 全部分支與 `C:\dispatch\wt\*` 的 `docs/adr/`：最大 D-016（imrevitexporter）；D-017 可能被同時在跑的 imrevitperf／imrevitsign 取用，故取 D-018 |
+| 外掛 ADR | **D-055** | 掃本 repo 全部分支與 `C:\dispatch\wt\*` 的 `docs/adr/`：最大 D-016（imrevitexporter）；D-017 可能被同時在跑的 imrevitperf／imrevitsign 取用，故取 D-055 |
 | IM 決策／migration | D-1136／0185 | 見 IM 端報告 |
 
 ## 3. commit（分支 `imrevitlinkwarn`）
 
 | commit | 內容 |
 |---|---|
-| `3645900` | 規格：`REVIT_LINK.md` §8、ADR D-018、CHANGELOG |
+| `3645900` | 規格：`REVIT_LINK.md` §8、ADR D-055、CHANGELOG |
 | `bc56772` | 實作：`MCP/Core/ViewSync/StructureFingerprint.cs`（純函式）、`CommandExecutor.RevitLink.cs`（量指紋、比對、判定）、`RevitLinkSettings.WarnRules`、51 項單元測試、規格文字對齊實作 |
 | 之後 | 本報告與實機證據 |
 

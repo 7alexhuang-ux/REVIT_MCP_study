@@ -6,7 +6,7 @@ using RevitMCP.Core.ViewSync;
 
 namespace RevitMCP.Tests.ViewSync
 {
-    /// <summary>docs/REVIT_LINK.md §8（ADR D-018）：結構指紋、門檻、提醒判定、白話文字。純函式，不需要 Revit。</summary>
+    /// <summary>docs/REVIT_LINK.md §8（ADR D-055）：結構指紋、門檻、提醒判定、白話文字。純函式，不需要 Revit。</summary>
     [TestFixture]
     public class StructureFingerprintTests
     {

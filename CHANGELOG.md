@@ -8,15 +8,19 @@
 
 ## [Unreleased]
 
-### 新增 — Revit 跳轉：只在元件／視圖結構變動時才提醒「模型版本不同」（2026-12-06，ADR D-018、issue-manager D-1136）
+### 修正 — 外掛 ADR 改號 D-018 → D-055（2026-12-06，imrevitlinkwarnr）
+
+- 與 `docs/camera-manager/adr.zh-TW.md` 的 D-018 重號，改為 D-055（檔名、標題、規格、程式註解、報告引用同步）；只改文字，無行為變動。
+
+### 新增 — Revit 跳轉：只在元件／視圖結構變動時才提醒「模型版本不同」（2026-12-06，ADR D-055、issue-manager D-1136）
 
 - 新增純函式 `StructureFingerprint`（`MCP/Core/ViewSync/StructureFingerprint.cs`）：結構指紋建立／比對、`StructureWarnRules`（可編輯門檻）、`Decide`（依 `warnMode` 判定）、白話文字。`viewsync_get_selection` 每個元素與視圖多回 `fingerprint`；`viewsync_open_link` 多收 `link.fingerprints`／`link.viewFingerprint`／`warnRules`，多回 `modelRevisionChanged`、`structureCompared`、`structureChanges[]`、`currentFingerprints`；`modelRevisionDiffers` 改成「依 warnMode 該不該提醒」。沒送指紋也沒送 `warnMode` 的舊網頁維持舊行為（存檔版次不同就提醒）。`revit-link.json` 可加 `warnRules` 當外掛端預設。
 - 測試：`MCP.Tests` 新增 51 項（門檻剛好等於／剛好超過、類型／樓層／刪除、視圖、三種 warnMode、舊連結無指紋、「存十次檔但沒動元件不提醒」、白話文字、20 筆上限、唯讀掃描含新檔），全套 958 通過、2 略過；`Release.R24`、`Release.R25` 建置 0 錯誤。
 - ⚠️ 量邊界框／裁剪框的 Revit API 部分（`RevitLinkElementFingerprint`／`RevitLinkViewFingerprint`）要在 Revit 實機才驗得到，結果見 `docs/reports/2026-12-06_imrevitlinkwarn.md`。
 
-### 規格 — Revit 跳轉：模型版本提醒改成「只在結構變動才提醒」（2026-12-06，ADR D-018、issue-manager D-1136）
+### 規格 — Revit 跳轉：模型版本提醒改成「只在結構變動才提醒」（2026-12-06，ADR D-055、issue-manager D-1136）
 
-- 新增 `docs/REVIT_LINK.md` §8、`docs/adr/D-018-link-structure-warning.md`：連結建立時記「結構指紋」（元件：類別／類型／樓層／邊界框中心與尺寸；視圖：名稱／種類／樓層／裁剪框），跳轉時由外掛重量比對，只有超過門檻的變動才提醒，並用白話說哪裡變了；門檻與每種變動要不要提醒都可編輯（`warnRules`）；`warnMode=every_save` 可回到舊行為。
+- 新增 `docs/REVIT_LINK.md` §8、`docs/adr/D-055-link-structure-warning.md`：連結建立時記「結構指紋」（元件：類別／類型／樓層／邊界框中心與尺寸；視圖：名稱／種類／樓層／裁剪框），跳轉時由外掛重量比對，只有超過門檻的變動才提醒，並用白話說哪裡變了；門檻與每種變動要不要提醒都可編輯（`warnRules`）；`warnMode=every_save` 可回到舊行為。
 - 這是派工排程 parent 於 2026-12-06 07:18 代 Alex 的選擇（維持現狀 vs 只在結構變動才提醒），Alex 可改回。本條只有規格，實作與測試見後續條目。
 
 ### 新增 — export_named_views 輸出 farClipMeters（2026-12-05，issue-manager D-1105）

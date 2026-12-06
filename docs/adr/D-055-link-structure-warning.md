@@ -1,8 +1,8 @@
-# ADR D-018（Revit 跳轉）：模型版本提醒改成「只在被連結的元件／視圖結構變動才提醒」
+# ADR D-055（Revit 跳轉）：模型版本提醒改成「只在被連結的元件／視圖結構變動才提醒」
 
 > 文件性質：架構決策紀錄。日期：2026-12-06。分支 `imrevitlinkwarn`。
 > 依據：D-015 第 5 點（模型版本不同一律警告）；盤點 `docs/backlog/2026-12-06_revit_backlog_scan.md` #4；IM 規格 `revit-link.md` §28、IM 決策 D-1136。
-> 編號 D-018：已掃本 repo 全部分支與 `C:\dispatch\wt\*` 的 `docs/adr/`，最大為 D-016（imrevitexporter），D-017 可能被同時在跑的 imrevitperf／imrevitsign 取用，所以取 D-018。
+> 編號 D-055：原暫用 D-018，已改號（與 docs/camera-manager/adr.zh-TW.md 的 D-018 重號）；D-049～D-054 保留給同時在跑的其他工作，已掃本 repo 全部分支與 `C:\dispatch\wt\*`，D-055 無人使用。
 > 規格：[REVIT_LINK.md §8](../REVIT_LINK.md)。
 > **代決聲明**：Alex 的派工排程 parent 於 2026-12-06 07:18 代 Alex 在「維持現狀」與「只在結構變動才提醒」之間選了後者；Alex 可改回（`warnMode=every_save`）。
 

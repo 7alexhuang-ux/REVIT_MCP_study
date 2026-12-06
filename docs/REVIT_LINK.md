@@ -121,7 +121,7 @@ Alex 2026-11-18 對 IM 規格 §26 的六題給了答案，外掛端照做、不
 - 網頁端頁面、資料庫、API、權限（imperms）。
 - 圖紙上圖釘座標回 Revit 視口座標、即時雙向同步、手機跳轉。
 
-## 8. 補記（2026-12-06，parent 代 Alex）：版本提醒改成「只在結構變動才提醒」（imrevitlinkwarn，ADR D-018）
+## 8. 補記（2026-12-06，parent 代 Alex）：版本提醒改成「只在結構變動才提醒」（imrevitlinkwarn，ADR D-055）
 
 > 來源：盤點 `docs/backlog/2026-12-06_revit_backlog_scan.md` #4；`imrevitaddinjump` 報告 §5-6、§7-3；IM 規格 `revit-link.md` §27 Q3。IM 端對應 §28、決策 D-1136。
 > 決定：Alex 的派工排程 parent 於 2026-12-06 07:18 代 Alex 在「維持現狀」與「只在結構變動才提醒」之間選了後者（題目原文：3F 平面圖連結是上週建的，之後模型存了十次檔，每次按都多一行提醒）。**這是代決，Alex 可隨時改回**——下面第 8.3 節的 `warnMode` 設成 `every_save` 就回到舊行為。

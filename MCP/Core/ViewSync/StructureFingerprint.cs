@@ -1,4 +1,4 @@
-// Revit 跳轉的「結構指紋」與提醒判定（docs/REVIT_LINK.md §8、ADR D-018，imrevitlinkwarn）。
+// Revit 跳轉的「結構指紋」與提醒判定（docs/REVIT_LINK.md §8、ADR D-055，imrevitlinkwarn）。
 // 純函式、不依賴 Revit API（由 CommandExecutor.RevitLink.cs 把量到的值餵進來），所以能在 MCP.Tests 完整測試。
 // 唯讀：這個檔案不碰模型、不開 Transaction。
 using System;
