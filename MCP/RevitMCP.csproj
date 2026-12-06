@@ -27,6 +27,12 @@
     <Reference Include="System.IO.Compression" />
   </ItemGroup>
 
+  <!-- net8（Revit 2025／2026）：System.Drawing 的 Image／Bitmap／Graphics 已拆到 System.Drawing.Common 套件，
+       RevitGltfExportContext 縮圖貼圖要用；net48（R22–R24）內建於 Framework，不需要。 -->
+  <ItemGroup Condition="'$(TargetFrameworkIdentifier)' == '.NETCoreApp'">
+    <PackageReference Include="System.Drawing.Common" Version="8.0.34" />
+  </ItemGroup>
+
   <!-- 整地圖說 ribbon 色磚 Badge 圖示（嵌入組件，讀取見 Application.LoadGradingIcon）。 -->
   <ItemGroup>
     <EmbeddedResource Include="Resources\icons\*_16.png" />
