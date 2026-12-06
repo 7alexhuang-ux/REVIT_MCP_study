@@ -69,6 +69,9 @@ namespace RevitMCP.Core.IssueManager
         internal readonly CheckBox OpenFolderBox = new CheckBox { Content = "輸出完成後開啟資料夾" };
         internal readonly TextBlock ProblemsText = new TextBlock { Foreground = System.Windows.Media.Brushes.Firebrick, TextWrapping = TextWrapping.Wrap };
         internal readonly TextBlock StatusText = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        /// <summary>失敗時才出現的「詳細資料」可展開區塊（系統原因，可能是英文）；預設收合。</summary>
+        internal readonly TextBlock DetailText = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = System.Windows.Media.Brushes.DimGray, MaxWidth = 620, Margin = new Thickness(0, 4, 0, 0) };
+        internal readonly Expander DetailExpander = new Expander { Header = "詳細資料", IsExpanded = false, Visibility = WpfVisibility.Collapsed, Margin = new Thickness(0, 4, 0, 0) };
         internal readonly ProgressBar Progress = new ProgressBar { Height = 8, Minimum = 0, Maximum = 100, Visibility = WpfVisibility.Collapsed };
         internal readonly Button ExportButton = MakeButton("輸出");
         internal readonly Button CancelButton = MakeButton("取消");
@@ -87,6 +90,7 @@ namespace RevitMCP.Core.IssueManager
             MaxWidth = 760;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             ResizeMode = ResizeMode.NoResize;
+            WpfRenderFix.ForceSoftwareRendering(this);
             Content = BuildLayout();
             LoadFromSettings();
             WireEvents();
@@ -147,6 +151,8 @@ namespace RevitMCP.Core.IssueManager
             root.Children.Add(ProblemsText);
             root.Children.Add(Progress);
             root.Children.Add(StatusText);
+            DetailExpander.Content = DetailText;
+            root.Children.Add(DetailExpander);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
             buttons.Children.Add(ExportButton);
             buttons.Children.Add(CancelButton);
@@ -251,6 +257,13 @@ namespace RevitMCP.Core.IssueManager
             CopyVersionButton.IsEnabled = !_running && _lastZip != null;
         }
 
+        private void ShowDetail(string text)
+        {
+            DetailText.Text = text ?? "";
+            DetailExpander.IsExpanded = false;
+            DetailExpander.Visibility = string.IsNullOrEmpty(text) ? WpfVisibility.Collapsed : WpfVisibility.Visible;
+        }
+
         private void SaveSettings(LocalExportInput input)
         {
             _settings.ProjectCode = input.ProjectCode;
@@ -278,6 +291,7 @@ namespace RevitMCP.Core.IssueManager
             Progress.Visibility = WpfVisibility.Visible;
             Progress.Value = 0;
             StatusText.Text = "開始輸出…";
+            ShowDetail(null);
             Refresh();
             try
             {
@@ -298,6 +312,7 @@ namespace RevitMCP.Core.IssueManager
             {
                 if (_services.Log != null) _services.Log("[LocalExport] 輸出失敗：" + ex.GetType().Name);
                 StatusText.Text = "輸出失敗：" + FriendlyMessage(ex, input.OutputFolder) + "\n（沒有留下半成品）";
+                ShowDetail(DetailFor(ex));
             }
             finally
             {
@@ -309,19 +324,42 @@ namespace RevitMCP.Core.IssueManager
             }
         }
 
-        /// <summary>只顯示白話原因，不顯示例外類別名或堆疊（revit-exporter.md §5）。</summary>
+        /// <summary>
+        /// 只顯示白話原因，不顯示例外類別名或堆疊（revit-exporter.md §5）。
+        /// 資料夾寫不進去的情況一律用全中文說明；Windows 回傳的英文系統原因不放在這裡，改放「詳細資料」（見 <see cref="DetailFor"/>）。
+        /// </summary>
         public static string FriendlyMessage(Exception ex, string folder)
         {
-            if (ex is UnauthorizedAccessException || ex is IOException)
-                return "無法寫入「" + folder + "」：" + ex.Message + " 請換一個資料夾。";
+            if (ex is UnauthorizedAccessException)
+                return "沒有權限寫入「" + folder + "」。這個資料夾可能是唯讀的，或被其他程式、權限設定擋住。請按「瀏覽…」改選一個自己可以寫入的資料夾（例如「文件」底下）。";
+            if (ex is DirectoryNotFoundException)
+                return "找不到資料夾「" + folder + "」，可能是網路磁碟機沒有連上或資料夾已被移除。請按「瀏覽…」改選其他資料夾。";
+            if (ex is IOException)
+            {
+                var win32 = ex.HResult & 0xFFFF;   // 39、112＝磁碟空間不足
+                if (win32 == 39 || win32 == 112)
+                    return "「" + folder + "」所在的磁碟空間不足，寫不下版本包。請清出空間，或按「瀏覽…」改選其他磁碟。";
+                return "寫入「" + folder + "」時發生錯誤，檔案可能正被其他程式使用，或磁碟、網路連線有問題。請稍後重試，或按「瀏覽…」換一個資料夾。";
+            }
             return string.IsNullOrWhiteSpace(ex.Message) ? "發生未預期的錯誤，詳情請看 MCP 日誌。" : ex.Message;
+        }
+
+        /// <summary>
+        /// 「詳細資料」可展開區塊的內容：只有檔案／權限類錯誤才有（Windows 的系統原因，可能是英文），其他回 null。
+        /// 不含例外類別名與堆疊。
+        /// </summary>
+        public static string DetailFor(Exception ex)
+        {
+            if ((ex is UnauthorizedAccessException || ex is IOException) && !string.IsNullOrWhiteSpace(ex.Message))
+                return "系統回報的原因（給需要排查的人看）：\n" + ex.Message;
+            return null;
         }
 
         public static string DescribeSuccess(LocalExportOutcome outcome)
         {
             var lines = new List<string>
             {
-                "完成：版本 " + outcome.Version + "，" + (outcome.ZipBytes / 1024.0 / 1024.0).ToString("0.#") + " MB",
+                "完成：版本 " + outcome.Version + "，" + LocalBundleWriter.SizeText(outcome.ZipBytes),
                 outcome.ZipPath,
                 "模型：" + (outcome.ModelIncluded ? "已輸出" : "未輸出") + "　參數與面積表：" + (outcome.ParamsIncluded ? "已輸出" : "未輸出") + "　圖說：未輸出",
             };

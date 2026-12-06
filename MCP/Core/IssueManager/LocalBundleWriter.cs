@@ -134,16 +134,38 @@ namespace RevitMCP.Core.IssueManager
 
             result.ZipPath = finalPath;
             result.ZipBytes = new FileInfo(finalPath).Length;
-            foreach (var part in parts)
+            result.Warnings.AddRange(BuildSizeWarnings(parts, result.ZipBytes));
+            return result;
+        }
+
+        /// <summary>
+        /// 依各部分與整包大小產生「超過網站上限」的白話警告（只警告、不丟內容）。
+        /// 獨立成函式是為了能用假的大小直接測試 400／500／50 MB 的判斷，不必真的產生幾百 MB 的檔案。
+        /// </summary>
+        public static List<string> BuildSizeWarnings(IEnumerable<PartInfo> parts, long zipBytes)
+        {
+            var warnings = new List<string>();
+            foreach (var part in parts ?? Enumerable.Empty<PartInfo>())
             {
                 if (part.Kind == "model" && part.Bytes > MaxModelBytes)
-                    result.Warnings.Add("3D 模型 " + Megabytes(part.Bytes) + " MB，超過網站單一模型 500 MB 的上限，網站會拒收。可以取消勾選「含設計選項」，或先卸載不需要的連結模型後重新輸出。");
+                    warnings.Add("3D 模型 " + Megabytes(part.Bytes) + " MB，超過網站單一模型 500 MB 的上限，網站會拒收。可以取消勾選「含設計選項」，或先卸載不需要的連結模型後重新輸出。");
                 if (part.Kind == "params" && part.Bytes > MaxParamsBytes)
-                    result.Warnings.Add("參數檔 " + Megabytes(part.Bytes) + " MB，超過網站 50 MB 的上限，網站會拒收。");
+                    warnings.Add("參數檔 " + Megabytes(part.Bytes) + " MB，超過網站 50 MB 的上限，網站會拒收。");
             }
-            if (result.ZipBytes > MaxBundleBytes)
-                result.Warnings.Add("這個版本包 " + Megabytes(result.ZipBytes) + " MB，超過網站一次可匯入的 400 MB。可以取消勾選「含設計選項」，或先在 Revit 卸載不需要的連結模型後重新輸出。");
-            return result;
+            if (zipBytes > MaxBundleBytes)
+                warnings.Add("這個版本包 " + Megabytes(zipBytes) + " MB，超過網站一次可匯入的 400 MB。可以取消勾選「含設計選項」，或先在 Revit 卸載不需要的連結模型後重新輸出。");
+            return warnings;
+        }
+
+        /// <summary>
+        /// 檔案大小的白話顯示：不到 1 MB 用 KB（例如「2 KB」），1 MB 以上用 MB（例如「3.4 MB」），不會出現「0 MB」。
+        /// </summary>
+        public static string SizeText(long bytes)
+        {
+            if (bytes < 0) bytes = 0;
+            if (bytes < 1024) return bytes + " 位元組";
+            if (bytes < 1024L * 1024) return Math.Min(1023L, Math.Max(1L, (long)Math.Round(bytes / 1024.0))).ToString() + " KB";
+            return Megabytes(bytes) + " MB";
         }
 
         public static JObject BuildManifest(LocalBundleRequest request, IReadOnlyList<PartInfo> parts)
