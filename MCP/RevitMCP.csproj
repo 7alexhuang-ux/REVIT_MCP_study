@@ -19,7 +19,7 @@
     Nice3point SDK 依 Configurations 裡最舊的版本產生 REVITxxxx_OR_GREATER 符號；
     R22／R23 移除後 SDK 不再定義 REVIT2022_OR_GREATER／REVIT2023_OR_GREATER，
     原始碼裡 #if REVIT2023_OR_GREATER 會悄悄走到舊版 API 分支（R26 直接編譯失敗）。
-    支援的版本（R24 起）都在這兩個符號之上，所以明確補回（ADR D-020）。
+    支援的版本（R24 起）都在這兩個符號之上，所以明確補回（ADR D-048）。
   -->
   <PropertyGroup>
     <DefineConstants>$(DefineConstants);REVIT2022_OR_GREATER;REVIT2023_OR_GREATER</DefineConstants>

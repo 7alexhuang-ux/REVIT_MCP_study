@@ -14,7 +14,7 @@ Build the add-in first — `MCP/bin/` is gitignored, so a fresh clone has none:
 
 ```powershell
 cd MCP
-dotnet build -c Release.R23 RevitMCP.csproj
+dotnet build -c Release.R24 RevitMCP.csproj
 ```
 
 Then:

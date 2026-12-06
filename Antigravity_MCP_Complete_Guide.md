@@ -337,8 +337,6 @@ cd REVIT_MCP
 
 | 您的 Revit 版本 | 建構組態 | 建置指令 |
 |:---------------|:-----------|:---------|
-| Revit 2022 | `Release.R22` | `dotnet build -c Release.R22 RevitMCP.csproj` |
-| Revit 2023 | `Release.R23` | `dotnet build -c Release.R23 RevitMCP.csproj` |
 | Revit 2024 | `Release.R24` | `dotnet build -c Release.R24 RevitMCP.csproj` |
 | Revit 2025 | `Release.R25` | `dotnet build -c Release.R25 RevitMCP.csproj` |
 | Revit 2026 | `Release.R26` | `dotnet build -c Release.R26 RevitMCP.csproj` |
@@ -732,8 +730,6 @@ Revit 顯示載入錯誤：
 **解決方案**：
 確認您使用的建構組態與 Revit 版本一致：
 - 所有版本統一使用 `RevitMCP.csproj`
-- Revit 2022 → `dotnet build -c Release.R22 RevitMCP.csproj`
-- Revit 2023 → `dotnet build -c Release.R23 RevitMCP.csproj`
 - Revit 2024 → `dotnet build -c Release.R24 RevitMCP.csproj`
 - Revit 2025 → `dotnet build -c Release.R25 RevitMCP.csproj`
 - Revit 2026 → `dotnet build -c Release.R26 RevitMCP.csproj`
@@ -801,7 +797,7 @@ Revit 2024 將 `ElementId` 從 `int` 改為 `long`，但為了支援 2022-2024 �
 **如果有警告**：
 ❌ **這不正常！**
 
-確認使用的是統一的 `RevitMCP.csproj` 搭配正確的版本組態（如 `Release.R22`、`Release.R24` 等）。
+確認使用的是統一的 `RevitMCP.csproj` 搭配正確的版本組態（如 `Release.R24`、`Release.R26` 等；Revit 2022/2023 已停止支援，可恢復，見 ADR D-048）。
 
 ---
 

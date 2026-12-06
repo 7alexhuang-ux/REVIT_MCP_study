@@ -2,14 +2,14 @@
 
 分支 `imrevitmerge2`（起點 `imrevitmerge`＝整合分支 + im3dlead2r）。分身 `C:\dispatch\wt\imrevitmerge2`。**未 push、未動 main。** 沒開 Revit，所有結果只含編譯、單元測試、QA/QC，不含實機驗證。
 
-規格：決策 **D-020**（`docs/adr/D-020-merge-main-into-integration-and-drop-r22-r23.md`），spec commit `08ebb92`。取號依據：已掃全部本機／遠端分支的 `docs/adr/`，最大 D-019（imrevitperf）、D-016（imrevitexporter）、D-018（imrevitlinkwarn）已占用，D-013／D-017 雖空仍避開，取 D-020。
+規格：決策 **D-048**（`docs/adr/D-048-merge-main-into-integration-and-drop-r22-r23.md`），spec commit `08ebb92`。取號依據：已掃全部本機／遠端分支的 `docs/adr/`，最大 D-019（imrevitperf）、D-016（imrevitexporter）、D-018（imrevitlinkwarn）已占用，D-013／D-017 雖空仍避開，取 D-048。
 
 ## commit
 
 | commit | 內容 |
 |---|---|
 | `262136a` | `origin/main` 併入（26 衝突解畢＋R24.0 相容移植） |
-| `08ebb92` | `spec:` D-020、SPEC.md 指向列、本報告占位 |
+| `08ebb92` | `spec:` D-048、SPEC.md 指向列、本報告占位 |
 | `97b3a34` | 建置清單與文件移除 Revit 2022／2023；csproj 補回 `REVIT2022/2023_OR_GREATER`；CHANGELOG |
 | （本報告 commit） | 報告定稿 |
 

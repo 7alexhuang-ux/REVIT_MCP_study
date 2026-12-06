@@ -177,7 +177,7 @@ Required:
 - One csproj: `MCP/RevitMCP.csproj`.
 - One add-in manifest: `MCP/RevitMCP.addin`.
 - One primary installer: `scripts/install-addon.ps1`.
-- Build configs: `Release.R24`, `Release.R25`, `Release.R26`. Revit 2022 / 2023 (`R22` / `R23`) are no longer supported (ADR D-020, 2026-12-06): they were removed from the build list because the code uses 2024+ APIs; they can be restored later if needed.
+- Build configs: `Release.R24`, `Release.R25`, `Release.R26`. Revit 2022 / 2023 (`R22` / `R23`) are no longer supported (ADR D-048, 2026-12-06): they were removed from the build list because the code uses 2024+ APIs; they can be restored later if needed.
 - Add-in assembly path remains relative: `RevitMCP\RevitMCP.dll`.
 
 ## AI Guard Rails

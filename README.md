@@ -84,7 +84,7 @@ External AI clients do not need an API key inside this repository. Their account
 | Item | Requirement |
 |---|---|
 | OS | Windows 10 or later |
-| Revit | Autodesk Revit 2024, 2025, 2026 (2022 / 2023 are no longer supported; they can be restored if needed — see ADR D-020) |
+| Revit | Autodesk Revit 2024, 2025, 2026 (2022 / 2023 are no longer supported; they can be restored if needed — see ADR D-048) |
 | .NET | .NET Framework 4.8 for Revit 2024; .NET 8 for Revit 2025-2026 |
 | Node.js | LTS, preferably 20.x or later |
 

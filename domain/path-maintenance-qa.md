@@ -172,8 +172,6 @@ $git = "C:\Users\<YOUR_USERNAME>\AppData\Local\Programs\Git\cmd\git.exe"
 
 | Revit 版本 | .csproj 檔案 | 建構組態 | 輸出路徑 | 警告數 |
 |:---|:---|:---|:---|:---:|
-| 2022 | `MCP\RevitMCP.csproj` | `Release.R22` | `MCP\bin\Release\` | 0 |
-| 2023 | `MCP\RevitMCP.csproj` | `Release.R23` | `MCP\bin\Release\` | 0 |
 | 2024 | `MCP\RevitMCP.csproj` | `Release.R24` | `MCP\bin\Release\` | 56 |
 | 2025 | `MCP\RevitMCP.csproj` | `Release.R25` | `MCP\bin\Release\` | 0 |
 | 2026 | `MCP\RevitMCP.csproj` | `Release.R26` | `MCP\bin\Release\` | 0 |

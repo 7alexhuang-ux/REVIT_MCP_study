@@ -8,12 +8,13 @@
 
 ## [Unreleased]
 
-### 變更 — 整合分支併入 main；Revit 2022／2023 停止支援（2026-12-06，ADR D-020）
+### 變更 — 整合分支併入 main；Revit 2022／2023 停止支援（2026-12-06，ADR D-048）
 
 - `origin/main` 併入整合分支（26 個衝突檔解完；整地程式以整合分支為準）；main 獨有的 8 支工具全部保留：`place_views_on_sheets`、`export_sheets`、`load_family`、`join_elements`、`get_join_status`、`get_site_coordinates`、`get_toposolid_contour_settings`、`get_toposolid_points`。工具總數以 `registerRevitTools()` 實測為 287（domain 100、skills 62）。
 - 移植自 main：整地在 Revit 2024.0 的相容寫法（`SlabShapeEditor.AddPoints` 改逐點 `DrawPoint`、`SlabShapeVertex.IsValidObject` 以 `IsUsableVertex` 包裝；2025 以上維持原呼叫）。
 - 建置清單移除 `Debug/Release.R22`、`R23`（程式用了 2024 以上 API，本來就編不過）；README、CLAUDE.md、安裝與 QA 腳本同步。Revit 2022／2023 已停止支援，需要時可恢復（要先處理約 6 個 2024+ API 的編譯錯誤）。`tests/` 底下的測試小程式改以 R24 組態與 2024 API 套件編譯。
 - `feat/view-graphics-diagnostics` 不併入：`get_view_graphics_diagnostics` 在 main 與整合分支都已存在（較完整的版本），併入只會 add/add 衝突、工具數 +0。
+- 返修（imrevitmerge2r）：ADR 由 D-020 改號 D-048（D-020 已被 `docs/camera-manager/adr.zh-TW.md` 的「樓層判定」占用，D-047 被 imrevitsign 占用）；tests／skills／domain／ROADMAP／Antigravity 指南裡殘留的 `Release.R22`／`R23` 可建置文字改為 R24～R26，`tests/Shared/RevitAssemblies.cs` 的提示指令改 `Release.R24`。
 - 未在 Revit 實機驗證；只有編譯、單元測試與 QA/QC。
 
 ### 新增 — export_named_views 輸出 farClipMeters（2026-12-05，issue-manager D-1105）

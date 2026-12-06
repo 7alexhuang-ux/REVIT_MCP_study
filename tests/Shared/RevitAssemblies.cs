@@ -78,7 +78,7 @@ namespace RevitMCP.Tests
             {
                 Console.Error.WriteLine($"Add-in not built: {addinPath} is missing."
                     + Environment.NewLine
-                    + "  cd MCP && dotnet build -c Release.R23 RevitMCP.csproj");
+                    + "  cd MCP && dotnet build -c Release.R24 RevitMCP.csproj");
                 return false;
             }
             if (addinPath != null)

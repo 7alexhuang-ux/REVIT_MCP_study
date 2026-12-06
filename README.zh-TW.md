@@ -84,7 +84,7 @@ Autodesk Revit
 | 項目 | 需求 |
 |---|---|
 | OS | Windows 10 或更新版本 |
-| Revit | Autodesk Revit 2024、2025、2026（2022／2023 已停止支援，需要時可恢復，見 ADR D-020） |
+| Revit | Autodesk Revit 2024、2025、2026（2022／2023 已停止支援，需要時可恢復，見 ADR D-048） |
 | .NET | Revit 2024 使用 .NET Framework 4.8；Revit 2025-2026 使用 .NET 8 |
 | Node.js | LTS，建議 20.x 或更新版本 |
 

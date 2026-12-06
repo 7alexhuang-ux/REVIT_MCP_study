@@ -16,7 +16,7 @@ Operational companion to `docs/core-reload-architecture.md` and `domain/core-rel
 1. 確認目前分支具備 Loader/Core 分層：存在 `MCP.CoreRuntime/MCP.CoreRuntime.csproj` 與 `MCP.Contracts/`。
    - 不存在 → 回報「此分支非熱重載分支，改用 `/build-revit` + `/deploy-addon`」並停止。
 2. 確認 Revit 正在執行、且 MCP 服務曾啟動過（Loader 已載入）。
-3. 確認目標版本（R22–R26）對應的 Addins 目錄存在。
+3. 確認目標版本（R24–R26；R22/R23 已停止支援，見 ADR D-048）對應的 Addins 目錄存在。
 
 ## 熱重載迭代（不重啟 Revit，約 10–25 秒）
 

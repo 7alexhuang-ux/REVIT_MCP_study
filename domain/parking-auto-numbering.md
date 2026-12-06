@@ -139,4 +139,4 @@ reserve      1  2  3 ... 27  (不編號)  29 ...   留空號，其餘車位號�
 | 報參數不是文字型別 | 參數被設成整數／數值 | 改用文字型參數 |
 | 同排編號不連續 | `yToleranceMm` 太小 | 調大後重跑 dry-run |
 | 未指定 levelName 就報錯 | 作用中視圖沒有關聯樓層 | 明確指定 `levelName` |
-| 改完 DLL 但行為沒變 | 未重新編譯部署或未重啟 Revit | `Release.R23` 重建、部署後重啟 Revit |
+| 改完 DLL 但行為沒變 | 未重新編譯部署或未重啟 Revit | `Release.R24` 重建、部署後重啟 Revit |

@@ -13,7 +13,7 @@
 | Runtime MCP tools | 103 | `registerRevitTools()` |
 | Domain SOP files | 50 | `domain/*.md` ＋ `domain/references/*.md` |
 | Claude skills | 23 | `.claude/skills/*/SKILL.md` |
-| 支援 Revit 版本 | 2022–2026 | `Release.R22` ~ `Release.R26` |
+| 支援 Revit 版本 | 2024–2026（2022/2023 已停止支援，可恢復，見 ADR D-048） | `Release.R24` ~ `Release.R26` |
 
 **⚠️ 版本控制狀態異常，這是目前最高優先的風險：**
 

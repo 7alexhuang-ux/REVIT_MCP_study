@@ -57,7 +57,7 @@ MCP Server 是 Node.js 專案，需要重新安裝套件與編譯 TypeScript。
 - **執行編譯指令**：
   ```powershell
   # 工作目錄需在 <REPO_ROOT>\MCP
-  # 把 R25 換成你的目標版本：2022→R22、2023→R23、2024→R24、2025→R25、2026→R26
+  # 把 R25 換成你的目標版本：2024→R24、2025→R25、2026→R26
   dotnet build -c Release.R25 RevitMCP.csproj
   ```
 
@@ -83,7 +83,7 @@ MCP Server 是 Node.js 專案，需要重新安裝套件與編譯 TypeScript。
 > `Irony`、`SixLabors.Fonts`、`XLParser` 六個相依，所有 Excel 相關工具在該版本必然 runtime 拋 `FileNotFoundException`，
 > 直到 2026-08-10 才被發現。
 >
-> 相依數量**依世代不同**，不要硬記：`Release.R22`/`R23`/`R24` 為 **13 個**（.NET Framework 4.8，含 5 個相容 shim）、
+> 相依數量**依世代不同**，不要硬記：`Release.R24` 為 **13 個**（.NET Framework 4.8，含 5 個相容 shim）、
 > `Release.R25`/`R26` 為 **8 個**（.NET 8 由 runtime 提供）。兩者都正確 —— 所以正確作法是「複製整個建構產物目錄」，
 > 而不是維護一份會過期的檔案清單。
 

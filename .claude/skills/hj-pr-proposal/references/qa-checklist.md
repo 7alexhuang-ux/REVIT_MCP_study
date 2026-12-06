@@ -81,7 +81,7 @@ Allowed exceptions:
 
 - Use Nice3point Revit SDK.
 - Keep `<DeployAddin>false</DeployAddin>`.
-- Define `Release.R22`, `Release.R23`, `Release.R24`, `Release.R25`, `Release.R26`.
+- Define `Release.R24`, `Release.R25`, `Release.R26` (R22 / R23 dropped, restorable — ADR D-048).
 
 `MCP/RevitMCP.addin` must:
 
