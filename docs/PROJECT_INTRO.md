@@ -19,7 +19,7 @@ flowchart LR
     User[👤 你<br/>說人話] --> AI[🤖 AI 客戶端<br/>Claude Desktop / Claude Code<br/>Gemini CLI / VS Code Copilot]
     AI -->|MCP 協定| Server[🌐 MCP Server<br/>Node.js / TypeScript]
     Server -->|WebSocket<br/>localhost:8964| Addin[🔌 Revit 外掛<br/>C# Add-in]
-    Addin -->|Revit API| Revit[🏗️ Revit 模型<br/>2022〜2026]
+    Addin -->|Revit API| Revit[🏗️ Revit 模型<br/>2024〜2026]
 
     classDef person fill:#FFD700,stroke:#333,stroke-width:2px,color:black
     classDef ai fill:#90EE90,stroke:#333,stroke-width:2px,color:darkgreen
@@ -44,7 +44,7 @@ flowchart LR
 | 🎥 走動展示 | 在 Revit 排相機站點，一鍵匯出逐格影格、平面／剖面（像素對位）與 glTF，打包成離線四視窗連動網頁 |
 | ☁️ 上傳到 Issue Manager | 功能區按鈕＋勾選視窗（圖紙集預設勾選），一次匯出 PDF／3D 模型／視角，經瀏覽器授權登入後上傳成網站上的一個工作版（不經 MCP；2026-10-25 僅離線測試，待實機與網站端 4A 接上） |
 
-規模快照（2026-10-23）：**137 個 MCP 工具**、**52 份 BIM 工作方法（domain SOP）**、**24 個 Claude skills**，支援 Revit 2022–2026。
+規模快照（2026-10-23）：**137 個 MCP 工具**、**52 份 BIM 工作方法（domain SOP）**、**24 個 Claude skills**，支援 Revit 2024–2026（2022／2023 已於 2026-12-06 停止支援，見 ADR D-020）。
 
 新增設計選項盤點與幾何匯出、具相機座標的命名 3D 視圖匯出，以及 opt-in 自動啟動、文件開關與連結查詢／重新載入工具；完整工具數以 `MCP_PROFILE=full` 的 `MCP-Server/src/tools/revit-tools.ts` 註冊結果為準。
 
@@ -99,7 +99,7 @@ sequenceDiagram
 - **單一連線**：Revit 端一次只接一個 MCP 連線，新連線會取代舊的——多個 AI 客戶端用「切換」not「並行」。
 - **UI 執行緒安全**：所有 Revit API 呼叫經 `ExternalEventManager` 排上 Revit UI 執行緒，WebSocket 執行緒永不直接碰模型。
 - **警告自動消化**：`IFailuresPreprocessor` 攔截交易警告（如元素重疊），不彈模態視窗卡住流程，被消化的警告誠實列入回應。
-- **跨版本**：單一 `RevitMCP.csproj` 以 Nice3point SDK 出 R22–R26 五個組態；`RevitCompatibility.cs` 抹平 `ElementId` 等 API 差異。
+- **跨版本**：單一 `RevitMCP.csproj` 以 Nice3point SDK 出 R24–R26 三個組態（R22／R23 已停止支援）；`RevitCompatibility.cs` 抹平 `ElementId` 等 API 差異。
 
 ### 2.2 程式碼地圖
 
@@ -177,7 +177,7 @@ flowchart TD
 | 純幾何 TDD | 演算法抽成無 Revit 相依的純函式（距離場、坡率場、輪廓萃取、平衡求解…），NUnit 先紅後綠；2026-07-08 快照 147 例全綠 |
 | 執行期閘門 | 整地 2mm 表面抽樣、500mm 銜接帶包絡、樓板覆蓋檢查——過不了就整體回滾 |
 | 誠實條款 | 近似值標示（如擾動面積 `IsApproximate`）、被消化的 Revit 警告列入回應、方格法與正式值差額並列 |
-| 多版本建置 | R22–R26 五組態；R23 綠燈同時驗證 `#if REVIT2024_OR_GREATER` 守衛正確 |
+| 多版本建置 | R24–R26 三組態（2022／2023 已停止支援，見 ADR D-020） |
 | 儲存庫 QA/QC | `scripts/verify-qaqc.ps1`：工具計數對齊、文件連結、路徑健檢、mojibake 檢查 |
 | 開發日誌 | `log/YYYY-MM.md` append-only，每筆 AI driven 變更含檔案清單與驗證證據 |
 

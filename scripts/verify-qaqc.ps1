@@ -262,7 +262,6 @@ if (Test-Path $csproj) {
     $content = Read-FileText $csproj
     Write-Check "Nice3point.Revit.Sdk reference" ($content -match "Nice3point\.Revit\.Sdk") "Missing SDK reference"
     Write-Check "DeployAddin disabled" ($content -match "<DeployAddin>false</DeployAddin>") "DeployAddin must be false (Nice3point SDK 會自動產生 RevitMCP.{version}.addin 與手動 addin 衝突)"
-    Write-Check "Release.R22 config" ($content -match "Release\.R22") "Missing Revit 2022 config"
     Write-Check "Release.R24 config" ($content -match "Release\.R24") "Missing Revit 2024 config"
     Write-Check "Release.R25 config" ($content -match "Release\.R25") "Missing Revit 2025 config"
     Write-Check "Release.R26 config" ($content -match "Release\.R26") "Missing Revit 2026 config"
@@ -633,8 +632,6 @@ else {
     # 刻意重複定義——兩支都是獨立入口腳本，抽共用模組的 import 成本大於 5 行常值；
     # 修改任一側時必須同步另一側（雙向註解互指）。
     $versionConfigMap = @{
-        "2022" = "Release.R22"
-        "2023" = "Release.R23"
         "2024" = "Release.R24"
         "2025" = "Release.R25"
         "2026" = "Release.R26"

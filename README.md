@@ -16,7 +16,7 @@ Revit MCP lets AI clients call Autodesk Revit tools through the Model Context Pr
 
 Talk to Revit in plain language. Ask your AI client to *"dimension every wall on this view"* or *"check the curtain-wall elevations"*, and Revit does it — through **287 MCP tools** backed by **100 professional BIM SOPs** (building code, quantity take-off, compliance checks).
 
-**Who it's for:** BIM engineers and architects who use Revit and want AI-assisted, standards-based workflows. You'll need Revit (2022–2026) on Windows and to be comfortable installing an add-in.
+**Who it's for:** BIM engineers and architects who use Revit and want AI-assisted, standards-based workflows. You'll need Revit (2024–2026) on Windows and to be comfortable installing an add-in.
 
 ## Quickstart (3 steps)
 
@@ -84,8 +84,8 @@ External AI clients do not need an API key inside this repository. Their account
 | Item | Requirement |
 |---|---|
 | OS | Windows 10 or later |
-| Revit | Autodesk Revit 2022, 2023, 2024, 2025, 2026 |
-| .NET | .NET Framework 4.8 for Revit 2022-2024; .NET 8 for Revit 2025-2026 |
+| Revit | Autodesk Revit 2024, 2025, 2026 (2022 / 2023 are no longer supported; they can be restored if needed — see ADR D-020) |
+| .NET | .NET Framework 4.8 for Revit 2024; .NET 8 for Revit 2025-2026 |
 | Node.js | LTS, preferably 20.x or later |
 
 ## One-Click Setup
@@ -136,8 +136,6 @@ Choose the configuration that matches your Revit version:
 
 ```powershell
 cd MCP
-dotnet build -c Release.R22 RevitMCP.csproj   # Revit 2022
-dotnet build -c Release.R23 RevitMCP.csproj   # Revit 2023
 dotnet build -c Release.R24 RevitMCP.csproj   # Revit 2024
 dotnet build -c Release.R25 RevitMCP.csproj   # Revit 2025
 dotnet build -c Release.R26 RevitMCP.csproj   # Revit 2026
@@ -168,7 +166,7 @@ Recommended:
 .\scripts\install-addon.ps1 -All
 ```
 
-The script copies **every DLL in the build output** (13 for R22-R24, 8 for R25-R26 — both are correct),
+The script copies **every DLL in the build output** (13 for R24, 9 for R25-R26 — both are correct),
 checks the build generation matches the target Revit before copying, verifies each file by SHA256
 afterwards, and rotates old backups.
 
@@ -259,7 +257,7 @@ REVIT_MCP/
     Core/
       SocketService.cs         Revit-side WebSocket server
       ExternalEventManager.cs  UI-thread execution bridge
-      RevitCompatibility.cs    Revit 2022-2026 compatibility helpers
+      RevitCompatibility.cs    Revit 2024-2026 compatibility helpers
       CommandExecutor.cs       Main command dispatcher
       Commands/*.cs            Command modules
   MCP-Server/                  MCP Server (Node.js / TypeScript)

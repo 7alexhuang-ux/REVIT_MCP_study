@@ -94,7 +94,7 @@ A `vault/` directory at the repo root, if present, is a user's personal knowledg
 
 ## Build Commands
 
-Build via the `/build-revit` skill. Full commands (MCP Server npm build; `dotnet build -c Release.R{22,23,24,25,26} RevitMCP.csproj`) are in README.md's Build section.
+Build via the `/build-revit` skill. Full commands (MCP Server npm build; `dotnet build -c Release.R{24,25,26} RevitMCP.csproj`) are in README.md's Build section.
 
 Expected output path stays `MCP/bin/Release.R{YY}/RevitMCP.dll`. Do not rely on old `bin/Release/RevitMCP.dll` instructions.
 
@@ -177,7 +177,7 @@ Required:
 - One csproj: `MCP/RevitMCP.csproj`.
 - One add-in manifest: `MCP/RevitMCP.addin`.
 - One primary installer: `scripts/install-addon.ps1`.
-- Build configs: `Release.R22`, `Release.R23`, `Release.R24`, `Release.R25`, `Release.R26`.
+- Build configs: `Release.R24`, `Release.R25`, `Release.R26`. Revit 2022 / 2023 (`R22` / `R23`) are no longer supported (ADR D-020, 2026-12-06): they were removed from the build list because the code uses 2024+ APIs; they can be restored later if needed.
 - Add-in assembly path remains relative: `RevitMCP\RevitMCP.dll`.
 
 ## AI Guard Rails
@@ -497,7 +497,7 @@ QA/QC must cover:
 
 Phase 5 design constraints — do not regress these:
 
-- **Never hardcode an expected file count.** `Release.R22`/`R23`/`R24` emit **13** DLLs (.NET Framework 4.8, including 5 compat shims: `System.Buffers`, `System.IO.Packaging`, `System.Memory`, `System.Numerics.Vectors`, `System.Runtime.CompilerServices.Unsafe`); `Release.R25` and `Release.R26` each emit **9** (the 8 base DLLs plus `System.Drawing.Common`, added 2026-11-18 for the Revit-link screenshot export; .NET 8 supplies the 5 compat shims from the runtime) (R26 re-counted 2026-11-18, previously **8**). Both are correct — always enumerate the matching config's build output as the baseline.
+- **Never hardcode an expected file count.** `Release.R24` emits **13** DLLs (.NET Framework 4.8, including 5 compat shims: `System.Buffers`, `System.IO.Packaging`, `System.Memory`, `System.Numerics.Vectors`, `System.Runtime.CompilerServices.Unsafe`); `Release.R25` and `Release.R26` each emit **9** (the 8 base DLLs plus `System.Drawing.Common`, added 2026-11-18 for the Revit-link screenshot export; .NET 8 supplies the 5 compat shims from the runtime) (R26 re-counted 2026-11-18, previously **8**). Both are correct — always enumerate the matching config's build output as the baseline.
 - Revit installed but RevitMCP not deployed → SKIP, not FAIL (it is the user's choice). Build output missing for a config → SKIP with a reason.
 - `-AddinsRoot <path>` overrides the addins base (default `$env:APPDATA\Autodesk\Revit\Addins`). It exists so negative tests can run against a throwaway fixture instead of the user's live deployment. Keep it.
 - `MCP/Core/RevitCompatibility.cs` switches `IdType` between `Int32` and `Int64` on `REVIT2025_OR_GREATER`, so an R24 DLL and an R26 DLL are ABI-incompatible. Cross-generation misdeployment produces no error while copying — it only fails when Revit loads or calls it. That is why 5-3/5-4 exist.

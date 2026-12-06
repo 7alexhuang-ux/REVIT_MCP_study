@@ -22,8 +22,8 @@
     <NoWarn>$(NoWarn);MSB3277</NoWarn>
 
     <!-- Which build of the add-in to test against. Override to test another Revit year:
-         dotnet build tests\... -p:RevitTestConfiguration=Release.R24 -->
-    <RevitTestConfiguration Condition="'$(RevitTestConfiguration)' == ''">Release.R23</RevitTestConfiguration>
+         dotnet build tests\... -p:RevitTestConfiguration=Release.R25 -->
+    <RevitTestConfiguration Condition="'$(RevitTestConfiguration)' == ''">Release.R24</RevitTestConfiguration>
     <RevitMcpAssembly>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\MCP\bin\$(RevitTestConfiguration)\RevitMCP.dll'))</RevitMcpAssembly>
   </PropertyGroup>
 
@@ -32,8 +32,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="2023.1.90" />
-    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="2023.1.90" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="2024.0.0" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="2024.0.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
 
     <!-- Private=false: the add-in DLL is loaded from the build output, not copied here,

@@ -10,9 +10,19 @@
     <DeployAddin>false</DeployAddin>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <Configurations>
-      Debug.R22;Debug.R23;Debug.R24;Debug.R25;Debug.R26;
-      Release.R22;Release.R23;Release.R24;Release.R25;Release.R26
+      Debug.R24;Debug.R25;Debug.R26;
+      Release.R24;Release.R25;Release.R26
     </Configurations>
+  </PropertyGroup>
+
+  <!--
+    Nice3point SDK 依 Configurations 裡最舊的版本產生 REVITxxxx_OR_GREATER 符號；
+    R22／R23 移除後 SDK 不再定義 REVIT2022_OR_GREATER／REVIT2023_OR_GREATER，
+    原始碼裡 #if REVIT2023_OR_GREATER 會悄悄走到舊版 API 分支（R26 直接編譯失敗）。
+    支援的版本（R24 起）都在這兩個符號之上，所以明確補回（ADR D-020）。
+  -->
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);REVIT2022_OR_GREATER;REVIT2023_OR_GREATER</DefineConstants>
   </PropertyGroup>
 
   <!--
@@ -35,7 +45,7 @@
   </ItemGroup>
 
   <!-- Release.R25／R26 是 .NET 8：System.Drawing（Bitmap／Graphics，RevitGltfExportContext 縮圖用）不再內建，要補套件，否則 R25／R26 編不過
-       （2026-11-18 imrevitaddinjump 發現；.NET Framework 4.8 的 R22～R24 不需要）。 -->
+       （2026-11-18 imrevitaddinjump 發現；.NET Framework 4.8 的 R24 不需要）。 -->
   <ItemGroup Condition="'$(TargetFramework)' != 'net48'">
     <PackageReference Include="System.Drawing.Common" Version="8.0.*" />
   </ItemGroup>

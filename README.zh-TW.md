@@ -16,7 +16,7 @@ Revit MCP 透過 Model Context Protocol (MCP) 讓 AI Client 呼叫 Revit 工具�
 
 用講人話的方式操作 Revit。跟你的 AI Client 說「幫這個視圖的牆全部標尺寸」或「檢查帷幕牆立面」，Revit 就會做——背後是 **255 個 MCP 工具**，由 **94 份專業 BIM SOP**（建築法規、數量計算、法規檢核）支撐。
 
-**給誰用：** 使用 Revit、想要 AI 輔助且符合規範的 BIM 工程師與建築師。你需要 Windows 上的 Revit（2022–2026），並願意安裝一個 add-in。
+**給誰用：** 使用 Revit、想要 AI 輔助且符合規範的 BIM 工程師與建築師。你需要 Windows 上的 Revit（2024–2026），並願意安裝一個 add-in。
 
 ## 三步開始
 
@@ -84,8 +84,8 @@ Autodesk Revit
 | 項目 | 需求 |
 |---|---|
 | OS | Windows 10 或更新版本 |
-| Revit | Autodesk Revit 2022、2023、2024、2025、2026 |
-| .NET | Revit 2022-2024 使用 .NET Framework 4.8；Revit 2025-2026 使用 .NET 8 |
+| Revit | Autodesk Revit 2024、2025、2026（2022／2023 已停止支援，需要時可恢復，見 ADR D-020） |
+| .NET | Revit 2024 使用 .NET Framework 4.8；Revit 2025-2026 使用 .NET 8 |
 | Node.js | LTS，建議 20.x 或更新版本 |
 
 ## 一鍵安裝
@@ -136,8 +136,6 @@ node MCP-Server/build/index.js
 
 ```powershell
 cd MCP
-dotnet build -c Release.R22 RevitMCP.csproj   # Revit 2022
-dotnet build -c Release.R23 RevitMCP.csproj   # Revit 2023
 dotnet build -c Release.R24 RevitMCP.csproj   # Revit 2024
 dotnet build -c Release.R25 RevitMCP.csproj   # Revit 2025
 dotnet build -c Release.R26 RevitMCP.csproj   # Revit 2026
@@ -167,7 +165,7 @@ MCP/bin/Release.R24/RevitMCP.dll
 .\scripts\install-addon.ps1 -All
 ```
 
-腳本會複製**建構產物中的全部 DLL**（R22–R24 為 13 個、R25–R26 為 8 個，兩者都正確）、
+腳本會複製**建構產物中的全部 DLL**（R24 為 13 個、R25–R26 為 9 個，兩者都正確）、
 部署前檢查建構產物世代是否與目標 Revit 相符、部署後逐檔 SHA256 驗證、並輪替舊版備份。
 
 手動部署時，`.addin` 與 DLL 必須放在對應版本的 Revit Addins 位置，並維持 `RevitMCP.addin` 內的相對 assembly path：
@@ -257,7 +255,7 @@ REVIT_MCP/
     Core/
       SocketService.cs         Revit-side WebSocket server
       ExternalEventManager.cs  UI-thread execution bridge
-      RevitCompatibility.cs    Revit 2022-2026 compatibility helpers
+      RevitCompatibility.cs    Revit 2024-2026 compatibility helpers
       CommandExecutor.cs       Main command dispatcher
       Commands/*.cs            Command modules
   MCP-Server/                  MCP Server (Node.js / TypeScript)
