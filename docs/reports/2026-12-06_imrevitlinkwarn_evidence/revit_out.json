@@ -1,0 +1,325 @@
+{
+  "model_saved_times_note": "只改複本 Snowdon_test.rvt",
+  "wall": {
+    "uniqueId": "50f92000-82f8-4258-b6a8-bb42c01b00a0-0009734c",
+    "id": "619340"
+  },
+  "all_pass": true,
+  "errors": [],
+  "steps": [
+    {
+      "detail": {
+        "error": null,
+        "view_has_fingerprint": true,
+        "revision": "125:8f3f8400-3771-43d4-9e44-330e1a72404e",
+        "element_fingerprint": {
+          "typeName": "基本牆:Exterior - 13 5/8\" Rainscreen (Two Sides) w Insultation on Metal Stud",
+          "v": 1,
+          "levelName": "L1 - Block 35",
+          "size": [
+            346,
+            5754,
+            7518
+          ],
+          "center": [
+            -33812,
+            2826,
+            1956
+          ],
+          "category": "牆"
+        }
+      },
+      "pass": true,
+      "name": "S0 get_selection 回傳元件指紋與版次"
+    },
+    {
+      "detail": {
+        "v": 1,
+        "type": "FloorPlan",
+        "levelName": "L1 - Block 43",
+        "name": "Site Plan",
+        "cropCenter": [
+          -15297,
+          -2570,
+          -152415
+        ],
+        "cropSize": [
+          195178,
+          167406,
+          304770
+        ]
+      },
+      "pass": true,
+      "name": "S0b 視圖指紋"
+    },
+    {
+      "detail": {
+        "warnings": [
+          "模型只比對了檔名（連結沒有 Revit 檔識別，未驗證是同一個檔）。"
+        ],
+        "modelRevisionChanged": false,
+        "currentFingerprints": {
+          "view": {
+            "v": 1,
+            "type": "FloorPlan",
+            "levelName": "L1 - Block 43",
+            "name": "Site Plan",
+            "cropCenter": [
+              -15297,
+              -2570,
+              -152415
+            ],
+            "cropSize": [
+              195178,
+              167406,
+              304770
+            ]
+          },
+          "elements": {
+            "50f92000-82f8-4258-b6a8-bb42c01b00a0-0009734c": {
+              "typeName": "基本牆:Exterior - 13 5/8\" Rainscreen (Two Sides) w Insultation on Metal Stud",
+              "v": 1,
+              "levelName": "L1 - Block 35",
+              "size": [
+                346,
+                5754,
+                7518
+              ],
+              "center": [
+                -33812,
+                2826,
+                1956
+              ],
+              "category": "牆"
+            }
+          }
+        },
+        "found": [
+          "50f92000-82f8-4258-b6a8-bb42c01b00a0-0009734c"
+        ],
+        "hintUsed": false,
+        "selectedCount": 1,
+        "modelRevision": "125:8f3f8400-3771-43d4-9e44-330e1a72404e",
+        "modelRevisionDiffers": false,
+        "structureChanges": [],
+        "missing": [],
+        "view": {
+          "name": "Site Plan",
+          "uniqueId": "5081f37c-f603-4ca7-83f4-a8b128a57e97-000ac4a7"
+        },
+        "level": "element",
+        "structureCompared": true
+      },
+      "pass": true,
+      "name": "S1 沒動：modelRevisionDiffers=False、structureCompared=True、無變動"
+    },
+    {
+      "detail": {
+        "differs": false,
+        "changed": true,
+        "revision_link": "125:8f3f8400-3771-43d4-9e44-330e1a72404e",
+        "revision_now": "130:2949d9f9-4d35-4bf2-9f12-e29964bd9fcc",
+        "changes": []
+      },
+      "pass": true,
+      "name": "S2 存檔 5 次元件沒動：modelRevisionChanged=True 但 modelRevisionDiffers=False"
+    },
+    {
+      "detail": {
+        "texts": [
+          "牆「基本牆:Exterior - 13 5/8\" Rainscreen (Two Sides) w Insultation on Metal Stud」位置移動了約 50 公分（往東約 50 公分，依專案座標）。"
+        ],
+        "kinds": [
+          "moved"
+        ]
+      },
+      "pass": true,
+      "name": "S3 牆移動 500 mm：modelRevisionDiffers=True、有 moved 與白話文字"
+    },
+    {
+      "detail": {
+        "error": "連結指到的元件或視圖在模型裡有變動（或模型在連結建立後又存過檔），設定為不跳轉。",
+        "code": "model_revision_differs"
+      },
+      "pass": true,
+      "name": "S3b revisionPolicy=block：結構變動時被擋（model_revision_differs）"
+    },
+    {
+      "detail": {
+        "selectedCount": 0,
+        "level": "view"
+      },
+      "pass": true,
+      "name": "S3c revisionPolicy=sheet_only：結構變動時不選元素"
+    },
+    {
+      "detail": {
+        "differs": false,
+        "changes": []
+      },
+      "pass": true,
+      "name": "S4 淨移動 30 mm（低於門檻 100 mm）：不提醒"
+    },
+    {
+      "detail": {
+        "texts": [
+          "牆「基本牆:Exterior - 13 5/8\" Rainscreen (Two Sides) w Insultation on Metal Stud」位置移動了約 3 公分（往東約 3 公分，依專案座標）。"
+        ]
+      },
+      "pass": true,
+      "name": "S4b 門檻改成 10 mm：30 mm 也提醒"
+    },
+    {
+      "detail": {
+        "differs": true,
+        "compared": false
+      },
+      "pass": true,
+      "name": "S5a every_save：版次不同就提醒（舊行為）"
+    },
+    {
+      "detail": {
+        "keys": [
+          "currentFingerprints",
+          "found",
+          "hintUsed",
+          "level",
+          "missing",
+          "modelRevision",
+          "modelRevisionChanged",
+          "selectedCount",
+          "structureCompared",
+          "view",
+          "warnings"
+        ]
+      },
+      "pass": true,
+      "name": "S5b off：不回 modelRevisionDiffers"
+    },
+    {
+      "detail": {
+        "has_current": true,
+        "keys": [
+          "currentFingerprints",
+          "found",
+          "hintUsed",
+          "level",
+          "missing",
+          "modelRevision",
+          "modelRevisionChanged",
+          "selectedCount",
+          "structureCompared",
+          "view",
+          "warnings"
+        ]
+      },
+      "pass": true,
+      "name": "S6a 舊連結＋structural：不提醒（沒有基準），但回目前指紋可補基準"
+    },
+    {
+      "detail": {
+        "differs": true
+      },
+      "pass": true,
+      "name": "S6b 舊網頁（沒送指紋也沒送 warnRules）：維持舊行為（版次不同就提醒）"
+    },
+    {
+      "detail": {
+        "commit": "Committed",
+        "after_fp": {
+          "v": 1,
+          "type": "FloorPlan",
+          "levelName": "L1 - Block 43",
+          "name": "Site Plan",
+          "cropCenter": [
+            -15297,
+            -2570,
+            -152415
+          ],
+          "cropSize": [
+            235178,
+            207406,
+            304770
+          ]
+        },
+        "before_fp": {
+          "v": 1,
+          "type": "FloorPlan",
+          "levelName": "L1 - Block 43",
+          "name": "Site Plan",
+          "cropCenter": [
+            -15297,
+            -2570,
+            -152415
+          ],
+          "cropSize": [
+            195178,
+            167406,
+            304770
+          ]
+        }
+      },
+      "pass": true,
+      "name": "S7-debug 改裁剪後的視圖指紋"
+    },
+    {
+      "detail": {
+        "texts": [
+          "視圖「Site Plan」的裁剪範圍改變了（大小改變）。"
+        ],
+        "kinds": [
+          "view_cropped"
+        ],
+        "stored_crop": [
+          -15297,
+          -2570,
+          -152415
+        ]
+      },
+      "pass": true,
+      "name": "S7 視圖裁剪範圍改變：回 view_cropped"
+    },
+    {
+      "detail": {
+        "kinds": [
+          "view_renamed",
+          "view_cropped"
+        ]
+      },
+      "pass": true,
+      "name": "S7b 視圖改名且 warnViewRename=true：回 view_renamed"
+    },
+    {
+      "detail": {
+        "kinds": [
+          "view_cropped"
+        ]
+      },
+      "pass": true,
+      "name": "S7c 視圖改名但預設（warnViewRename=false）：不回 view_renamed"
+    },
+    {
+      "detail": {
+        "texts": [
+          "牆「基本牆:Exterior - 13 5/8\" Rainscreen (Two Sides) w Insultation on Metal Stud」已經被刪除了。",
+          "視圖「Site Plan」的裁剪範圍改變了（大小改變）。"
+        ],
+        "kinds": [
+          "deleted",
+          "view_cropped"
+        ],
+        "level": "view"
+      },
+      "pass": true,
+      "name": "S8 牆被刪除：回 deleted，退到視圖（level=view）"
+    }
+  ],
+  "plan_candidates_tried": 8,
+  "doc": "Snowdon_test",
+  "revit": "2025 25.4.50.35",
+  "plan": {
+    "uniqueId": "5081f37c-f603-4ca7-83f4-a8b128a57e97-000ac4a7",
+    "name": "Site Plan"
+  },
+  "addin_dll": "建置輸出 MCP/bin/Release.R25/RevitMCP.dll（複本在 C:/Temp/imrevitlinkwarn/addin/，用 Assembly.LoadFrom 載入；沒有部署到使用者的 Addins 資料夾）"
+}
