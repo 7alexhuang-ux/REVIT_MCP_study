@@ -23,3 +23,13 @@ Alex 2026-12-06 07:07／07:08：Revit 裡按一個鈕，把目前模型匯出成
 - `v{n}` 版本號只靠本機記的最後一號，兩台電腦輸出同一專案可能撞號；網站匯入有撞號處理（IM export-bundle.md §4）。
 
 **否決方案**：①直接叫既有 MCP 工具 `export_web_compare`（要開 MCP 服務、參數匯出未實作）；②另寫一套 GLB／參數匯出（重複、要重新實機驗證）；③輸出散檔 GLB＋JSON（網站沒有入口）；④把圖說一起做（延後，IM D-1131）。
+
+## 補記（2026-12-06，返修 imrevitexporterr）
+
+驗收（imrevitexporterv）在 Revit 2025 實機發現三件事，結論如下，決策本身（D-016 的 1～N 條）不變：
+
+1. **R25 建不起來**：net8 的 `System.Drawing` 類型在 `System.Drawing.Common` 套件。決定：csproj 對 `.NETCoreApp` 加 `System.Drawing.Common 8.0.34`（R25／R26）；net48 內建不用加。
+2. **對話框本體空白**：本機（Windows 11 build 26300＋Revit 2025.4）外掛開的 WPF 視窗預設繪圖整片空白。實機對照 8 種變體後，決定：外掛自己開的對話框在 `SourceInitialized` 改成該視窗的軟體繪圖（`WpfRenderFix.ForceSoftwareRendering`）。理由：只影響單一視窗、對話框很簡單沒有效能顧慮、失敗時維持預設。**根本原因（預設繪圖為何畫不出來）未查證**，所以這是繞過不是根治；之後若 Windows／Revit 更新修好，這個呼叫可以拿掉。
+3. **錯誤訊息與單位**：唯讀資料夾等檔案錯誤的主訊息改全中文並依原因分開，英文系統原因放「詳細資料」可展開區塊；完成畫面大小小於 1 MB 用 KB。
+
+後續（待 Alex 決定）：同樣的軟體繪圖修法是否套用到「上傳到 Issue Manager」視窗（D-011）。

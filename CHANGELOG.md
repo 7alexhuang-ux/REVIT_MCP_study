@@ -8,6 +8,14 @@
 
 ## [Unreleased]
 
+### 🔧 匯出版本包（本機）實機驗收後返修（imrevitexporterr，D-016，2026-12-06）
+
+- **`Release.R25` 原樣建得起來**：net8（Revit 2025／2026）補 `System.Drawing.Common 8.0.34`（`RevitMCP.csproj`）。R24／R25／R26、Debug.R25 都 0 錯誤。
+- **對話框在 Revit 2025 不再空白**：這台電腦（Windows 11 build 26300、Revit 2025.4）上外掛開的 WPF 視窗預設繪圖整片空白（連最簡單的視窗也是；`RenderTargetBitmap` 轉圖正常、控制項存在）。實機逐一試 8 種變體，只有「視窗自己用軟體繪圖」與分層透明視窗會畫出來；新增 `WpfRenderFix.ForceSoftwareRendering`，在 `SourceInitialized` 把該視窗的 `CompositionTarget.RenderMode` 設成 `SoftwareOnly`。實機截圖與對照在 `docs/reports/2026-12-06_imrevitexporterr_images/`。**其他外掛視窗（例如「上傳到 Issue Manager」）很可能同樣空白，本次沒改。**
+- 輸出資料夾寫不進去：主訊息全中文並依原因分開說；英文系統原因放進可展開的「詳細資料」。完成畫面小檔顯示 KB，不再出現「0 MB」。
+- >400／500／50 MB 警告抽成 `LocalBundleWriter.BuildSizeWarnings`，單元測試用假大小驗證。
+- 測試：`dotnet test MCP.Tests` 862 通過／3 略過／0 失敗（原 850，新增 12）。
+
 ### ✨ 匯出版本包（本機）：免登入把目前模型輸出成 Issue Manager `.imbundle.zip`（GLB＋參數）（imrevitexporter，D-016，2026-12-06）
 
 - 功能區「Issue Manager」面板新增第二顆按鈕「匯出版本包（本機）」：免登入、不連網、不需要 MCP 服務。小視窗填專案代碼、版本號、備註、階段、輸出人、輸出資料夾，勾要輸出的內容（3D 模型、含設計選項、參數與面積表），按「輸出」就在資料夾裡得到 `<專案代碼>_<版本>_<時間>.imbundle.zip`，再到網站「版本包」頁拖進去（網站端匯入與參數面板早就做好，本案不改網站；Issue Manager 規格 `docs/spec/revit-exporter.md`、D-1131）。
