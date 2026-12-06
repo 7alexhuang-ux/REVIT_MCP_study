@@ -23,6 +23,9 @@
 | `overCapMode` | `simplify` | 超過門檻：`simplify`（二次誤差邊收縮簡化，不改 Revit 模型）／`box`（外框盒佔位）／`drop`（不匯出） |
 | `simplifyRatio` | 0.1 | `simplify` 保留比例；0 表示簡化到門檻 |
 | `levelOfDetail` | -1 | Revit 曲面細分等級 0–15（`ViewNode.LevelOfDetail`），-1 沿用 Revit。全域生效、不影響匯入網格 |
+| `perforatedMask` | true | Metal 外觀的程序式沖孔（`metal_perforations` 開啟）輸出成 GLB 材質 `alphaMode=MASK`＋alpha 貼圖（ADR D-019）；false＝維持實心板 |
+| `perforatedAlphaCutoff` | 0.5 | 沖孔材質的 alphaCutoff（0..1） |
+| `perforatedDiameterScale` | 1 | 孔徑倍率（1＝Size×Center×貼圖尺寸）；與 Revit 寫實模式比對後可微調 |
 | `dumpAppearance` | false | 診斷用：把材質外觀資產寫進 `cpc.diag.log` |
 
 ## 輸出檔

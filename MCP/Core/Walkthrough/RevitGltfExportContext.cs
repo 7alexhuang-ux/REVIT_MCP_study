@@ -191,6 +191,8 @@ namespace RevitMCP.Core.Walkthrough
             public double AppR = -1, AppG = -1, AppB = -1;
             public string? TexturePath;
             public double[]? UvScale;
+            /// <summary>D-019：Metal 外觀的程序式沖孔（metal_perforations≠0）；非 null 時改輸出 alphaMode=MASK。</summary>
+            public PerforationParams? Perforation;
         }
 
         private sealed class ImageData
@@ -252,6 +254,21 @@ namespace RevitMCP.Core.Walkthrough
         public Dictionary<string, string> TransparentMaterials { get; } = new Dictionary<string, string>();
 
         public int TexturedMaterials { get; private set; }
+
+        /// <summary>D-019：是否把 Metal 外觀的程序式沖孔輸出成 alphaMode=MASK（預設開）。</summary>
+        public bool PerforatedMask { get; set; } = true;
+
+        /// <summary>D-019：MASK 材質的 alphaCutoff（0..1，預設 0.5）。</summary>
+        public double PerforatedAlphaCutoff { get; set; } = 0.5;
+
+        /// <summary>D-019：孔徑倍率（預設 1＝Size×Center×Tile）；單點校準，量測不準時可調。</summary>
+        public double PerforatedDiameterScale { get; set; } = 1.0;
+
+        /// <summary>D-019：輸出成 MASK 的材質：名稱 -> 參數與圖樣尺寸。Diagnostics／export_report。</summary>
+        public Dictionary<string, string> PerforatedMaterials { get; } = new Dictionary<string, string>();
+
+        /// <summary>D-019：疑似沖孔但參數不可用（無法輸出 MASK）的材質：名稱 -> 原因。</summary>
+        public Dictionary<string, string> PerforatedSkipped { get; } = new Dictionary<string, string>();
 
         /// <summary>Hard cap for all embedded texture bytes (default 80 MB).</summary>
         public long MaxImageBytes { get; set; } = 80L * 1024 * 1024;
@@ -741,6 +758,21 @@ namespace RevitMCP.Core.Walkthrough
 
             var textureIndex = -1;
             double[]? uvScale = null;
+            if (spec.Perforation != null && PerforatedMask)
+            {
+                var perfIndex = BuildPerforationImage(spec.Perforation, spec, out var cellW, out var cellH);
+                if (perfIndex >= 0)
+                {
+                    _cur.CurrentMaterial = _builder.AddMaskMaterial(spec.Name, spec.R, spec.G, spec.B, perfIndex, PerforatedAlphaCutoff, spec.AppR, spec.AppG, spec.AppB);
+                    _cur.CurrentUvScale = new[] { cellW, cellH };
+                    PerforatedMaterials[spec.Name] = string.Format(CultureInfo.InvariantCulture,
+                        "size={0:0.####};space={1:0.####};center={2:0.####};tileFeet={3:0.####};cellFeet={4:0.####}x{5:0.####};cutoff={6:0.##}",
+                        spec.Perforation.Size, spec.Perforation.Space, spec.Perforation.Center, spec.Perforation.TileFeet, cellW, cellH, PerforatedAlphaCutoff);
+                    _cur.MaterialCache[spec.CacheKey] = new MaterialInfo { Index = _cur.CurrentMaterial, UvScale = _cur.CurrentUvScale };
+                    return;
+                }
+            }
+
             if (!string.IsNullOrEmpty(spec.TexturePath))
             {
                 var index = LoadImage(spec.TexturePath, out var problem);
@@ -759,6 +791,85 @@ namespace RevitMCP.Core.Walkthrough
             _cur.CurrentMaterial = _builder.AddMaterial(spec.Name, spec.R, spec.G, spec.B, spec.Alpha, textureIndex, spec.AppR, spec.AppG, spec.AppB);
             _cur.CurrentUvScale = textureIndex >= 0 ? uvScale : null;
             _cur.MaterialCache[spec.CacheKey] = new MaterialInfo { Index = _cur.CurrentMaterial, UvScale = _cur.CurrentUvScale };
+        }
+
+        /// <summary>
+        /// D-019：合成沖孔 alpha 單元圖並嵌入目前的 builder（同參數每個 builder 只嵌一次）。
+        /// 失敗（參數不合理、超過貼圖預算）回 -1，呼叫端退回一般不透明材質。
+        /// </summary>
+        private int BuildPerforationImage(PerforationParams p, MaterialSpec spec, out double cellW, out double cellH)
+        {
+            cellW = cellH = 1.0;
+            if (!PerforationPattern.IsValid(p, PerforatedDiameterScale))
+            {
+                PerforatedSkipped[spec.Name] = "parameters not usable (size/space/center/tile)";
+                return -1;
+            }
+
+            PerforationPattern.CellSizeFeet(p, out cellW, out cellH);
+            var key = string.Format(CultureInfo.InvariantCulture, "perforation|{0:R}|{1:R}|{2:R}|{3:R}|{4:R}|{5}",
+                p.Size, p.Space, p.Center, p.TileFeet, PerforatedDiameterScale, Math.Round(spec.R * 255) + "," + Math.Round(spec.G * 255) + "," + Math.Round(spec.B * 255));
+            if (_cur.ImageIndexByPath.TryGetValue(key, out var existing))
+            {
+                return existing;
+            }
+
+            const int w = 256, h = 128;
+            var gray = PerforationPattern.RenderCell(w, h, p, 4, PerforatedDiameterScale);
+            Func<double, byte> to8 = v => (byte)Math.Max(0, Math.Min(255, (int)Math.Round(v * 255)));
+            var png = CutoutTexture.ComposePng(w, h, gray, to8(spec.R), to8(spec.G), to8(spec.B));
+            if (_cur.ImageBytes + png.Length > MaxImageBytes)
+            {
+                PerforatedSkipped[spec.Name] = "texture byte budget exceeded";
+                _cur.ImageIndexByPath[key] = -1;
+                return -1;
+            }
+
+            _cur.ImageBytes += png.Length;
+            var index = _builder.AddImage(new GltfImage { Bytes = png, MimeType = "image/png", Name = "perforation_" + SanitizeImageName(spec.Name) });
+            _cur.ImageIndexByPath[key] = index;
+            return index;
+        }
+
+        private static string SanitizeImageName(string name)
+        {
+            var chars = (name ?? "material").ToCharArray();
+            for (var i = 0; i < chars.Length; i++)
+            {
+                if (!char.IsLetterOrDigit(chars[i]))
+                {
+                    chars[i] = '_';
+                }
+            }
+
+            return new string(chars);
+        }
+
+        /// <summary>D-019：讀 Metal 外觀的 metal_perforations_*；未開啟或不是 Metal 外觀回 null。</summary>
+        private static PerforationParams? ReadPerforation(Asset asset)
+        {
+            var flag = asset.FindByName("metal_perforations") as AssetPropertyInteger;
+            if (flag == null || flag.Value == 0)
+            {
+                return null;
+            }
+
+            var p = new PerforationParams { TileFeet = 1.0 };
+            if (asset.FindByName("metal_perforations_size") is AssetPropertyDouble size) { p.Size = size.Value; }
+            if (asset.FindByName("metal_perforations_space") is AssetPropertyDouble space) { p.Space = space.Value; }
+            if (asset.FindByName("metal_perforations_center") is AssetPropertyDouble center) { p.Center = center.Value; }
+            var shader = asset.FindByName("metal_perforations_shader");
+            var sub = shader != null && shader.NumberOfConnectedProperties > 0 ? shader.GetSingleConnectedAsset() : null;
+            if (sub != null && sub.FindByName("texture_RealWorldScaleX") is AssetPropertyDistance scale)
+            {
+                var feet = ToFeet(scale);
+                if (feet > 1e-6)
+                {
+                    p.TileFeet = feet;
+                }
+            }
+
+            return p;
         }
 
         private void ReadAppearance(MaterialNode node, string materialName, MaterialSpec spec)
@@ -824,6 +935,17 @@ namespace RevitMCP.Core.Walkthrough
                     spec.AppG = Math.Max(0, Math.Min(1, c[1]));
                     spec.AppB = Math.Max(0, Math.Min(1, c[2]));
                 }
+            }
+
+            // D-019：Metal 外觀的程序式沖孔沒有貼圖檔，要在「沒有 bitmapOwner 就 return」之前處理。
+            try
+            {
+                spec.Perforation = ReadPerforation(asset);
+            }
+            catch (Exception ex)
+            {
+                Diag("ReadPerforation(" + materialName + ") exception: " + ex.Message);
+                spec.Perforation = null;
             }
 
             if (bitmapOwner == null)

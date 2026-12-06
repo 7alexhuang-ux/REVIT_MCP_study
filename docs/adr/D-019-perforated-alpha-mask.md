@@ -18,10 +18,11 @@ CPC 中埔案的沖孔鋁板在 Revit 裡是用「沖孔貼圖＋透明」模擬
 ## 決策
 
 1. **GLB 材質新增 MASK 模式**：材質帶 `alphaMode:"MASK"`、`alphaCutoff`（預設 0.5，可調），`baseColorFactor` alpha＝1，孔洞由 `baseColorTexture` 的 alpha 通道提供（PNG RGBA）。BLEND（玻璃）行為不變。
-2. **來源資料（需在 Revit 實機確認，見規格 §3）**：材質外觀資產的 Cutouts 貼圖（`generic_cutouts`，黑＝孔、白＝實）；其次透明度貼圖。兩者都沒有時**不猜、不造孔**，維持現況輸出，並在 `export_report.json` 記「疑似沖孔但無開孔資料」。
+2. **來源資料（2026-12-06 已在 Revit 2025 複本實查，見規格 §3）**：中埔案的沖孔是 **Metal 外觀的程序式沖孔**（`metal_perforations`＝1，加 `size`／`space`／`center`），**沒有貼圖檔**，板件幾何是實心薄板。匯出器依這三個參數與圖樣貼圖尺寸（`texture_RealWorldScaleX`）合成可重複的 alpha 單元圖（圓孔、交錯排列）。另外保留貼圖式 Cutouts（`generic_cutouts`／`surface_cutout`）為後續擴充，本輪未接。沒有開孔參數或參數不合理時**不猜、不造孔**，維持現況輸出，並在 `export_report.json` 的 `perforatedSkipped` 記原因。
 3. **貼圖尺度**：Cutouts 貼圖的 `texture_RealWorldScaleX/Y` 決定 UV 重複；與 diffuse 尺度不同時以 Cutouts 的為準，顏色改用材質平色（不拼接兩張不同尺度的貼圖）。
 4. **檢視器不畫假孔**：IM 端已依 D-345 完整依 `alphaMode` 呈現；本決策不在檢視器加任何沖孔圖案、孔徑、間距的硬編碼。
-5. **使用者可調（ALEX RULE）**：`alphaCutoff` 與是否啟用 MASK 輸出為匯出參數（`export_web_compare` 的 `perforatedAlphaCutoff`、`perforatedMask`），不寫死。
+5. **使用者可調（ALEX RULE）**：是否啟用 MASK 輸出、`alphaCutoff`、孔徑倍率為匯出參數（`export_web_compare` 的 `perforatedMask`、`perforatedAlphaCutoff`、`perforatedDiameterScale`），不寫死。孔徑、列距的來源是 Revit 材質自己的參數，不是匯出器自創的數字。
+6. **圖樣關係是單點校準（誠實標示）**：Revit API 不允許改這種舊式 Metal 資產的參數（`The asset property is not editable`），沒辦法取第二個資料點。目前對應：列距 s＝Space×Tile（Tile＝圖樣貼圖尺寸，12 in＝1 ft）、同列孔距 4s、相鄰列錯開 2s、孔徑＝Size×Center×Tile。中埔案 Aluminum 1100-H14 同視角量測：列距 6.1 cm（算得 6.10）、孔徑約 6.5 cm（算得 6.29）。其他材質的孔徑／間距是否也照此對應，**未驗證**。
 
 ## 理由
 
@@ -33,4 +34,4 @@ CPC 中埔案的沖孔鋁板在 Revit 裡是用「沖孔貼圖＋透明」模擬
 
 - 已匯出的舊 GLB 在重新匯出前仍是實心板。
 - 若 Revit 材質根本沒有開孔資料（孔是別的手法，例如貼在板上的 decal 或只在某視圖的填滿圖樣），本決策的實作無法生效，需 Revit 端修模型，回報 Alex。
-- 2026-12-06 狀態：規格與純函式／單元測試部分可做；**用中埔案模型的實機驗證尚未進行**（原因見結果檔：模型只在 Drive，本機無複本；Revit 亦被其他工作鎖定）。
+- 2026-12-06 狀態：匯出器已能讀 Metal 程序式沖孔並輸出 MASK（`PerforationPattern`、`CutoutTexture`、`RevitGltfExportContext`）；`MCP.Tests` 918 項通過、`Release.R24` 建置 0 錯誤。實機（新匯出中埔案 GLB 與 IM 檢視器成對比對）見報告 `docs/reports/2026-12-06_imrevitperf.md`。

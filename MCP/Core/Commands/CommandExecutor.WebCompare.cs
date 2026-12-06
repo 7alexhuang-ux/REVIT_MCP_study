@@ -78,7 +78,10 @@ namespace RevitMCP.Core
                 OverCapMode = (parameters["overCapMode"]?.Value<string>() ?? "simplify").Trim().ToLowerInvariant(),
                 // Default from the S1 round-3 triangle study (ROUND3.md / ADR): 10 % keeps the statue and sofas visually identical.
                 SimplifyRatio = parameters["simplifyRatio"]?.Value<double?>() ?? 0.1,
-                LevelOfDetail = parameters["levelOfDetail"]?.Value<int?>() ?? -1
+                LevelOfDetail = parameters["levelOfDetail"]?.Value<int?>() ?? -1,
+                PerforatedMask = parameters["perforatedMask"]?.Value<bool?>() ?? true,
+                PerforatedAlphaCutoff = parameters["perforatedAlphaCutoff"]?.Value<double?>() ?? 0.5,
+                PerforatedDiameterScale = parameters["perforatedDiameterScale"]?.Value<double?>() ?? 1.0
             };
 
             Directory.CreateDirectory(outputDir);
@@ -814,6 +817,10 @@ namespace RevitMCP.Core
             public string OverCapMode = "simplify";
             public double SimplifyRatio;
             public int LevelOfDetail = -1;
+            /// <summary>D-019：Metal 外觀程序式沖孔輸出成 alphaMode=MASK。</summary>
+            public bool PerforatedMask = true;
+            public double PerforatedAlphaCutoff = 0.5;
+            public double PerforatedDiameterScale = 1.0;
         }
 
         /// <summary>
@@ -944,6 +951,9 @@ namespace RevitMCP.Core
                 context.SimplifyRatio = heavyOptions.SimplifyRatio;
                 context.LevelOfDetail = heavyOptions.LevelOfDetail;
                 context.DumpAppearance = webCompareDumpAppearance;
+                context.PerforatedMask = heavyOptions.PerforatedMask;
+                context.PerforatedAlphaCutoff = Math.Max(0.0, Math.Min(1.0, heavyOptions.PerforatedAlphaCutoff));
+                context.PerforatedDiameterScale = heavyOptions.PerforatedDiameterScale > 0 ? heavyOptions.PerforatedDiameterScale : 1.0;
                 if (split != null)
                 {
                     context.SplitLinks = true;
@@ -987,6 +997,7 @@ namespace RevitMCP.Core
 
                     context.Diag("textureProblems=" + JsonConvert.SerializeObject(context.TextureProblems));
                     context.Diag("transparentMaterials=" + JsonConvert.SerializeObject(context.TransparentMaterials));
+                    context.Diag("perforatedMaterials=" + JsonConvert.SerializeObject(context.PerforatedMaterials) + " skipped=" + JsonConvert.SerializeObject(context.PerforatedSkipped));
                 }
             }
             finally
@@ -1022,6 +1033,8 @@ namespace RevitMCP.Core
                 ["images"] = builder.ImageCount,
                 ["textureProblems"] = JObject.FromObject(context.TextureProblems),
                 ["transparentMaterials"] = JObject.FromObject(context.TransparentMaterials),
+                ["perforatedMaterials"] = JObject.FromObject(context.PerforatedMaterials),
+                ["perforatedSkipped"] = JObject.FromObject(context.PerforatedSkipped),
                 ["contourSegments"] = context.ContourSegments,
                 ["droppedElements"] = JArray.FromObject(context.DroppedElements),
                 ["heavyElements"] = new JObject

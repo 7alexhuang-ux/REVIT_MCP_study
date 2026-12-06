@@ -13,7 +13,8 @@
 - `GltfBuilder.AddMaskMaterial`：材質輸出 `alphaMode:"MASK"`＋`alphaCutoff`，baseColorFactor alpha 固定 1，孔洞由貼圖 alpha 通道提供；extras 加 `cutout:true`。沒有貼圖時退回不透明材質、不輸出 MASK；一般與 BLEND 材質輸出不變。
 - `CutoutTexture.ComposePng`（純函式）：把 Cutouts 灰階圖（黑＝孔、白＝實）與板色合成 PNG RGBA。
 - 測試：`MCP.Tests` 新增 7 項（`PerforatedMaskTests`），連同既有 `GltfBuilder` 共 18 項通過。
-- ⚠️ 尚未接到 Revit 材質讀取（`RevitGltfExportContext` 還沒讀 Cutouts），中埔案實機驗證未做；規格見 `docs/PERFORATED_PANEL_EXPORT.md`。
+- **匯出器讀 Metal 外觀的程序式沖孔**（`metal_perforations`＝1＋size／space／center，中埔案 Aluminum 1100-H14 的 192 片 Aluminium Sheet 帷幕面板用的就是這個，沒有貼圖檔、幾何是實心板）：`PerforationPattern` 依參數合成交錯圓孔的 alpha 單元圖，`RevitGltfExportContext` 輸出 `alphaMode=MASK`；`export_web_compare` 新增 `perforatedMask`（預設 true）、`perforatedAlphaCutoff`（預設 0.5）、`perforatedDiameterScale`（預設 1），`export_report.json` 新增 `perforatedMaterials`、`perforatedSkipped`。
+- ⚠️ 孔徑與列距的對應是**單點校準**（Revit API 不能改這種舊式 Metal 資產的參數，取不到第二個資料點）；其他材質是否照此對應未驗證。`Release.R24` 建置 0 錯誤、`MCP.Tests` 918 項通過；`MCP-Server` 的 TypeScript 結構定義新增 3 個欄位，本機分身沒有 node_modules，未跑 tsc。規格與實查見 `docs/PERFORATED_PANEL_EXPORT.md`。
 
 ### 新增 — export_named_views 輸出 farClipMeters（2026-12-05，issue-manager D-1105）
 

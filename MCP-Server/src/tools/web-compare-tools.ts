@@ -119,6 +119,24 @@ export const webCompareTools: Tool[] = [
                     default: -1,
                     description: "Revit 曲面細分等級（ViewNode.LevelOfDetail，0 最粗、15 最細）；-1 沿用 Revit 預設。只影響 Revit 自己細分的曲面，不影響匯入的網格。",
                 },
+                perforatedMask: {
+                    type: "boolean",
+                    default: true,
+                    description: "Metal 外觀的程序式沖孔（metal_perforations 開啟）輸出成 GLB 材質 alphaMode=MASK＋alpha 貼圖（ADR D-019）。false＝維持不透明實心板。孔徑與列距的對應為單點校準（中埔案 Aluminum 1100-H14），見 docs/PERFORATED_PANEL_EXPORT.md。",
+                },
+                perforatedAlphaCutoff: {
+                    type: "number",
+                    minimum: 0,
+                    maximum: 1,
+                    default: 0.5,
+                    description: "沖孔材質 MASK 的 alphaCutoff（0..1）。越高孔越大。",
+                },
+                perforatedDiameterScale: {
+                    type: "number",
+                    exclusiveMinimum: 0,
+                    default: 1,
+                    description: "孔徑倍率（預設 1＝孔徑 Size×Center×貼圖尺寸）。與 Revit 寫實模式比對後覺得孔偏大／偏小時調整。",
+                },
                 linkedTerrain: {
                     type: "string",
                     enum: ["auto", "always", "off"],

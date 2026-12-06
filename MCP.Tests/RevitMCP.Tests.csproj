@@ -40,6 +40,7 @@
     <Compile Include="..\MCP\Core\Walkthrough\PlanProjection.cs" Link="Core\Walkthrough\PlanProjection.cs" />
     <Compile Include="..\MCP\Core\Walkthrough\GltfBuilder.cs" Link="Core\Walkthrough\GltfBuilder.cs" />
     <Compile Include="..\MCP\Core\Walkthrough\CutoutTexture.cs" Link="Core\Walkthrough\CutoutTexture.cs" />
+    <Compile Include="..\MCP\Core\Walkthrough\PerforationPattern.cs" Link="Core\Walkthrough\PerforationPattern.cs" />
     <Compile Include="..\MCP\Core\Walkthrough\LinkPartsManifest.cs" Link="Core\Walkthrough\LinkPartsManifest.cs" />
     <Compile Include="..\MCP\Core\Walkthrough\MeshSimplifier.cs" Link="Core\Walkthrough\MeshSimplifier.cs" />
     <Compile Include="..\MCP\Core\Walkthrough\WebCompareMath.cs" Link="Core\Walkthrough\WebCompareMath.cs" />
