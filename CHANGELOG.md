@@ -8,6 +8,13 @@
 
 ## [Unreleased]
 
+### 修正 — viewsync 建立 3D 視圖：沿用參考視圖顯示設定（2026-12-07）
+
+- Snowdon Towers 實測：新建 3D 視圖範圍框、樓層線、軸線、模型線全顯示，且階段過濾器為 Show All（Existing 元件被套紅色階段覆寫）。根因：視圖類型照名稱排序取第一個（拿到沒有預設樣板的「3D Coordination」），且 ViewSyncApplyCamera 無條件清掉視圖樣板。
+- viewsync_create_view：以作用中 3D 視圖（否則 {3D}、其他非透視 3D）為參考，用其視圖類型建立、套用並保留其視圖樣板，複製階段、階段過濾器、詳細程度、專業、零件可見性、視覺樣式、各類別隱藏與圖形取代、視圖過濾器；範圍框／樓層／軸線／參考線一律隱藏。只有相機或剖面框被樣板鎖住時才解除樣板並警告。warnings 加一行「新視圖沿用『參考視圖』的顯示設定（階段過濾器：…）」。
+- 平面／天花／剖面建立同樣優先用作用中視圖的視圖類型。臨時對位（apply_temp）行為不變。
+- 純邏輯 ViewSyncReferencePolicy 加 7 個單元測試（NUnit 471 通過）；R24 建置 0 錯誤。未部署（Revit 執行中 DLL 被鎖）。
+
 ### 新增 — export_family_previews：族群各類型的 Revit 平面／立面／3D 預覽圖（2026-11-03）
 
 - 新工具 `export_family_previews`：以獨立族群文件開啟 .rfa（不載入、不修改目前專案），逐類型匯出平面、前立面、3D 擬真 PNG 與 manifest.json，結束不存檔關閉；單筆失敗只記錄。
