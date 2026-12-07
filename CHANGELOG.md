@@ -8,6 +8,13 @@
 
 ## [Unreleased]
 
+### 改版 — 功能區分兩塊：江碩濤原版放 Add-Ins「MCP Tools」，黃任遠自己的功能留「黃道資訊」（2026-12-07）
+
+- Add-Ins 頁籤 ›「MCP Tools」面板（江碩濤上游原版）：MCP 服務(開/關)、開啟日誌、MCP 設定；圖示改灰藍（slate），與黃道資訊三組不同色。本 fork 沒有上游的 SwitchConnectionCommand（切換/釋放連線），所以不放。
+- 「黃道資訊」頁籤：Issue Manager 連線只留網頁配對、撤銷網頁配對；另有相機管理、整地圖說。
+- Add-Ins 面板建立同樣防呆（同名面板已存在就沿用）。
+- tools/icons/gen_ribbon_icons.py 加 MCP Tools 色與頁籤標示並重產圖示；刪除過期的 MCP/Resources/icons/PREVIEW.png，預覽圖改輸出到 C:\Dispatch\revit_icons_preview.png。
+
 ### 調查／補強 — viewsync 新視圖「貼牆往上看」：根因在網頁漫遊模式，外掛加相機 log 與讀回確認（2026-12-07）
 
 - 現象：網頁（人視角漫遊、眼高 160 cm）按「建立並切換」，Revit 新視圖眼睛位置對、視線卻往上 33°。逐項查證結果：**外掛沒有回歸**。

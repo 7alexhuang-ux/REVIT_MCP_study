@@ -5,6 +5,9 @@
     python tools/icons/gen_ribbon_icons.py [預覽圖輸出路徑]
 
 規則：同一面板同一主色、同一風格（圓角色磚＋白色線條圖形）；不同面板不同主色，素雅不高飽和。
+  Add-Ins 頁籤（江碩濤原版功能）：
+  - MCP Tools：中性灰藍（slate）
+  「黃道資訊」頁籤（黃任遠自己的功能）：
   - Issue Manager 連線：藍
   - 相機管理：紫灰
   - 整地圖說：綠
@@ -23,6 +26,7 @@ os.makedirs(OUT, exist_ok=True)
 
 m = 8  # supersample：64 格 -> 512px，再縮 32 / 16
 WHITE = (255, 255, 255)
+SLATE = (96, 106, 116)    # MCP Tools（Add-Ins 頁籤，上游原版）
 BLUE = (62, 119, 168)     # Issue Manager 連線
 PLUM = (122, 98, 150)     # 相機管理
 GREEN = (110, 139, 61)    # 整地圖說
@@ -69,7 +73,7 @@ def tile(d, color):
 # ───────────────────────── Issue Manager 連線（藍） ─────────────────────────
 
 def ic_conn_toggle():
-    img, d = canvas(); tile(d, BLUE)
+    img, d = canvas(); tile(d, SLATE)
     # 電源符號：缺口朝上的圓弧＋一條直線。
     d.arc(sc([18, 20, 46, 48]), start=-60, end=240, fill=WHITE, width=int(4.6 * m))
     stroke(d, scp([(32, 13), (32, 33)]), WHITE, int(4.6 * m))
@@ -100,16 +104,16 @@ def ic_conn_revoke():
 
 
 def ic_conn_log():
-    img, d = canvas(); tile(d, BLUE)
+    img, d = canvas(); tile(d, SLATE)
     # 文件頁＋文字行。
     d.rounded_rectangle(sc([17, 11, 47, 53]), radius=4 * m, fill=WHITE)
     for y, x1 in ((22, 40), (31, 40), (40, 33)):
-        stroke(d, scp([(23, y), (x1, y)]), BLUE, int(3 * m))
+        stroke(d, scp([(23, y), (x1, y)]), SLATE, int(3 * m))
     return img
 
 
 def ic_conn_settings():
-    img, d = canvas(); tile(d, BLUE)
+    img, d = canvas(); tile(d, SLATE)
     # 齒輪：8 齒。
     cx = cy = 32
     for k in range(8):
@@ -121,7 +125,7 @@ def ic_conn_settings():
                (cx + ux * r1 - px * hw, cy + uy * r1 - py * hw), (cx + ux * r0 - px * hw, cy + uy * r0 - py * hw)]
         d.polygon(scp(pts), fill=WHITE)
     d.ellipse(sc([cx - 16, cy - 16, cx + 16, cy + 16]), fill=WHITE)
-    d.ellipse(sc([cx - 6.5, cy - 6.5, cx + 6.5, cy + 6.5]), fill=BLUE)
+    d.ellipse(sc([cx - 6.5, cy - 6.5, cx + 6.5, cy + 6.5]), fill=SLATE)
     return img
 
 
@@ -204,11 +208,11 @@ def ic_balance():
 
 # key -> (繪圖函式, 面板, 按鈕名稱, 編號角章或 None)
 ICONS = {
-    "conn_toggle": (ic_conn_toggle, "Issue Manager 連線", "MCP 服務 (開/關)", None),
+    "conn_toggle": (ic_conn_toggle, "MCP Tools", "MCP 服務 (開/關)", None),
+    "conn_log": (ic_conn_log, "MCP Tools", "開啟日誌", None),
+    "conn_settings": (ic_conn_settings, "MCP Tools", "MCP 設定", None),
     "conn_pair": (ic_conn_pair, "Issue Manager 連線", "網頁配對", None),
     "conn_revoke": (ic_conn_revoke, "Issue Manager 連線", "撤銷網頁配對", None),
-    "conn_log": (ic_conn_log, "Issue Manager 連線", "開啟日誌", None),
-    "conn_settings": (ic_conn_settings, "Issue Manager 連線", "MCP 設定", None),
     "cam_manager": (ic_cam_manager, "相機管理", "相機管理", None),
     "new": (ic_new, "整地圖說", "新整地方案", 1),
     "overview": (ic_overview, "整地圖說", "方案總覽", 2),
@@ -217,7 +221,8 @@ ICONS = {
     "edge": (ic_edge, "整地圖說", "邊坡坡率", None),
     "balance": (ic_balance, "整地圖說", "平衡高程試算", None),
 }
-PANEL_COLOR = {"Issue Manager 連線": BLUE, "相機管理": PLUM, "整地圖說": GREEN}
+PANEL_TAB = {"MCP Tools": "Add-Ins 頁籤", "Issue Manager 連線": "黃道資訊 頁籤", "相機管理": "黃道資訊 頁籤", "整地圖說": "黃道資訊 頁籤"}
+PANEL_COLOR = {"MCP Tools": SLATE, "Issue Manager 連線": BLUE, "相機管理": PLUM, "整地圖說": GREEN}
 
 _FONT_BOLD = [r"C:\Windows\Fonts\msjhbd.ttc", r"C:\Windows\Fonts\arialbd.ttf", r"C:\Windows\Fonts\segoeuib.ttf"]
 _FONT_REG = [r"C:\Windows\Fonts\msjh.ttc", r"C:\Windows\Fonts\arial.ttf"]
@@ -276,7 +281,7 @@ y = pad
 for panel, items in panels:
     col = PANEL_COLOR[panel]
     pd.rounded_rectangle([pad, y, W - pad, y + head_h + rows_h], radius=10, outline=blend(col, 0.55), width=2)
-    pd.text((pad + 14, y + 8), "面板：" + panel, font=f_head, fill=col)
+    pd.text((pad + 14, y + 8), PANEL_TAB[panel] + " ›  面板：" + panel, font=f_head, fill=col)
     for i, (key, label) in enumerate(items):
         x = pad + 10 + i * cellw
         big = rendered[key]

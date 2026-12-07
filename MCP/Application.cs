@@ -59,27 +59,29 @@ namespace RevitMCP
                 // 記錄啟動
                 Logger.Info("RevitMCP Plugin 正在啟動...");
 
-                // 功能區：全部按鈕集中在自訂頁籤「黃道資訊」，依功能分面板（2026-12-07 Alex：網頁相關、相機管理都放黃道資訊）。
-                //   面板 Issue Manager 連線：MCP 服務開關、網頁配對、撤銷配對、日誌、設定
-                //   面板 相機管理：相機管理停靠面板
-                //   面板 整地圖說（Revit 2024+）：整地方案與備板工具
+                // 功能區分兩塊（2026-12-07 Alex：江碩濤原版功能要獨立一塊，不跟自己做的混在一起）：
+                //   Add-Ins 頁籤 ›「MCP Tools」面板＝江碩濤（上游）原版：MCP 服務開關、開啟日誌、MCP 設定
+                //   「黃道資訊」頁籤＝黃任遠自己做的：Issue Manager 連線（網頁配對／撤銷）、相機管理、整地圖說（Revit 2024+）
                 // 每顆按鈕都有圖示（Resources/icons 嵌入資源；同面板同色，見 tools/icons/gen_ribbon_icons.py）。
+                // 本 fork 沒有上游的 SwitchConnectionCommand（切換/釋放連線），所以不放該按鈕。
                 string assemblyPath = Assembly.GetExecutingAssembly().Location;
+
+                RibbonPanel mcpPanel = GetAddInsPanel(application, "MCP Tools");
+                AddRibbonButton(mcpPanel, assemblyPath, "MCPToggle", "MCP 服務\n(開/關)",
+                    "RevitMCP.Commands.ToggleServiceCommand", "啟動或停止 MCP WebSocket 服務", "conn_toggle");
+                AddRibbonButton(mcpPanel, assemblyPath, "OpenLog", "開啟\n日誌",
+                    "RevitMCP.Commands.OpenLogCommand", "開啟 MCP 執行日誌", "conn_log");
+                AddRibbonButton(mcpPanel, assemblyPath, "MCPSettings", "MCP\n設定",
+                    "RevitMCP.Commands.SettingsCommand", "開啟 MCP 設定視窗", "conn_settings");
+
                 EnsureRibbonTab(application, RibbonTabName);
 
                 RibbonPanel connPanel = GetRibbonPanel(application, "Issue Manager 連線");
-                AddRibbonButton(connPanel, assemblyPath, "MCPToggle", "MCP 服務\n(開/關)",
-                    "RevitMCP.Commands.ToggleServiceCommand", "啟動或停止 MCP WebSocket 服務", "conn_toggle");
                 AddRibbonButton(connPanel, assemblyPath, "MCPWebPair", "網頁\n配對",
                     "RevitMCP.Commands.WebPairCommand",
                     "顯示 6 位數配對碼（5 分鐘有效），在議題管理網頁輸入後，網頁才能把 3D 視角／剖面送進這台電腦的 Revit", "conn_pair");
                 AddRibbonButton(connPanel, assemblyPath, "MCPWebRevoke", "撤銷\n網頁配對",
                     "RevitMCP.Commands.WebRevokeCommand", "撤銷所有已配對的網頁裝置（網頁需重新配對才能再連線）", "conn_revoke");
-                connPanel.AddSeparator();
-                AddRibbonButton(connPanel, assemblyPath, "OpenLog", "開啟\n日誌",
-                    "RevitMCP.Commands.OpenLogCommand", "開啟 MCP 執行日誌", "conn_log");
-                AddRibbonButton(connPanel, assemblyPath, "MCPSettings", "MCP\n設定",
-                    "RevitMCP.Commands.SettingsCommand", "開啟 MCP 設定視窗", "conn_settings");
 
                 // 相機管理按鈕（開啟／顯示停靠面板，取代舊版無模式浮動視窗）
                 RibbonPanel cameraPanel = GetRibbonPanel(application, "相機管理");
@@ -230,6 +232,18 @@ namespace RevitMCP
                 Logger.Error($"在頁籤「{RibbonTabName}」建立面板「{panelName}」失敗，改放 Add-Ins 頁籤：{ex.Message}");
                 return application.CreateRibbonPanel(panelName);
             }
+        }
+
+        /// <summary>取得（或建立）Add-Ins 頁籤上的面板；同名面板已存在就沿用，避免重複載入長出第二個。</summary>
+        private static RibbonPanel GetAddInsPanel(UIControlledApplication application, string panelName)
+        {
+            try
+            {
+                var existing = application.GetRibbonPanels(Tab.AddIns).FirstOrDefault(p => p.Name == panelName);
+                if (existing != null) return existing;
+            }
+            catch (Exception ex) { Logger.Error($"查詢 Add-Ins 面板「{panelName}」失敗：{ex.Message}"); }
+            return application.CreateRibbonPanel(panelName);
         }
 
         private static void AddRibbonButton(
