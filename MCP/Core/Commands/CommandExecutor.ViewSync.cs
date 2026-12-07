@@ -253,6 +253,31 @@ namespace RevitMCP.Core
             };
         }
 
+        /// <summary>
+        /// 執行一個可能被視圖樣板鎖住的設定；失敗且視圖帶樣板時，解除樣板（視圖保留樣板當下的設定）後重試一次並警告。
+        /// 回傳 true＝成功（含重試成功）。
+        /// </summary>
+        private static bool ViewSyncRunUnlockingTemplate(View view, Action action, string what, List<string> warnings, out Exception error)
+        {
+            error = null;
+            try { action(); return true; }
+            catch (Exception ex1)
+            {
+                error = ex1;
+                if (view.ViewTemplateId == ElementId.InvalidElementId) return false;
+            }
+            try
+            {
+                var tplName = view.Document.GetElement(view.ViewTemplateId)?.Name ?? "";
+                view.ViewTemplateId = ElementId.InvalidElementId;
+                warnings?.Add($"視圖樣板「{tplName}」鎖住了{what}，已解除樣板（保留其設定）後重設。");
+                action();
+                error = null;
+                return true;
+            }
+            catch (Exception ex2) { error = ex2; return false; }
+        }
+
         private static View ViewSyncCreateSection(Document doc, SectionFrame frame, string name, View reference, List<string> warnings)
         {
             var type = ViewSyncFindViewFamilyType(doc, ViewFamily.Section, reference, warnings);
@@ -306,7 +331,7 @@ namespace RevitMCP.Core
             {
                 fit = ViewSyncMath.FitPlanRange(0, 0, 0, 0, cutOffset);
             }
-            try
+            if (!ViewSyncRunUnlockingTemplate(plan, () =>
             {
                 var range = plan.GetViewRange();
                 foreach (var plane in new[] { PlanViewPlane.TopClipPlane, PlanViewPlane.CutPlane, PlanViewPlane.BottomClipPlane, PlanViewPlane.ViewDepthPlane })
@@ -316,16 +341,15 @@ namespace RevitMCP.Core
                 range.SetOffset(PlanViewPlane.BottomClipPlane, fit.Bottom);
                 range.SetOffset(PlanViewPlane.ViewDepthPlane, fit.ViewDepth);
                 plan.SetViewRange(range);
-            }
-            catch (Exception ex)
+            }, "視圖範圍", warnings, out var rangeErr))
             {
                 // 視圖範圍不合法不能讓整筆交易回復：保留 Revit 預設範圍並提醒。
-                warnings.Add("視圖範圍設定失敗，已保留預設範圍：" + ex.Message);
+                warnings.Add("視圖範圍設定失敗，已保留預設範圍：" + rangeErr.Message);
             }
 
             if (clip != null)
             {
-                try
+                if (!ViewSyncRunUnlockingTemplate(plan, () =>
                 {
                     plan.CropBoxActive = true;
                     var crop = plan.CropBox;
@@ -335,10 +359,9 @@ namespace RevitMCP.Core
                     crop.Min = new XYZ(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), crop.Min.Z);
                     crop.Max = new XYZ(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), crop.Max.Z);
                     plan.CropBox = crop;
-                }
-                catch (Exception ex)
+                }, "裁剪框", warnings, out var cropErr))
                 {
-                    warnings.Add("平面裁剪框設定失敗，已保留預設範圍：" + ex.Message);
+                    warnings.Add("平面裁剪框設定失敗，已保留預設範圍：" + cropErr.Message);
                 }
             }
 
@@ -601,13 +624,20 @@ namespace RevitMCP.Core
                 var refType = doc.GetElement(reference.GetTypeId()) as ViewFamilyType;
                 if (refType != null && refType.ViewFamily == ViewFamily.ThreeDimensional) type = refType;
             }
+            if (type == null)
+            {
+                // 沒有參考視圖：優先用「新視圖套用的視圖樣板」已設定的 3D 類型（避免拿到 3D Coordination 這類沒樣板的類型）。
+                type = new FilteredElementCollector(doc).OfClass(typeof(ViewFamilyType)).Cast<ViewFamilyType>()
+                    .Where(t => t.ViewFamily == ViewFamily.ThreeDimensional && t.DefaultTemplateId != ElementId.InvalidElementId)
+                    .OrderBy(t => t.Name, StringComparer.Ordinal).FirstOrDefault();
+            }
             if (type == null) type = ViewSyncFindViewFamilyType(doc, ViewFamily.ThreeDimensional);
             return orthographic ? View3D.CreateIsometric(doc, type.Id) : View3D.CreatePerspective(doc, type.Id);
         }
 
         // ------------------------------------------------------------------ 新建 3D 視圖：沿用參考視圖的顯示設定
 
-        /// <summary>參考視圖：作用中的 3D 視圖 → {3D} → 其他非透視 3D 視圖；都沒有回 null（退回舊邏輯）。</summary>
+        /// <summary>參考視圖：作用中的 3D 視圖 → {3D - 使用者} → {3D…} → 有樣板的非透視 3D 視圖；都沒有回 null（改用有預設樣板的 3D 類型）。</summary>
         private static View3D ViewSyncPick3DReference(Document doc, View active)
         {
             var views = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>().Where(v => !v.IsTemplate).ToList();
@@ -617,8 +647,12 @@ namespace RevitMCP.Core
                 Name = v.Name,
                 IsPerspective = v.IsPerspective,
                 IsMarked = ViewSyncMarker.IsMarked(v, ViewSyncMarker.TempKind),
+                HasTemplate = v.ViewTemplateId != ElementId.InvalidElementId,
+                TypeHasDefaultTemplate = (doc.GetElement(v.GetTypeId()) as ViewFamilyType)?.DefaultTemplateId is ElementId dt && dt != ElementId.InvalidElementId,
             }).ToList();
-            var picked = ViewSyncReferencePolicy.Pick3DReference(candidates, active is View3D a && !a.IsTemplate ? a.Id.GetIdValue() : (long?)null);
+            string username = null;
+            try { username = doc.Application.Username; } catch (Exception) { }
+            var picked = ViewSyncReferencePolicy.Pick3DReference(candidates, active is View3D a && !a.IsTemplate ? a.Id.GetIdValue() : (long?)null, username);
             return picked == null ? null : views.First(v => v.Id.GetIdValue() == picked.Id);
         }
 
@@ -626,7 +660,21 @@ namespace RevitMCP.Core
         private static void ViewSyncAdoptTemplate(View3D reference, View3D target, List<string> warnings)
         {
             var tid = reference.ViewTemplateId;
-            if (tid == ElementId.InvalidElementId) return;
+            if (tid == ElementId.InvalidElementId)
+            {
+                // 參考視圖沒有樣板、但新視圖建立時帶了視圖類型的預設樣板：先清掉（保留其設定）再複製參考視圖的設定，免得樣板鎖住後面的複製。
+                if (target.ViewTemplateId != ElementId.InvalidElementId)
+                {
+                    try
+                    {
+                        var tplName = target.Document.GetElement(target.ViewTemplateId)?.Name ?? "";
+                        target.ViewTemplateId = ElementId.InvalidElementId;
+                        warnings.Add($"參考視圖「{reference.Name}」沒有視圖樣板，已移除新視圖自動帶入的類型預設樣板「{tplName}」（保留其設定）。");
+                    }
+                    catch (Exception ex) { warnings.Add("移除類型預設視圖樣板失敗：" + ex.Message); }
+                }
+                return;
+            }
             try { if (target.ViewTemplateId != tid) target.ViewTemplateId = tid; }
             catch (Exception ex) { warnings.Add("套用參考視圖的視圖樣板失敗：" + ex.Message); }
         }
@@ -661,10 +709,31 @@ namespace RevitMCP.Core
         /// 複製參考視圖的階段、階段過濾器、詳細程度、專業、零件可見性、視覺樣式、各類別隱藏與圖形取代、視圖過濾器。
         /// 被視圖樣板鎖住的項目會丟例外——那些已由同一個樣板決定，逐項略過。
         /// </summary>
+        /// <summary>
+        /// 視圖帶樣板時，該參數是否被樣板控制（＝不在 GetNonControlledTemplateParameterIds 裡）。沒有樣板或查詢失敗一律回 false。
+        /// </summary>
+        private static bool ViewSyncTemplateControls(View view, BuiltInParameter bip)
+        {
+            try
+            {
+                if (view.ViewTemplateId == ElementId.InvalidElementId) return false;
+                var free = view.GetNonControlledTemplateParameterIds();
+                var id = (long)(int)bip;
+                return !free.Any(x => x.GetIdValue() == id);
+            }
+            catch (Exception) { return false; }
+        }
+
         private static void ViewSyncCopyDisplaySettings(Document doc, View3D src, View3D dst, List<string> warnings)
         {
+            var modelLocked = ViewSyncTemplateControls(dst, BuiltInParameter.VIS_GRAPHICS_MODEL);
+            var annotationLocked = ViewSyncTemplateControls(dst, BuiltInParameter.VIS_GRAPHICS_ANNOTATION);
+            var filtersLocked = ViewSyncTemplateControls(dst, BuiltInParameter.VIS_GRAPHICS_FILTERS);
+            var phaseFilterLocked = ViewSyncTemplateControls(dst, BuiltInParameter.VIEW_PHASE_FILTER);
+            var lockedSkipped = 0;
+
             ViewSyncCopyParam(src, dst, BuiltInParameter.VIEW_PHASE);
-            ViewSyncCopyParam(src, dst, BuiltInParameter.VIEW_PHASE_FILTER);
+            if (!phaseFilterLocked) ViewSyncCopyParam(src, dst, BuiltInParameter.VIEW_PHASE_FILTER);
             ViewSyncCopyParam(src, dst, BuiltInParameter.VIEW_DISCIPLINE);
             ViewSyncCopyParam(src, dst, BuiltInParameter.VIEW_PARTS_VISIBILITY);
             try { dst.DetailLevel = src.DetailLevel; } catch (Exception) { }
@@ -678,8 +747,10 @@ namespace RevitMCP.Core
             var cats = new List<Category>();
             foreach (Category c in doc.Settings.Categories) cats.Add(c);
             var failed = 0;
+            bool CatLocked(Category c) => c.CategoryType == CategoryType.Annotation ? annotationLocked : modelLocked;
             foreach (var c in cats)
             {
+                if (CatLocked(c)) { lockedSkipped++; continue; }
                 if (!ViewSyncCopyCategory(src, dst, c.Id)) failed++;
             }
 
@@ -688,10 +759,21 @@ namespace RevitMCP.Core
             foreach (var name in ViewSyncReferencePolicy.CategoriesToCopy(annotationNames))
             {
                 var cat = ViewSyncCategoryByName(doc, name);
-                if (cat != null) ViewSyncCopyCategory(src, dst, cat.Id);
+                if (cat == null || CatLocked(cat)) continue; // 被樣板鎖住的上面已計入
+                if (!ViewSyncCopyCategory(src, dst, cat.Id)) failed++;
             }
 
+            if (lockedSkipped > 0)
+                warnings.Add($"{lockedSkipped} 個類別被視圖樣板的 V/G 控制鎖住，未複製（顯示設定已由樣板決定）。");
+            if (failed > 0)
+                warnings.Add($"{failed} 個類別的隱藏／圖形取代複製失敗（多半被樣板或類別限制鎖住），未複製。");
+
             // 視圖過濾器與其覆寫／可見性
+            if (filtersLocked)
+            {
+                warnings.Add("視圖過濾器被視圖樣板控制，未複製。");
+                return;
+            }
             try
             {
                 foreach (var fid in src.GetFilters())
@@ -737,22 +819,45 @@ namespace RevitMCP.Core
             return Enum.TryParse<BuiltInCategory>(name, out var bic) ? Category.GetCategory(doc, bic) : null;
         }
 
-        /// <summary>新 3D 視圖一律隱藏範圍框、樓層線、軸線、參考線（可隱藏時）。</summary>
+        /// <summary>
+        /// 新 3D 視圖一律隱藏範圍框、樓層線、軸線、參考線（可隱藏時）。
+        /// 被視圖樣板鎖住時，解除樣板（視圖保留樣板當下的設定）後再藏並警告——範圍框在 3D 會畫成紅色大面，所以這項不能讓樣板擋住。
+        /// </summary>
         private static void ViewSyncHideAlways3D(View3D view, List<string> warnings)
         {
             var doc = view.Document;
-            var locked = 0;
+            var targets = new List<ElementId>();
             foreach (var name in ViewSyncReferencePolicy.Always3DHiddenCategories)
+            {
+                var cat = ViewSyncCategoryByName(doc, name);
+                if (cat == null) continue;
+                try { if (view.CanCategoryBeHidden(cat.Id)) targets.Add(cat.Id); } catch (Exception) { }
+            }
+
+            List<ElementId> TryHide(List<ElementId> ids)
+            {
+                var fail = new List<ElementId>();
+                foreach (var id in ids)
+                {
+                    try { if (!view.GetCategoryHidden(id)) view.SetCategoryHidden(id, true); }
+                    catch (Exception) { fail.Add(id); }
+                }
+                return fail;
+            }
+
+            var failed = TryHide(targets);
+            if (failed.Count > 0 && view.ViewTemplateId != ElementId.InvalidElementId)
             {
                 try
                 {
-                    var cat = ViewSyncCategoryByName(doc, name);
-                    if (cat == null || !view.CanCategoryBeHidden(cat.Id)) continue;
-                    view.SetCategoryHidden(cat.Id, true);
+                    var tplName = doc.GetElement(view.ViewTemplateId)?.Name ?? "";
+                    view.ViewTemplateId = ElementId.InvalidElementId;
+                    warnings.Add($"視圖樣板「{tplName}」鎖住了範圍框／樓層／軸線的隱藏，已解除樣板（保留其設定）後隱藏。");
+                    failed = TryHide(failed);
                 }
-                catch (Exception) { locked++; }
+                catch (Exception ex) { warnings.Add("解除視圖樣板失敗：" + ex.Message); }
             }
-            if (locked > 0) warnings.Add($"{locked} 個類別（範圍框／樓層／軸線等）被視圖樣板鎖住，無法在這個視圖隱藏。");
+            if (failed.Count > 0) warnings.Add($"{failed.Count} 個類別（範圍框／樓層／軸線等）無法在這個視圖隱藏。");
         }
 
         private static XYZ ViewSyncXyz(Vec3 v) => new XYZ(v.X, v.Y, v.Z);

@@ -7,8 +7,8 @@ namespace RevitMCP.Tests.ViewSync
     [TestFixture]
     public class ViewSyncReferencePolicyTests
     {
-        private static ViewSyncRefCandidate C(long id, string name, bool persp = false, bool marked = false) =>
-            new ViewSyncRefCandidate { Id = id, Name = name, IsPerspective = persp, IsMarked = marked };
+        private static ViewSyncRefCandidate C(long id, string name, bool persp = false, bool marked = false, bool tpl = false, bool typeTpl = false) =>
+            new ViewSyncRefCandidate { Id = id, Name = name, IsPerspective = persp, IsMarked = marked, HasTemplate = tpl, TypeHasDefaultTemplate = typeTpl };
 
         [Test]
         public void ActiveViewWins()
@@ -25,9 +25,38 @@ namespace RevitMCP.Tests.ViewSync
         }
 
         [Test]
-        public void NoActive_FallsBackToFirstNonPerspectiveByName()
+        public void NoActive_FallsBackToFirstNonPerspectiveWithTemplateByName()
         {
-            var r = ViewSyncReferencePolicy.Pick3DReference(new[] { C(1, "B"), C(2, "A"), C(3, "0", true) }, null);
+            var r = ViewSyncReferencePolicy.Pick3DReference(new[] { C(1, "B", tpl: true), C(2, "A", typeTpl: true), C(3, "0", true, tpl: true) }, null);
+            Assert.AreEqual(2, r.Id);
+        }
+
+        [Test]
+        public void NoActive_NoTemplateAnywhere_ReturnsNull()
+        {
+            Assert.IsNull(ViewSyncReferencePolicy.Pick3DReference(new[] { C(1, "B"), C(2, "A") }, null));
+        }
+
+        [Test]
+        public void UsernameViewBeats3DNamedAndPrefix()
+        {
+            var r = ViewSyncReferencePolicy.Pick3DReference(new[] { C(1, "{3D}"), C(2, "{3D - alex}"), C(3, "{3D - bob}") }, null, "alex");
+            Assert.AreEqual(2, r.Id);
+        }
+
+        [Test]
+        public void PrefixThen3DNamed_When_NoUsernameMatch()
+        {
+            var r = ViewSyncReferencePolicy.Pick3DReference(new[] { C(1, "{3D - bob}"), C(2, "{3D}"), C(3, "Other", tpl: true) }, null, "alex");
+            Assert.AreEqual(2, r.Id);
+            var r2 = ViewSyncReferencePolicy.Pick3DReference(new[] { C(1, "{3D - bob}"), C(3, "Other", tpl: true) }, null, "alex");
+            Assert.AreEqual(1, r2.Id);
+        }
+
+        [Test]
+        public void ActiveNon3DId_UsesUsernameFirst()
+        {
+            var r = ViewSyncReferencePolicy.Pick3DReference(new[] { C(1, "{3D}"), C(2, "{3D - alex}") }, 77, "alex");
             Assert.AreEqual(2, r.Id);
         }
 
@@ -41,7 +70,7 @@ namespace RevitMCP.Tests.ViewSync
         [Test]
         public void ActiveOutsideCandidates_IsIgnored()
         {
-            var r = ViewSyncReferencePolicy.Pick3DReference(new[] { C(1, "A") }, 99);
+            var r = ViewSyncReferencePolicy.Pick3DReference(new[] { C(1, "A", tpl: true) }, 99);
             Assert.AreEqual(1, r.Id);
         }
 

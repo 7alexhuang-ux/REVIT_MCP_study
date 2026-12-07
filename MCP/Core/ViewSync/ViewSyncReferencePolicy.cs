@@ -12,6 +12,10 @@ namespace RevitMCP.Core.ViewSync
         public bool IsPerspective { get; set; }
         /// <summary>IM 臨時對位視圖等外掛自己建的視圖，不當參考。</summary>
         public bool IsMarked { get; set; }
+        /// <summary>視圖本身套了視圖樣板。</summary>
+        public bool HasTemplate { get; set; }
+        /// <summary>視圖的 ViewFamilyType 設了「新視圖套用的視圖樣板」（DefaultTemplateId）。</summary>
+        public bool TypeHasDefaultTemplate { get; set; }
     }
 
     /// <summary>
@@ -20,10 +24,11 @@ namespace RevitMCP.Core.ViewSync
     public static class ViewSyncReferencePolicy
     {
         /// <summary>
-        /// 順序：作用中的 3D 視圖 → 名稱為 {3D} 的非透視視圖 → 其他非透視視圖（依名稱排序）→ null（退回現行邏輯）。
+        /// 順序：作用中的 3D 視圖 → {3D - 使用者名稱} → 名稱以 {3D 開頭的非透視視圖（{3D} 本身優先，其餘依名稱）→
+        /// 其他非透視 3D 視圖，但只挑「有視圖樣板或其視圖類型有預設樣板」者 → null（呼叫端改用有預設樣板的 3D 類型）。
         /// candidates 只放非樣板的 3D 視圖；IsMarked 的視圖一律略過。
         /// </summary>
-        public static ViewSyncRefCandidate Pick3DReference(IEnumerable<ViewSyncRefCandidate> candidates, long? activeViewId)
+        public static ViewSyncRefCandidate Pick3DReference(IEnumerable<ViewSyncRefCandidate> candidates, long? activeViewId, string username = null)
         {
             var list = (candidates ?? Enumerable.Empty<ViewSyncRefCandidate>()).Where(c => c != null && !c.IsMarked).ToList();
             if (activeViewId.HasValue)
@@ -32,11 +37,22 @@ namespace RevitMCP.Core.ViewSync
                 if (active != null) return active;
             }
 
-            var named = list.Where(c => !c.IsPerspective && string.Equals((c.Name ?? "").Trim(), "{3D}", StringComparison.OrdinalIgnoreCase))
-                .OrderBy(c => c.Id).FirstOrDefault();
+            var ortho = list.Where(c => !c.IsPerspective).ToList();
+            string N(ViewSyncRefCandidate c) => (c.Name ?? "").Trim();
+
+            if (!string.IsNullOrWhiteSpace(username))
+            {
+                var mine = "{3D - " + username.Trim() + "}";
+                var own = ortho.Where(c => string.Equals(N(c), mine, StringComparison.OrdinalIgnoreCase)).OrderBy(c => c.Id).FirstOrDefault();
+                if (own != null) return own;
+            }
+
+            var named = ortho.Where(c => N(c).StartsWith("{3D", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(c => N(c).Length).ThenBy(c => N(c), StringComparer.Ordinal).ThenBy(c => c.Id).FirstOrDefault();
             if (named != null) return named;
 
-            return list.Where(c => !c.IsPerspective).OrderBy(c => c.Name, StringComparer.Ordinal).ThenBy(c => c.Id).FirstOrDefault();
+            return ortho.Where(c => c.HasTemplate || c.TypeHasDefaultTemplate)
+                .OrderBy(c => c.Name, StringComparer.Ordinal).ThenBy(c => c.Id).FirstOrDefault();
         }
 
         /// <summary>不論參考視圖如何，新 3D 視圖一律隱藏的類別（BuiltInCategory 名稱）。</summary>
