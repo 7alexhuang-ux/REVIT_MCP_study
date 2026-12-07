@@ -93,6 +93,7 @@ namespace RevitMCP.Core
 
             var ortho = req.Camera.Orthographic;
             var cam = ViewSyncMath.ComputeCamera(req.Camera.Position, req.Camera.Target, req.Camera.Up, req.OriginOffsetMeters);
+            Logger.Info("viewsync 臨時對位，收到的相機：" + ViewSyncCameraCheck.Describe(cam));
             var clip = req.Clipping.Enabled ? ViewSyncMath.ComputeClipBox(req.Clipping.Min.Value, req.Clipping.Max.Value, req.OriginOffsetMeters) : null;
 
             var view = new FilteredElementCollector(doc).OfClass(typeof(View3D)).Cast<View3D>()
@@ -187,6 +188,8 @@ namespace RevitMCP.Core
             if (req.Kind == "3d")
             {
                 cam = ViewSyncMath.ComputeCamera(req.Camera.Position, req.Camera.Target, req.Camera.Up, req.OriginOffsetMeters);
+                // 收到的相機一律記 log（2026-12-07：之前沒記，網頁漫遊模式送來沒更新的 target 時只能事後反推）。
+                Logger.Info("viewsync 建立 3D 視圖，收到的相機：" + ViewSyncCameraCheck.Describe(cam));
                 if (req.Clipping.Enabled) clip = ViewSyncMath.ComputeClipBox(req.Clipping.Min.Value, req.Clipping.Max.Value, req.OriginOffsetMeters);
             }
             else if (req.Kind == "section")
@@ -215,6 +218,7 @@ namespace RevitMCP.Core
                         ViewSyncApplyCamera(v3, cam, clip, req.Camera, warnings, refView != null);
                         if (refView != null) ViewSyncCopyDisplaySettings(doc, refView, v3, warnings);
                         ViewSyncHideAlways3D(v3, warnings);
+                        ViewSyncVerifyCamera(v3, cam, warnings); // 套樣板／複製設定／隱藏類別之後再確認一次相機沒被改掉
                         if (refView != null) warnings.Add($"新視圖沿用「{refView.Name}」的顯示設定（階段過濾器：{ViewSyncPhaseFilterName(doc, v3)}）。");
                         view = v3;
                     }
@@ -925,6 +929,38 @@ namespace RevitMCP.Core
                     catch (Exception ex2) { ex = ex2; }
                 }
                 warnings.Add("透視視野設定失敗，視野由 Revit 決定：" + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// 建立流程最後（交易內）讀回視圖的眼睛／視線／上方：與請求不符就重新套用一次並警告，仍不符再警告。
+        /// 純比對邏輯在 <see cref="ViewSyncCameraCheck"/>。任何例外只警告，不讓整個建立失敗。
+        /// </summary>
+        private static void ViewSyncVerifyCamera(View3D view, CameraSolution cam, List<string> warnings)
+        {
+            try
+            {
+                string Read(out ViewOrientation3D o)
+                {
+                    o = view.GetOrientation();
+                    return ViewSyncCameraCheck.Compare(cam,
+                        new Vec3(o.EyePosition.X, o.EyePosition.Y, o.EyePosition.Z),
+                        new Vec3(o.ForwardDirection.X, o.ForwardDirection.Y, o.ForwardDirection.Z),
+                        new Vec3(o.UpDirection.X, o.UpDirection.Y, o.UpDirection.Z));
+                }
+
+                var diff = Read(out _);
+                if (diff == null) return;
+                Logger.Info("viewsync 相機讀回與請求不符，重新套用：" + diff);
+                view.SetOrientation(new ViewOrientation3D(ViewSyncXyz(cam.EyeFeet), ViewSyncXyz(cam.Up), ViewSyncXyz(cam.Forward)));
+                var diff2 = Read(out _);
+                warnings.Add(diff2 == null
+                    ? "相機在建立過程中被 Revit 改動（" + diff + "），已重新套用成網頁送來的相機。"
+                    : "相機與網頁送來的不一致，重新套用後仍不符（" + diff2 + "）。");
+            }
+            catch (Exception ex)
+            {
+                warnings.Add("相機讀回確認失敗：" + ex.Message);
             }
         }
 
