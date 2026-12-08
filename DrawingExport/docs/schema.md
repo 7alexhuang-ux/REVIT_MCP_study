@@ -808,6 +808,8 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 
 **預期修好後**（`verify_0.7.7.md`／`tools/check_grids.py` 驗收）：Grid Head 圓心＝同元件軸號文字位置（距離 ≤ 0.5 ft）、半徑約 2 ft（`1/4" Bubble` × 96）、21 個圓全在裁切框內；Door／Room／Wall／Planting Tag 的框與 Generic Annotation 的線也應回到框內。
 
+**0.7.9 補（0.7.7＋0.7.8 審查待補）**：判別條件是「實例基底向量長度 ≠ 1」（`AnnotationXformMath.IsScaledBasis`），**不是**「視圖比例 ≠ 1」——所以視圖比例為 1:1 時註記符號的實例變換不帶比例，雙重套用不會發生、也不會被這個修正處理（行為同 0.7.6，原本就沒有此偏差）；**連結模型內的註記族群符號未驗證**（連結變換為剛體，走舊路徑，未實測其座標）。實測影響範圍（A101 L1，主線 04:33 審查）：帶比例的實例只有 Generic Annotations 13 個（線長合計 96），253 個鏡像／翻轉的模型實例不受影響；逐線對照 0.5.0 舊匯出，非註記類別線座標 0 變動。另 **Views（剖面、立面標記）與 Elevations 約 600 條線也因此被修正**（0.7.7 的 CHANGELOG 只列了 Grid Head／Tag 框／Generic Annotation，漏列這兩類）。
+
 **限制與風險**：①推論來自**單一視圖（A101 L1，1:96）、離線**，判別條件「變換帶比例」是本檔推出的（註記符號變換含 ×視圖比例），**未在 Revit 內實測**；若實機仍有偏差，`stats.annotationSymbolPoints` 與 `check_grids.py` 的 A 項會指出哪些圓沒修好。②比例為 1:1 的視圖變換不帶比例，不走新路徑（行為同 0.7.6）。③Tag 框、Generic Annotation 沒有逐一核對（只核對了 Grid Head），但結構相同（皆為註記族群符號）。④`export_family_symbols` 走另一條路徑（`SymbolExporter`），不受此修正影響。
 
 ### 27.4 版本與工具
@@ -839,3 +841,110 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 ### 27.6 版本與工具（0.7.8）
 
 版本 0.7.8：`ping.version`、`exporter`（`RevitDrawingExport 0.7.8`）；`tools/run_grids.ps1` 回應改以 UTF-8 讀取（curl `-o` 寫檔再 `ReadAllText`；0.7.7 用 console 字碼頁解碼，含中文的回應 `ConvertFrom-Json` 失敗），版本檢查改 0.7.8；`run_styles／run_probe／run_section_override` 版本檢查接受 0.7.8。單元測試 99 項（沒有新增）。**尚未實機驗證**，步驟見 `verify_0.7.8.md`。
+
+## 28. 0.7.9：`export_tags`（唯讀，2026-12-09）
+
+### 28.1 為什麼要做
+
+網頁端 cmp_annot（`notes.md` 第 5、8.5 節）：標籤四類（Wall 38、Door 33、Room 14、Planting 4）缺口約 24,901 px，居註記第 3 優先。標籤的**文字內容**（牆／門的 Mark、房間名稱＋編號）與**被標元件**在 GLB 裡沒有，只有外掛取得到；標籤的框／圓／六角形狀由標籤族群符號資料包（`export_family_symbols`，0.7.7 起座標已修）貼上。`export_tags` 提供前者與引線、位置、方向。
+
+### 28.2 指令
+
+`export_tags`，Parameters：`viewId`（或 `viewUniqueId`；必填）、選用 `outPath`（絕對路徑 .json；有給就寫檔並回傳 `{outPath, bytes, stats, view, notes, warnings, elapsedMs}`）。唯讀、不開 Transaction。收集視圖內 `IndependentTag`、`Architecture.RoomTag`、`AreaTag`、`Mechanical.SpaceTag`（`FilteredElementCollector(doc, view.Id).OfClass(...)`；子類別各自列舉，不對抽象基底 `SpatialElementTag` 列舉）。
+
+輸出頂層：`schema`＝`drawing2d-tags`、`version`＝1、`units`＝`m`、`source{kind:"plugin-export_tags", exporter, document, note}`、`view{id, uniqueId, name, viewType, scale, origin}`、`tags[]`、`stats`、`notes`、`warnings`。
+
+**座標慣例**（與 `export_grids` 同）：每個點是 `{xy:[x,y], uv:[u,v]}`——`xy`＝Revit 世界座標 X、Y（公尺）；`uv`＝視圖座標（u 向右、v 向上，相對視圖原點，公尺；與 `export_view_2d` 同座標系，÷0.3048＝英呎）。沒有該點為 `null`。
+
+### 28.3 `tags[]` 欄位
+
+| 欄位 | 內容 |
+|---|---|
+| `id／uniqueId／kind` | `kind`＝`IndependentTag`／`RoomTag`／`AreaTag`／`SpaceTag`（CLR 類別名） |
+| `category／bic` | 標籤類別（`Wall Tags`、`Door Tags`、`Room Tags`、`Planting Tags`…）與內建類別名（`OST_WallTags`…） |
+| `symbolId／typeName／familyName` | 標籤**族群類型**（`GetTypeId`）。標籤框／圓／六角的形狀＝這個類型的註記族群符號，用 `export_family_symbols` 取（座標已由 0.7.7 修好，Tag 框實測未驗證） |
+| `bbox{min,max}` | `Element.get_BoundingBox(view)` 的 Min／Max（`{xy,uv}`）；座標系**未用實機驗證**，僅供框大小參考 |
+| `tagHead` | `TagHeadPosition`（標籤元件的定位點；不一定是文字或框的中心） |
+| `orientation／rotationDeg` | `TagOrientation`（Horizontal／Vertical／AnyModelDirection）、`RotationAngle`（弧度→度） |
+| `hasLeader` | 是否有可見引線（`HasLeader`） |
+| `leaderEndCondition` | 僅 `IndependentTag`：`Attached`／`Free`（`LeaderEndCondition`） |
+| `leaderEnd／leaderElbow` | `RoomTag`／`AreaTag`／`SpaceTag`：`LeaderEnd`／`LeaderElbow`（`HasLeader`／`HasElbow` 為 true 才輸出）。`IndependentTag` 的引線端點在 `targets[]` 內（每個被標參照各一條引線） |
+| `hasLeaderElbow` | 同上（RoomTag 等＝`HasElbow`） |
+| `isOrphaned／isMultiCategory／isMaterialTag／isTaggingLink` | 失聯（被標元件不見）、多類別標籤、材料標籤；`isTaggingLink` 僅 RoomTag 等 |
+| `text` | `TagText`（多段文字串接，換行保留；讀取失敗＝`null`，計入 `stats.noText`） |
+| `targets[]` | 被標元件，見下 |
+
+**`targets[]`**：`IndependentTag`＝`GetTaggedReferences()`，每個參照一筆（多參照標籤有多筆）；後備＝`GetTaggedLocalElementIds()`。`RoomTag`／`AreaTag`／`SpaceTag`＝`Room`／`Area`／`Space`（`SpatialElementTag.SpatialElement` 在 2024 參考組件編譯不到，改取子類別屬性）。每筆含元件摘要：`id／uniqueId／category／bic／typeId／typeName／familyName`（連結模型內的元件另有 `linkInstanceId／linkedElementId`，其 `uniqueId` 取自連結文件）；`IndependentTag` 另有 `referenceType`（`ElementReferenceType`）、`leaderEnd`（**只有 `LeaderEndCondition＝Free`** 才有，`GetLeaderEnd(reference)`）、`hasLeaderElbow`／`leaderElbow`（`HasLeaderElbow(reference)`／`GetLeaderElbow(reference)`）、`leaderVisible`（`IsLeaderVisible`）；房間類另有 `name`、`number`（`ROOM_NUMBER`）。被標元件的 `uniqueId` 就是網頁端 GLB 的 uid（對應 `annotations2d` 的 `Ref.uniqueId`）。
+
+`stats`：`tags`、`byCategory`、`withLeader`、`orphaned`、`noText`（`text` 為 null 的標籤數）、`noTarget`（`targets` 為空）、`linkTargets`。
+
+### 28.4 查不到／未驗證（誠實清單）
+
+| 項目 | 狀況 |
+|---|---|
+| `SpatialElementTag.SpatialElement` | RevitAPI 2024.3.60 的 XML 文件有，**編譯不到**；改用 `RoomTag.Room`／`AreaTag.Area`／`SpaceTag.Space` |
+| `Attached` 引線的端點 | Revit API 不提供（`GetLeaderEnd` 文件：Attached／無引線不支援）→ `leaderEnd＝null`。附著點通常在被標元件上，網頁端用被標元件位置推 |
+| 標籤文字高度、框的實際大小 | API 沒有；用 `symbolId` 對應 `export_family_symbols`，或 `bbox` |
+| `bbox` 座標系、`tagHead` 與文字／框中心的關係 | 未實機驗證（`verify_0.7.9.md` 以 `check_annot.py` B 項檢查 tagHead 是否落在匯出元件外框內） |
+| `text` 與圖面文字完全一致 | 未實機驗證（多行、單位、前後綴；`check_annot.py` B 項比對） |
+| 連結模型內標籤／被標元件 | 連結模型內的標籤本身不輸出（只收本文件視圖內元件）；被標元件在連結內只做摘要 |
+
+## 29. 0.7.9：`export_dimensions`（唯讀，2026-12-09）
+
+### 29.1 為什麼要做
+
+網頁端 cmp_annot：尺寸（A101 L1：15 件、310 線、48 字、像素 10.1%）缺口 29,403 px，居註記第 2 優先；網頁已有 `annotations2d.resolveDimension`（由「參照元件 uid＋部位＋方向＋偏移」算端點與數值），缺的是「Revit 這 15 個尺寸各參照哪些元件、量哪一段、用哪個類型樣式」。`export_dimensions` 提供，**不能**用匯出線當來源（偷看）。
+
+### 29.2 指令
+
+`export_dimensions`，Parameters：`viewId`（或 `viewUniqueId`；必填）、選用 `outPath`（絕對路徑 .json；有給就寫檔並回傳 `{outPath, bytes, stats, view, notes, warnings, elapsedMs}`）。唯讀、不開 Transaction。收集視圖內 `OfClass(typeof(Dimension))`（含 `SpotDimension`，`shape＝Spot`）。
+
+輸出頂層：`schema`＝`drawing2d-dimensions`、`version`＝1、`units`＝`m`、`source{kind:"plugin-export_dimensions",…}`、`view`、`dimensionTypes[]`、`dimensions[]`、`stats`、`notes`、`warnings`。座標慣例同 §28.2（`{xy, uv}`，公尺）。
+
+### 29.3 `dimensions[]` 欄位
+
+| 欄位 | 內容 |
+|---|---|
+| `id／uniqueId／category／bic／className` | `className`＝`Dimension`／`SpotDimension` |
+| `shape` | `DimensionShape`（Linear／Angular／Radial／Diameter／ArcLength／Spot／Unknown） |
+| `typeId／typeName／styleType` | `DimensionType` 與 `DimensionStyleType`（Linear／LinearFixed／Angular／Radial／…）；類型樣式與全部參數在頂層 `dimensionTypes[]` |
+| `curve{kind, points[], lengthM}` | `Dimension.Curve`（整條尺寸線；直線＝兩端點，其他曲線離散化）；點為 `{xy,uv}` |
+| `numberOfSegments／isMultiSegment` | `NumberOfSegments`（單段尺寸 Revit 可能回 0 或 1，以 `segments` 是否為空判斷） |
+| `isLocked／areSegmentsEqual／areReferencesAvailable` | `IsLocked`、`AreSegmentsEqual`（等分）、`AreReferencesAvailable`（參照可解析） |
+| `valueM／valueString` | `Value`（英呎→公尺；多段與 Spot 為 `null`）、`ValueString`（Revit 顯示字串） |
+| `origin／textPosition／leaderEndPosition` | `Origin`（單段尺寸線中點）、`TextPosition`（文字拖曳點）、`LeaderEndPosition`；不適用的尺寸（多段、Spot Slope…）API 丟例外 → `null` |
+| `hasLeader／valueOverride／prefix／suffix／above／below` | 引線、覆寫文字（`ValueOverride`，空字串輸出 `null`）、前後綴、上下文字 |
+| `references[]` | 見下 |
+| `segments[]` | 見下（單段尺寸為空陣列） |
+
+**`references[]`**（`Dimension.References` 的順序）：`index`、元件摘要（`id／uniqueId／category／bic／typeId／typeName／familyName`；連結模型內為 `linkInstanceId／linkedElementId`；Level 另有 `elevationM`）、`referenceType`（`Reference.ElementReferenceType`：`REFERENCE_TYPE_LINEAR`／`SURFACE`／`INSTANCE`／`NONE`…）、`globalPoint`（`Reference.GlobalPoint`，取不到為 `null`）；本文件元件另有 `geometryKind`（`GetGeometryObjectFromReference` 的物件型別：`PlanarFace`／`Line`／`Edge`／…）、`normal`（平面的法向量，XYZ 單位向量）與 `faceOrigin`、或 `direction`＋`start`／`end`（線／邊）。**Revit API 不直接給「牆中心線／牆面 A／牆面 B／柱心」這類語意**（對應 `annotations2d` 的 `RefKind`），網頁端需用 `normal` 與被標牆位置自行判斷。
+
+**`segments[]`**：`index`、`valueM／valueString`、`origin`（該段尺寸線中點）、`textPosition`、`leaderEndPosition`、`isLocked`、`valueOverride／prefix／suffix／above／below`、`fromRefIndex／toRefIndex`＝該段量的兩個參照在 `references[]` 的索引。**鏈式尺寸的慣例推定**：n 段有 n＋1 個參照，第 i 段量第 i 與 i＋1（`AnnotationExportMath.SegmentRefIndices`，有單元測試）；參照數不是段數＋1 時為 `null`；此對應未逐一用 Revit 驗證，`check_annot.py` 不驗它，請在 `verify_0.7.9.md` 步驟以「兩參照距離＝`valueM`」抽驗。`DimensionSegment` 沒有自己的曲線或端點屬性，各段端點由參照＋`resolveDimension` 重算。
+
+**`dimensionTypes[]`**：每個類型一筆：`typeId／typeName／styleType`、`typeParams`（全部參數：`{名稱:{storage,value|id,display}}`，Double 為英呎）、`style`：
+
+| `style` 欄位 | 來源 | 找不到時 |
+|---|---|---|
+| `textSize／textFont／textWidthScale／linePen／lineColor` | `BuiltInParameter.TEXT_SIZE／TEXT_FONT／TEXT_WIDTH_SCALE／LINE_PEN／LINE_COLOR` | `null` |
+| `tickMark／tickMarkCenterline／tickMarkLeader` | `DIM_STYLE_INTERIOR_TICK_MARK／CENTERLINE_TICK_MARK／LEADER_TICK_MARK`（`tickMark` 找不到再依名稱 `Tick Mark`）；值含 `id` 與 `name`（線型 Tick 的族群名） | `null` |
+| `witnessLineExtension／witnessLineGap／witnessLineControl／dimensionLineExtension／fixedWitnessLength／interiorTickMarkFlag` | **依英文 UI 參數名稱**查找（`Witness Line Extension`、`Witness Line Gap to Element`、`Witness Line Control`、`Dimension Line Extension`…）；這幾個在 2024 `BuiltInParameter` 文件裡沒有對應列舉 | `null`（中文版 UI 名稱不同；資料仍在 `typeParams`，網頁端依實際名稱讀） |
+
+`stats`：`dimensions`、`byShape`、`multiSegment`、`locked`、`references`、`linkReferences`、`noReference`、`textOverrides`（含各段）、`dimensionTypes`。
+
+### 29.4 查不到／未驗證（誠實清單）
+
+| 項目 | 狀況 |
+|---|---|
+| 各段尺寸線端點 | `DimensionSegment` 沒有曲線／端點屬性 → 只有 `origin`（中點）與 `textPosition`；段端點由參照重算 |
+| 參照的語意（牆中心／牆面／柱心…） | API 不給；只給 `geometryKind`＋`normal`／`direction`（網頁自行判斷） |
+| `witnessLine*`／`dimensionLineExtension` 的 BuiltInParameter | 2024 文件沒有列舉，改依英文名稱；非英文 UI 為 `null`，見 `typeParams` |
+| 單段尺寸的 `NumberOfSegments` 是 0 還是 1 | 未實機驗證；程式以 `Segments.Size > 0` 判斷是否輸出 `segments[]` |
+| `Origin`／`TextPosition`／`LeaderEndPosition` 在多段尺寸 | API 文件：不適用 → 例外 → `null`；各段值在 `segments[]` |
+| `fromRefIndex／toRefIndex` 對應 | 慣例推定，未逐一驗證（見上） |
+| `Value` 英呎→公尺 | 內部單位英呎；`valueString` 受專案單位與取整影響，兩者不一定相等 |
+| 連結模型內的參照 | 只做元件摘要（`linkInstanceId／linkedElementId`），不讀幾何 |
+| Spot（高程／坡度）尺寸 | 只輸出共通欄位；`Value` 為 null，不展開高程值（`resolveDimension` 目前不支援 Spot） |
+
+### 29.5 版本與工具（0.7.9）
+
+版本 0.7.9：`ping.version`、`exporter`（`RevitDrawingExport 0.7.9`）；新增 `tools/run_annot.ps1`（跑 `export_tags`＋`export_dimensions`＋`export_view_2d`＋`check_annot.py`；預設 `-Port 8973`，Snowdon 驗證實例用 `-Port 8974`）、`tools/check_annot.py`（外掛輸出 vs 匯出圖面的數量／位置／文字互驗；離線以 grid078 的 `export_plan.json` 合成資料驗過腳本邏輯：標籤 89、尺寸 15，與匯出圖面元件數相同）；`run_grids／run_styles／run_probe／run_section_override` 版本檢查接受 0.7.9（`run_grids.ps1` 只認 0.7.9）。純函式 `Core/AnnotationExportMath`（段—參照索引、弧度轉角度、標籤種類、參數名候選）以專案外的暫存測試驗證 4 項（未加入測試專案，同 0.7.7 作法）；既有單元測試 99 項全過。**尚未實機驗證**，步驟見 `verify_0.7.9.md`。

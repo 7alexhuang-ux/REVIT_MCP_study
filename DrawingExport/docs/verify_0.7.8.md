@@ -41,3 +41,8 @@ pwsh -NoProfile -File DrawingExport\tools\run_grids.ps1 -Port 8974 -ViewId 13505
   - schema §27 或 AnnotationXformMath 註解補：以「基底長度≠1」判斷，視圖比例 1:1 時雙重套用不會被修；連結模型內註記未驗證。
   - CHANGELOG／schema 0.7.7 條補：Views（剖面、立面標記）與 Elevations 約 600 條線也被修正。
   - 「圖面線＝ViewSpecific」只在 A101 L1 驗證（16/16），之後換一張視圖複測。
+
+## 待補三項的處理（0.7.9）
+- schema §27.3 補「基底長度≠1 判斷、視圖比例 1:1 不會被修、連結模型內註記未驗證」：**已補**（schema.md §27.3「0.7.9 補」段）。
+- CHANGELOG 與 schema 0.7.7 條補「Views（剖面、立面標記）與 Elevations 約 600 條線也被修正」：**已補**（DrawingExport/CHANGELOG.md 0.7.7 補記、schema §27.3）。
+- 「圖面線＝ViewSpecific」只在 A101 L1 驗證：**列入 `verify_0.7.9.md` 步驟 4**（換一張視圖複測 `run_grids.ps1`），尚未做。
