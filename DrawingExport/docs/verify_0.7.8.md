@@ -34,3 +34,10 @@ pwsh -NoProfile -File DrawingExport\tools\run_grids.ps1 -Port 8974 -ViewId 13505
 - 部署：備份 backup/20261209_042759；另一 Revit 實例鎖住舊 dll，舊檔改名 RevitDrawingExport.dll.old_20261209_042759 後放新檔；ping 0.7.8。
 - run_grids.ps1 -Port 8974（C:/Temp/drawing2d/grid078）：無解析錯誤；grids=16、withViewPath=16、bubbleEnd0=6、bubbleEnd1=15；export_plan polylines 15111、errors 0。
 - check_grids：A 通過（21/21 框內、21/21 圓心＝文字、半徑 2.000 ft）；B 通過（推算 21 個、21 個 <= 0.5 ft、數量一致）。結論：全部通過。
+
+## 0.7.7＋0.7.8 獨立審查（04:33，全新 Claude sonnet high）：可接受，0 阻擋
+- 確認：export_grids 唯讀；座標修正只影響基底帶比例的實例（A101 L1 僅 Generic Annotations 13 個，長度 96），253 個鏡像／翻轉模型實例不受影響；逐線對照 0.5.0 舊匯出，非註記類別線座標 0 變動；兩個根因手算 3 條軸線成立；405a9eb 全做；提交範圍乾淨。
+- 下一版待補（低）：
+  - schema §27 或 AnnotationXformMath 註解補：以「基底長度≠1」判斷，視圖比例 1:1 時雙重套用不會被修；連結模型內註記未驗證。
+  - CHANGELOG／schema 0.7.7 條補：Views（剖面、立面標記）與 Elevations 約 600 條線也被修正。
+  - 「圖面線＝ViewSpecific」只在 A101 L1 驗證（16/16），之後換一張視圖複測。
