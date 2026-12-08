@@ -1077,3 +1077,91 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 **同版文件小修（0.7.10 審查）**：§28.2／§28.4（Room Tag 收集敘述、`OfClass(SpatialElementTag)` 失敗現在會記 `warnings`）、§29.3／§29.4（單段 `numberOfSegments`＝0 實證 6／6、`hasLeader` 15／15 全 true 不可靠、`globalPoint` 63／63 null、Grid 參照 17 筆無點、`SpotDimension` 未驗）、§30.2（尺寸線本體 vs 圖面線端各 0.375 ft，15／15）、§30.3（`ValueString` 用專案預設 1/32"，類型覆寫 1/16"，已驗證）。`check_annot.py`：無 points 時以 `origin／direction／各段` 備援推算並標「備援」；`valueStringDisplay` 缺或 null 退回 `valueString` 時逐筆印出。
 
 版本 0.7.12：`ping.version`、`exporter`（`RevitDrawingExport 0.7.12`）；`run_markers.ps1` 只認 0.7.12，`run_annot／run_grids／run_probe／run_styles／run_section_override` 接受 0.7.12。單元測試 105 項（無變動，本版新增程式皆依賴 Revit 執行環境，離線以 check 腳本驗證資料處理邏輯）。步驟見 `verify_0.7.12.md`。
+
+## 32. 0.7.13：標籤族群符號、視圖專屬詳圖線、族群符號涵蓋率、探針失敗原因（2026-12-09）
+
+### 32.1 為什麼要做
+
+網頁端第十五輪 A102 L2（view 1350631）驗證（kunyufixr `cmp_annot/notes.md` 第 11 節）找到的外掛缺口：①Window Tags 在 Revit 是菱形，網頁只能用 bbox 畫矩形（召回 68.2%、多畫 36.1%），門標籤實為長圓角也畫成矩形；②L2 有 8 條視圖專屬詳圖線（Lines 類別，4 組 X 記號），GLB 沒有；③`export_family_symbols` 在 L2 只涵蓋 267／1,235；④`run_probe.ps1` 解析回應失敗（中文編碼），且 L2 的 4 個 Plan Region 中 1350650、1607271 量不到。
+
+### 32.2 `export_tag_symbols`（唯讀，不開 Transaction）
+
+Parameters：`viewId`（或 `viewUniqueId`；必填）、選用 `outPath`（絕對路徑 .json；有給就寫檔並回傳 `{outPath, bytes, stats, view, notes, warnings, elapsedMs}`）、`tolMm`（同型實例符號線比對容差，模型座標毫米，預設 2）、`consensusFrac`（預設 0.6）、`probeApiGeometry`（預設 true）。
+
+**取法與為什麼不直接讀族群幾何**：標籤（`IndependentTag`／`SpatialElementTag`）是註記元件，`Element.get_Geometry(Options{View})` 對同為註記元件的 Viewer／ElevationMarker 已實測 41／41 取不到曲線（§31.7）；`FamilySymbol` 的族群檔座標要 `EditFamily` 開族群文件（會建立文件、耗時、可能觸發載入，本版不用）。所以走與 `export_view_markers`（0.7.12）相同的路：跑一次 2D 匯出（`ViewExporter.ExportData`），依標籤元件 id 取 Revit 實際畫出的線與填充，再換算成標籤本地座標。好處：族群內 Yes/No 可見性參數、類型參數、細部層級都已由 Revit 套用，輸出的是「這張視圖這個比例下實際畫出的樣子」；代價：整張視圖匯出一次（約 2–8 秒），且不是族群檔裡的原始座標。`apiGeometry` 欄位（每個類型第一個實例的 `get_Geometry` 曲線數）供下次實測確認「標籤也取不到」（預期 `curves＝0`）。
+
+**輸出**（`schema:"drawing2d-tag-symbols"`、`version:1`、`units:"m"`；**頂層 `symbols[typeId].lines` 就是網頁 `TagSymbolPack`**：`Record<string, {lines: number[][]}>`，`typeId` 字串＝`export_tags` 的 `symbolId`）：
+
+| 欄位 | 內容 |
+|---|---|
+| `view` | `id／uniqueId／name／viewType／scale／origin`（公尺） |
+| `symbols[typeId]` | `typeId／typeName／familyName／category／bic／kind`、`instances`（該類型標籤數）、`instancesWithLines`、`lines`（flat `[x0,y0,x1,y1,…]` 陣列的陣列，**公尺、標籤本地座標**）、`lineStyles[]`（與 `lines` 一一對應：`w／wmm／pen／c／linePattern／src／cls`）、`fills`／`fillStyles`（同格式，實心填充）、`lineCount`、`boundsM`、`referenceInstances`、`leaderMode`、`consistency`、`variants[]`、`yesNoInstance`／`yesNoType`、`apiGeometry` |
+| `instances[]` | 每個標籤實例到符號的變換：`id／uniqueId／typeId／symbol（＝symbols 的鍵）／category／variant`、`originXy`（tagHead 世界 XY，公尺）、`originUv`（tagHead 視圖座標，公尺）、`rotationDeg`、`scale`（視圖比例）、`flip`（恆 null：標籤不鏡射）、`orientation／hasLeader／leaderEndCondition`、`drawnLines／drawnFills／drawnTexts`、`symbolCoverage`（符號線被該實例實際畫出的線涵蓋的比例）、`extraLines`（該實例畫出、符號沒有的線數＝引線等）、`inExport2d` |
+| `stats／notes／warnings` | `tags／tagTypes／byCategory／typesWithoutLines／typesNoLeaderReference／typesConsensus／typesLeaderUnfiltered／tagsWithoutHead／tagsNotIn2dExport／export2dElements／export2dLines／tolMm` |
+
+**座標與貼回**：本地座標原點＝`TagHeadPosition`（標籤元件定位點；房間標籤在框上緣中點，其他標籤在框中心），座標軸已轉回標籤旋轉 0 度（`TagSymbolMath.ToLocal`：先減 tagHead、再轉 −rotation）。**數值＝紙面尺寸×視圖比例**（模型座標；A102 L2 比例 1:96，窗標籤半徑 0.305 m＝1 ft）；`lines÷scale`＝紙面尺寸（跨比例重用時用）。貼回視圖座標：`P ＝ originUv ＋ R(rotationDeg)·(x, y)`（`TagSymbolMath.FromLocal`；網頁的 `TagSymbolPack` 原點＝tagHead，旋轉 0 時就是平移）。
+
+**引線處理**：標籤元件畫出的線包含引線，每個實例不同。`leaderMode`：`noLeaderInstances`（同型有 `HasLeader＝false` 的實例，符號只用它們；最可靠）、`consensus`（同型全部都有引線且 ≥3 個實例：只留「在 ≥ `consensusFrac` 比例的實例也找得到」的線，引線被濾掉）、`unfiltered(…)`（全有引線且不到 3 個：符號可能含引線，未過濾）。同型實例畫出不同符號（實例參數或可見性造成）時分群（`SymbolMath.Cluster`，貪婪）：`variants[]`＝`{index, instances, lineCount, referenceTagId, lines, fills, yesNoInstance, yesNoType}`，`symbols[typeId].lines` 取群 0（實例最多）；`instances[].variant` 標群編號（沒有被分到群的有引線實例為 null）。
+
+**可見性參數的處理**：Revit 匯出時已套用族群的 Yes/No 可見性與類型參數，`lines` 是結果。API 沒有「哪個 Yes/No 參數控制哪條線」的資訊，所以只附各群代表實例的 `yesNoInstance`／`yesNoType`（資料型別 `Boolean.YesNo` 的 Integer 參數，`{名稱: bool}`）供人對照；不做自動對應。
+
+**離線驗證（Snowdon，以 `export_view_2d` 的標籤元件線＋`export_tags` 用 `check_tag_symbols.py --selftest` 的 Python 版演算法合成；只證明做法與腳本，不是外掛輸出）**：
+
+| 視圖 | 標籤類型 | 結果 |
+|---|---|---|
+| L2（1350631） | Window Tag 2228382（17）、Door Tag 2240266（15）、Room Tag 516732（11）、Wall Tag 1225328（26）＝4 類＝`tags.json` 的 symbolId 集合 | 符號線 276／276 在匯出圖面同元件找得到；Window Tag＝4 條斜線（菱形，外框 ±0.305 m）、Door Tag＝4 條（2 條 5 點折線＋2 條直線＝長圓角，外框 0.914×0.457 m）、Room Tag＝4 條矩形（1.524×0.457 m，tagHead 在上緣中點）、Wall Tag 全部有引線→共識線 4 條矩形（±0.305 m），匯出圖面另有 63 條引線被排除 |
+| L1（1350581） | Room 14、Wall 38、Door 33、Planting 4（Boxed）＝4 類 | 356／356；Planting Boxed＝4 條矩形（0.914×0.439 m）；134 條引線被排除 |
+
+**查不到／未驗證**：①`get_Geometry` 對標籤的實際回傳（`apiGeometry` 下次實測填）；②族群檔原始座標（需 `EditFamily`，本版不做）；③非 0 旋轉（`AnyModelDirection` 標籤）的換算符號（轉 −rotation）；④`fills`（A101／A102 的 4 類標籤預期沒有填充，離線資料 0 個；有實心箭頭的標籤型未驗）；⑤連結模型內的標籤不收；⑥引線端的箭頭／圓點是否算進符號：有引線的實例才有，`noLeaderInstances` 模式不含；全有引線型（牆標籤）的共識線也不含，網頁要另畫引線端符號；⑦`tolMm=2` 是依離線 0.02 ft 通過設的，其他比例的視圖未驗。
+
+### 32.3 `export_detail_lines`（唯讀，不開 Transaction）
+
+Parameters：`viewId`（或 `viewUniqueId`；必填）、選用 `outPath`（絕對路徑 .json；回傳摘要）、`includeDetailComponents`（預設 true）、`includeFilledRegions`（預設 false）、`includeDrawn`（預設 true：跑一次 2D 匯出，附逐線線寬並對帳）。
+
+`schema:"drawing2d-detail-lines"`、`version:1`、`units:"m"`；座標同 `export_grids`（`xy` 世界、`uv` 視圖座標，flat 陣列，÷0.3048＝`export_view_2d` 的 `p`）。
+
+| 欄位 | 內容 |
+|---|---|
+| `curves[]` | `FilteredElementCollector(doc, view.Id).OfClass(CurveElement)` 中的 `DetailCurve`（`DetailLine／DetailArc／DetailEllipse／DetailNurbSpline`，類別 Lines）：`id／uniqueId／kind（Line｜Arc｜Ellipse｜HermiteSpline｜NurbSpline）／elementClass／xy／uv／closed／lengthM`、弧另有 `arc{center, radiusM, isCircle}`（直線＝兩端點；弧與其他曲線 `Tessellate()`；整圓＝unbound Arc 自取 64 點）、`lineStyle{id, name, cat, sub, gsType, pen（Category.GetLineWeight）, c, pat, patName, hiddenInView}`、`category／bic`、`overrides`（視圖對該元件的覆寫，只列非預設：`projLineWeight／projLineColor／projLinePatternId／halftone`）、`drawn[]`（2D 匯出實際畫的線：`uv／w／wmm／pen／c／linePattern／src／cls`） |
+| `detailComponents[]` | 視圖專屬詳圖組件（`FamilyInstance`，類別 `OST_DetailComponents`，`OwnerViewId＝本視圖`）：`id／uniqueId／typeId／typeName／familyName／origin／rotationDeg／locationCurve／mirrored／handFlipped／facingFlipped`、`drawn[]`（線取自 2D 匯出，依元件 id） |
+| `filledRegions[]` | 選用：`FilledRegion` 的 `id／uniqueId／typeId／typeName／loops[{xy,uv}]`（`GetBoundaries()`，曲線細分） |
+| `stats` | `detailCurves／byKind／byLineStyle／modelCurvesSkipped／noGeometry／ownedByOtherView／detailComponents／filledRegions`；有跑 2D 匯出時另有 `detailCurvesWithDrawn／detailCurvesWithoutDrawn／drawnLines／export2dLinesCategory{elements, lines}／detailComponentsWithoutDrawn／export2dElements／export2dLines` |
+
+**對帳**：`stats.export2dLinesCategory`＝2D 匯出裡類別名為 `Lines` 的元件數與線數；通常等於 `detailCurves` 與 `drawnLines`。離線資料：L2（1350631）2D 匯出 Lines 類別 8 個元件、8 條線（每條 2 點直線，`w＝0.0006667 ft＝0.2032 mm`，`pen 1`，`cls＝annotation`），L1（1350581）2 個、2 條；`check_detail_lines.py --selftest`（用匯出圖面合成輸入）兩者通過，只證明腳本邏輯。
+
+**查不到／未驗證**：①`DetailCurve.GeometryCurve` 的座標確實是模型座標且落在視圖平面（預期；`uv` 與 2D 匯出線的距離由 `check_detail_lines.py` B 項核對）；②`ModelCurve`（模型線，非視圖專屬）不輸出（A102 L2 的 8 條是否全是 DetailCurve 未驗，若不是會在 A 項看到「只在匯出圖面」）；③詳圖組件的線全靠 2D 匯出（沒有逐線 API）；④連結模型內的詳圖線不收；⑤Filled Region 的填充圖樣與遮罩（`IsMasking`）未輸出。
+
+### 32.4 族群符號涵蓋率：被哪個條件濾掉（`export_family_symbols`）
+
+**「267／1,235」的分母不是視圖內元件**：離線 `l2/pack/fam.json`（0.7.12）的 `instancesRead＝1235` 是「本視圖主模型＋6 個連結模型的 `FamilyInstance`，過了收集階段者」，`instancesUsed＝267`。skipped 968 筆＝`noCurves` 510（沒有任何曲線的實體族群）＋`nonVertical` 458（基底 z 分量非 0）；收集階段另略過 `subComponent` 76、`viewSpecific` 17（0.7.12 只有總數，沒有類別，且不在 1235 內）。網頁端說的 1,235 與 `export_view_2d` 的 1,233 個元件剛好接近但是兩回事：後者含牆（211）、樓板（19）、樓梯（13）、欄杆（30）與其扶手／頂欄（32／21）… 等**不是 `FamilyInstance` 的元件**（系統族群），它們永遠不會有族群符號（帷幕牆豎框 108、嵌板 49 是 `Mullion`／`Panel`，屬 `FamilyInstance` 子類別，已在下表 noCurves／nonVertical 裡）。
+
+| 原因（離線 L2，0.7.12） | 筆數 | 主要類別（筆） |
+|---|---:|---|
+| `noCurves`（族群沒有任何曲線，只有實體） | 510 | Supports 103、Duct Fittings 80、Curtain Wall Mullions 71、Structural Framing 56、Curtain Panels 49、Columns 39、Structural Columns 31、Lighting Fixtures 22、**Furniture 15**、Mechanical Equipment 9、Specialty Equipment 8、Windows 7、Site 6、Generic Models 5、Casework 4… |
+| `nonVertical`（基底 z 分量非 0，2D 符號貼不上） | 458 | Duct Fittings 99、Pipe Fittings 87、Electrical Fixtures 79、Air Terminals 63、Curtain Wall Mullions 37、Lighting Fixtures 30、Conduit Fittings 27、Electrical Equipment 20… |
+| `subComponent`（巢狀子元件，幾何已在父元件內）／`viewSpecific`（詳圖項目等） | 76／17 | 無類別資料（0.7.13 起有） |
+| 用到（`used`） | 267 | Plumbing Fixtures 36、Casework 24、Windows 24、Doors 18、Specialty Equipment 17、Lighting Fixtures 62（含連結）、Furniture 8… |
+
+Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurves`（共 23 個 `FamilyInstance` 被讀到），其餘 38 個去向**離線資料無法判定**（可能是 `subComponent`、不是 `FamilyInstance` 的家具系統、或連結內 uid 不同），0.7.13 的 `stats.coverage` 會逐類別列出。
+
+**0.7.13 的輸出**（`stats.coverage`，全部新增）：`hostViewElements`／`hostFamilyInstances`／`hostNotFamilyInstanceTotal`／`hostNotFamilyInstance{類別: 數}`（主模型視圖內元件與其中非族群實例者）、`collectSkippedTotal`／`readAttemptedTotal`／`familyInstancesTotal`（＝真正的分母：收集階段略過＋讀取階段）、`used／usedHost／usedLinked／usedByCategory`、`notUsedByReason{"collect:subComponent｜collect:viewSpecific｜collect:annotationCategory｜collect:categoryFilter｜read:noCurves｜read:nonVertical｜read:aboveCutModelLines｜read:noGeometry｜read:error": {類別: 數}}`、`footprintForNoCurvesInstances`／`footprintForNoCurvesEnabled`。`export_family_symbols` 的 `options` 多 `footprintForNoCurves`。
+
+**放寬選項 `footprintForNoCurves`**（Parameters；預設 false，預設行為與 0.7.12 完全相同）：沒有任何曲線（`noCurves`）但有實體的實例，不論類別是否在 `solidFootprintCategories`、不論 `includeSolidFootprints` 是否關閉，都取實體平面輪廓（沿用 `ExtrusionAnalyzer`＋平面面備案）當符號線。只作用於「本來完全沒有符號」的實例，不動已有曲線者；`stats.coverage.footprintForNoCurvesInstances` 回報有多少實例因此取得符號。**風險（0.7.1 實測）**：全類別取輪廓會混入柱、Site、豎框，使 extra 3.2%→15.7%；本選項是否把 Furniture／燈具／設備的召回補起來、多出的線有多少，要實跑 `run_family_symbols.ps1 -FootprintForNoCurves` 與不帶的結果用 `compare_symbols.py` 按類別比對（`verify_0.7.13.md` 步驟 4）。
+
+**不能放寬**：`nonVertical`（458）：基底 z 分量非 0（燈具、管件、豎框等斜放或垂直面上的元件），平面貼不上，屬 3D 投影，與 0.7.0 結論相同；`subComponent`：幾何已在父元件，另輸出會重複。**牆、樓板、樓梯、欄杆**等非 `FamilyInstance` 元件不在本指令範圍。
+
+### 32.5 Plan Region 探針：1350650、1607271 為何量不到
+
+**現象**（`l2/probe_l2.json`，view 1350631）：4 個區域中 1350641（cut 7.583／下緣 7.333）、2408688（cut 15.083／下緣 13.667）量得到，1350650、1607271 的 `cutFt／bottomFt／bestGuess` 全 null，`note＝"找不到空地（候選 0），此區無法探測"`，`points＝0`、`probes＝[]`。注意與「`planRegions[].viewRange＝null`」是兩回事：後者是 API 讀不到區域的 View Range（§20.4，所有區域都是 null），前者是探針量不到。
+
+**離線可確定的事實**（`l2/export_plan.json` 的 `planRegions`）：1350650＝矩形 8.375×5.5 ft（x −48.75～−40.375、y 40.218～45.718）；1607271＝矩形 9.417×17.365 ft（x −19.177～−9.760、y −14.865～2.5）；裁剪框 ±129×±105 ft，兩區都在裡面。向內縮 0.8 ft 後仍有 6.8×3.9 與 7.8×15.8 ft 的搜尋範圍。所以**不是區域太小、也不是在裁剪框外**。**剩下的可能（未證實）**：格點都被視圖內既有元件的 3D 外框（`Element.get_BoundingBox(null)`，邊界另加 0.6 ft）占住——占用表收的是視圖內所有模型類別元件（排除樓板／屋頂／天花板／房間等），斜向或大型元件（牆、樓梯、欄杆、帷幕牆）的軸向外框會蓋住整個區域。
+
+**0.7.13 的處置**：`PickPoints` 為每個區域記錄原因統計，輸出在 `regions.<id>.reason`（與 `sites[].reason`）：`searchBoxFt／searchSizeFt／stepFt／gridPoints`、被各條件濾掉的點數（`rejectedNotInRegion／rejectedNearBoundary(<0.8ft)／rejectedInOtherRegion／rejectedOutsideCropBox／rejectedByExistingElement`）、`candidates`、`topBlockers{類別#元件id: 次數}`（擋住最多格點的前 5 個元件）、`occupancyBoxes`、`mainCause`；`note` 改為「找不到空地（候選 0；格點 N）。主因：…」。**探針的找點規則本版沒有放寬**（沒有證據證明放寬安全：探針與既有元件重疊會影響隱藏線判讀），拿到 `reason` 後再決定（例如對 `topBlockers` 的大型元件改用精確輪廓、或縮小 0.6 ft 邊界）。
+
+### 32.6 `run_probe.ps1` 的中文解析失敗
+
+根因同 §27.6：`$resp = & curl.exe …` 把 stdout 以 console 字碼頁（cp950）解碼成字串，回應裡的中文（`control.bestGuess.basis`「區間內最整的值：…」等 UTF-8）被破壞，`ConvertFrom-Json` 失敗，但結果檔（`outPath`）已由外掛寫出，所以「檔有寫、腳本報錯」。0.7.13 改：ping 與主指令都 `curl.exe … -o <resp 檔>`，再以 UTF-8 `ReadAllText` 讀回（`Read-Utf8Json`，同 `run_grids.ps1`）；並印每個區域的 `note` 與 `reason`。`run_family_symbols.ps1` 同樣改法（0.7.13 的 `stats.coverage.note` 是中文，舊寫法必壞），新增 `-FootprintForNoCurves` 與涵蓋率摘要。
+
+### 32.7 版本與工具（0.7.13）
+
+版本 0.7.13：`ping.version`、`exporter`（`RevitDrawingExport 0.7.13`）；新指令 `export_tag_symbols`、`export_detail_lines`；新純函式 `Core/TagSymbolMath`（`ToLocal／FromLocal／PolyToLocal／ConsensusLineIndexes／Coverage／Bounds`），單元測試 `TagSymbolMathTests` 7 項（共 112 項，全過）；`TagExporter.CollectTags` 抽出供共用。工具：`tools/run_tag_symbols.ps1`＋`tools/check_tag_symbols.py`（A 類型數、B 貼回、C／D 形狀；`--selftest`）、`tools/run_detail_lines.ps1`＋`tools/check_detail_lines.py`（A id 集合、B 位置、C 逐線、D 對帳、E 詳圖組件；`--selftest`）。`run_markers.ps1` 接受 0.7.12／0.7.13，其餘 run 腳本接受 0.7.13。R24 建置 0 錯誤。**全部尚未實機驗證**；步驟見 `verify_0.7.13.md`。

@@ -35,16 +35,26 @@ Write-Host $body
 Write-Host ("curl.exe -s -X POST " + $url + " -H ""Content-Type: application/json"" --data-binary @" + $bodyFile)
 if ($DryRun) { return }
 
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+# 0.7.13: responses contain Chinese (e.g. control.bestGuess.basis). Capturing curl stdout into a PowerShell string decodes with the console code page (not UTF-8)
+# and ConvertFrom-Json then fails; curl writes to a file (-o) and the file is read back as UTF-8 (same approach as run_grids.ps1 Read-Utf8Json).
+function Read-Utf8Json([string]$file) {
+    $text = [System.IO.File]::ReadAllText($file, $utf8)
+    return $text | ConvertFrom-Json
+}
 $pingFile = Join-Path $bodyDir "body_ping.json"
-[System.IO.File]::WriteAllText($pingFile, '{"CommandName":"ping","Parameters":{},"RequestId":"ping"}', (New-Object System.Text.UTF8Encoding($false)))
-$ping = (& curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile") | ConvertFrom-Json
+[System.IO.File]::WriteAllText($pingFile, '{"CommandName":"ping","Parameters":{},"RequestId":"ping"}', $utf8)
+$pingResp = Join-Path $bodyDir "resp_ping.json"
+& curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile" -o $pingResp
+$ping = Read-Utf8Json $pingResp
 Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
-if ($ping.Data.version -notin @("0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11","0.7.12")) { throw "service version is not 0.7.6+ (deploy failed?)" }
+if ($ping.Data.version -notin @("0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11","0.7.12","0.7.13")) { throw "service version is not 0.7.6+ (deploy failed?)" }
 
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
-$resp = & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$bodyFile" --max-time ([int]($MaxSeconds + 300))
+$respFile = Join-Path $bodyDir "resp_probe.json"
+& curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$bodyFile" --max-time ([int]($MaxSeconds + 300)) -o $respFile
 $sw.Stop()
-$obj = $resp | ConvertFrom-Json
+$obj = Read-Utf8Json $respFile
 if (-not $obj.Success) { throw ("probe_plan_regions failed: " + $obj.Error) }
 $d = $obj.Data
 Write-Host ("elapsed {0:n1} s (service {1:n1} s)" -f $sw.Elapsed.TotalSeconds, ($d.elapsedMs / 1000))
@@ -57,6 +67,9 @@ Write-Host ("control cutFt = " + ($d.control.cutFt | ConvertTo-Json -Compress) +
 foreach ($prop in $d.regions.PSObject.Properties) {
     $r = $prop.Value
     Write-Host ("region " + $prop.Name + ": cutFt = " + ($r.cutFt | ConvertTo-Json -Compress) + ", bottomFt = " + ($r.bottomFt | ConvertTo-Json -Compress) + ", bestGuess = " + ($r.bestGuess | ConvertTo-Json -Compress) + ", confidence = " + $r.confidence)
+    # 0.7.13: why a region could not be measured (no free spot): note = main cause, reason = per-condition rejected point counts
+    if ($r.note) { Write-Host ("  note: " + $r.note) }
+    if ($r.reason) { Write-Host ("  reason: " + ($r.reason | ConvertTo-Json -Compress -Depth 5)) }
 }
 foreach ($w in $d.warnings) { Write-Host ("warning: " + $w) }
 foreach ($l in $d.log) { Write-Host ("log: " + $l) }

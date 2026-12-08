@@ -42,6 +42,13 @@ namespace RevitDrawingExport.Export
         /// 預設只含 OST_Planting（其他類別如門的平面開啟弧，原點在剖切面以上仍會畫，不能一概過濾）。空集合＝不過濾。經驗規則，單一範例驗證。
         /// </summary>
         public HashSet<string> DropAboveCutCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "OST_Planting" };
+        /// <summary>
+        /// 0.7.13：true＝「沒有任何曲線（skipped=noCurves）但有實體」的實例，不論類別是否在 <see cref="SolidFootprintCategories"/>，都改取實體平面輪廓當符號線
+        /// （含 <see cref="IncludeSolidFootprints"/>=false 時）。預設 false（行為同 0.7.12）。
+        /// 動機：L2 實測 export_family_symbols 只涵蓋 267／1,235；其中 noCurves 一類（家具、燈具、設備、柱、嵌板、豎框…）全是實體族群，預設不出符號。
+        /// 風險：0.7.1 實測對全部類別開輪廓會多出柱、Site、豎框的線（extra 3.2%→15.7%）；本選項只作用於「本來完全沒有符號」的實例，不會動已有曲線者，但輪廓仍可能與 Revit 的切面＋投影不同。
+        /// </summary>
+        public bool FootprintForNoCurves;
     }
 
     public sealed class RegionRangeSpec
@@ -65,7 +72,7 @@ namespace RevitDrawingExport.Export
         private const double FtToM = 0.3048;
         private const double MmPerFt = 304.8;
 
-        private sealed class StyleRec
+        internal sealed class StyleRec
         {
             public string Cat, Sub, GsType, Color, PatName;
             public int Pen = -1;
@@ -124,6 +131,7 @@ namespace RevitDrawingExport.Export
             public string Skip;
             public long LinkId = -1; public string LinkUid, LinkName;
             public double ZOrigin;
+            public bool FootprintForNoCurvesUsed;   // 0.7.13：因 footprintForNoCurves 才取實體輪廓
             public long RegionId = -1;   // 0.7.2：實例原點所在、且有給 View Range 的 Plan Region
             public CanopyRec Canopy;     // 0.7.4：植栽（OST_Planting）的樹冠資訊（外框、型別名、樹冠／直徑類參數）
         }
@@ -151,6 +159,27 @@ namespace RevitDrawingExport.Export
             var skipCounts = new Dictionary<string, int>();
             var skipCat = new Dictionary<string, Dictionary<string, int>>();
             Action<string> skipped = k => { int c; skipCounts.TryGetValue(k, out c); skipCounts[k] = c + 1; };
+            // 0.7.13：收集階段（CollectInstances）略過的實例也記類別，涵蓋率才能說出「被哪個條件濾掉」
+            var collectSkipCat = new Dictionary<string, Dictionary<string, int>>();
+            Action<string, string> skippedC = (k, cn) =>
+            {
+                skipped(k);
+                Dictionary<string, int> m; if (!collectSkipCat.TryGetValue(k, out m)) collectSkipCat[k] = m = new Dictionary<string, int>();
+                int v; string ck = cn ?? "(none)"; m.TryGetValue(ck, out v); m[ck] = v + 1;
+            };
+            // 0.7.13：視圖內全部元件（主模型）的類別分布——分母不只是 FamilyInstance（牆、樓板、樓梯、欄杆…根本不是族群實例，不可能有族群符號）
+            var viewAll = new Dictionary<string, int>(); var viewFi = new Dictionary<string, int>(); int viewAllN = 0, viewFiN = 0;
+            try
+            {
+                foreach (var e in new FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType())
+                {
+                    string cn = null; try { cn = e.Category != null ? e.Category.Name : null; } catch { }
+                    cn = cn ?? "(none)";
+                    viewAllN++; int v0; viewAll.TryGetValue(cn, out v0); viewAll[cn] = v0 + 1;
+                    if (e is FamilyInstance) { viewFiN++; int v1; viewFi.TryGetValue(cn, out v1); viewFi[cn] = v1 + 1; }
+                }
+            }
+            catch (Exception ex) { warnings.Add("統計視圖內元件失敗：" + ex.GetType().Name + " " + ex.Message); }
 
             // 視圖的剖切高度與下緣（模型座標英呎）：實體輪廓用來判斷「被剖切／在剖切面以下」；讀不到＝不限
             double[] zRange = { double.PositiveInfinity, double.NegativeInfinity };
@@ -194,7 +223,7 @@ namespace RevitDrawingExport.Export
 
             // ---------------- 主模型 ----------------
             var hostOpt = new Options { View = view, ComputeReferences = false, IncludeNonVisibleObjects = false };
-            foreach (var fi in CollectInstances(doc, view.Id, opt, skipped))
+            foreach (var fi in CollectInstances(doc, view.Id, opt, skippedC))
                 ReadInstance(doc, view, fi, null, hostOpt, true, opt, styleCache, patterns, recs, skipped, warnings, null, zRange, regionRanges);
 
             // ---------------- 連結模型 ----------------
@@ -216,7 +245,7 @@ namespace RevitDrawingExport.Export
                     {
                         Transform lxf = li.GetTotalTransform();
                         var lopt = new Options { View = lv, ComputeReferences = false, IncludeNonVisibleObjects = false };
-                        foreach (var fi in CollectInstances(ldoc, lv.Id, opt, skipped))
+                        foreach (var fi in CollectInstances(ldoc, lv.Id, opt, skippedC))
                             ReadInstance(ldoc, view, fi, li, lopt, false, opt, styleCache, patterns, recs, skipped, warnings, lxf, zRange, regionRanges);
                         linkNotes.Add(new { id = li.Id.Value, name = li.Name, linkedView = lv.Name, viewSource = how, instances = recs.Count - before });
                     }
@@ -337,8 +366,41 @@ namespace RevitDrawingExport.Export
                 origin = Arr(new Vec3(view.Origin.X, view.Origin.Y, view.Origin.Z)),
             };
             var patObj = patterns;
+
+            // 0.7.13：涵蓋率——每一個「沒有符號」的元件被哪個條件濾掉（收集階段＋讀取階段合併），以及根本不是 FamilyInstance 的元件類別
+            var reasonAll = new SortedDictionary<string, SortedDictionary<string, int>>(StringComparer.Ordinal);
+            Action<string, Dictionary<string, int>> mergeReason = (rk, m) =>
+            {
+                SortedDictionary<string, int> t; if (!reasonAll.TryGetValue(rk, out t)) reasonAll[rk] = t = new SortedDictionary<string, int>(StringComparer.Ordinal);
+                foreach (var kv2 in m) { int v; t.TryGetValue(kv2.Key, out v); t[kv2.Key] = v + kv2.Value; }
+            };
+            foreach (var kv2 in collectSkipCat) mergeReason("collect:" + kv2.Key, kv2.Value);
+            foreach (var kv2 in skipCat) mergeReason("read:" + kv2.Key, kv2.Value);
+            var usedByCat = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            foreach (var r2 in recs.Where(x => x.Skip == null)) { int v; string ck = r2.Category ?? "(none)"; usedByCat.TryGetValue(ck, out v); usedByCat[ck] = v + 1; }
+            var notFiHost = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            foreach (var kv2 in viewAll) { int fi2; viewFi.TryGetValue(kv2.Key, out fi2); if (kv2.Value - fi2 > 0) notFiHost[kv2.Key] = kv2.Value - fi2; }
+            var coverage = new
+            {
+                note = "分母不是只有 FamilyInstance：hostNotFamilyInstance（牆、樓板、樓梯、欄杆、帷幕牆…）不是族群實例，不會有族群符號；真正的涵蓋率看 familyInstancesTotal 對 used。",
+                hostViewElements = viewAllN,
+                hostFamilyInstances = viewFiN,
+                hostNotFamilyInstanceTotal = viewAllN - viewFiN,
+                hostNotFamilyInstance = notFiHost,
+                collectSkippedTotal = collectSkipCat.Values.Sum(m => m.Values.Sum()),
+                readAttemptedTotal = recs.Count,
+                familyInstancesTotal = collectSkipCat.Values.Sum(m => m.Values.Sum()) + recs.Count,
+                used = recs.Count(x => x.Skip == null),
+                usedHost = recs.Count(x => x.Skip == null && x.LinkId < 0),
+                usedLinked = recs.Count(x => x.Skip == null && x.LinkId > 0),
+                usedByCategory = usedByCat,
+                notUsedByReason = reasonAll,
+                footprintForNoCurvesInstances = recs.Count(x => x.FootprintForNoCurvesUsed),
+                footprintForNoCurvesEnabled = opt.FootprintForNoCurves,
+            };
             var stats = new
             {
+                coverage,
                 instancesRead = recs.Count,
                 instancesUsed = recs.Count(x => x.Skip == null),
                 types = byType.Count,
@@ -366,7 +428,7 @@ namespace RevitDrawingExport.Export
             {
                 schema = "revit-family-symbols-direct", version = 1, units = "feet", exporter,
                 exportedAtUtc = DateTime.UtcNow.ToString("o"), view = info,
-                options = new { categories = opt.Categories == null ? null : opt.Categories.ToArray(), opt.IncludeLinks, opt.IncludeHiddenSubcategories, tolMm = opt.TolMm, opt.IncludeSolidFootprints, solidFootprintCategories = opt.SolidFootprintCategories == null ? null : opt.SolidFootprintCategories.ToArray(), planRegionRanges = opt.PlanRegionRanges.Select(x => new { id = x.Id, cutFt = x.CutFt, bottomFt = x.BottomFt }).ToArray(), opt.DiagCurves, dropAboveCutCategories = opt.DropAboveCutCategories == null ? null : opt.DropAboveCutCategories.ToArray() },
+                options = new { categories = opt.Categories == null ? null : opt.Categories.ToArray(), opt.IncludeLinks, opt.IncludeHiddenSubcategories, tolMm = opt.TolMm, opt.IncludeSolidFootprints, solidFootprintCategories = opt.SolidFootprintCategories == null ? null : opt.SolidFootprintCategories.ToArray(), planRegionRanges = opt.PlanRegionRanges.Select(x => new { id = x.Id, cutFt = x.CutFt, bottomFt = x.BottomFt }).ToArray(), opt.DiagCurves, dropAboveCutCategories = opt.DropAboveCutCategories == null ? null : opt.DropAboveCutCategories.ToArray(), footprintForNoCurves = opt.FootprintForNoCurves },
                 linePatterns = patObj, stats, warnings, symbols = typeOut, instances = instOut,
             };
             var pack1 = new
@@ -426,7 +488,7 @@ namespace RevitDrawingExport.Export
         private static string ViewDetail(View v) { try { return v.DetailLevel.ToString(); } catch { return null; } }
 
         // ---------------------------------------------------------------- 收集
-        private static IEnumerable<FamilyInstance> CollectInstances(Document d, ElementId viewId, SymbolExportOptions opt, Action<string> skipped)
+        private static IEnumerable<FamilyInstance> CollectInstances(Document d, ElementId viewId, SymbolExportOptions opt, Action<string, string> skipped)
         {
             var col = new FilteredElementCollector(d, viewId).OfClass(typeof(FamilyInstance)).WhereElementIsNotElementType();
             foreach (var e in col)
@@ -434,17 +496,17 @@ namespace RevitDrawingExport.Export
                 var fi = e as FamilyInstance;
                 if (fi == null || fi.Symbol == null) continue;
                 var cat = fi.Category;
-                if (cat == null) { skipped("noCategory"); continue; }
-                try { if (fi.OwnerViewId != null && fi.OwnerViewId.Value > 0) { skipped("viewSpecific"); continue; } } catch { }
-                if (cat.CategoryType != CategoryType.Model) { skipped("annotationCategory"); continue; }
+                if (cat == null) { skipped("noCategory", null); continue; }
+                try { if (fi.OwnerViewId != null && fi.OwnerViewId.Value > 0) { skipped("viewSpecific", cat.Name); continue; } } catch { }
+                if (cat.CategoryType != CategoryType.Model) { skipped("annotationCategory", cat.Name); continue; }
                 if (opt.Categories != null && opt.Categories.Count > 0)
                 {
                     string bic = null;
                     try { bic = cat.BuiltInCategory.ToString(); } catch { }
                     if (!opt.Categories.Contains(cat.Name.ToLowerInvariant()) && (bic == null || !opt.Categories.Contains(bic.ToLowerInvariant())))
-                    { skipped("categoryFilter"); continue; }
+                    { skipped("categoryFilter", cat.Name); continue; }
                 }
-                try { if (fi.SuperComponent != null) { skipped("subComponent"); continue; } } catch { }
+                try { if (fi.SuperComponent != null) { skipped("subComponent", cat.Name); continue; } } catch { }
                 yield return fi;
             }
         }
@@ -585,9 +647,12 @@ namespace RevitDrawingExport.Export
                 }
                 // 實體的平面輪廓。Revit 匯出圖面中門框／門扇／設備本體的線來自實體（切面與投影），不是曲線。
                 // 0.7.2：只對 SolidFootprintCategories 的類別做（預設門＋衛浴）；實例若在有給 View Range 的 Plan Region 內，z 篩選改用該區域的剖切面／下緣
-                if (opt.IncludeSolidFootprints && cs.SolidList.Count > 0
-                    && (opt.SolidFootprintCategories == null || (r.Bic != null && opt.SolidFootprintCategories.Contains(r.Bic))))
+                // 0.7.13：footprintForNoCurves＝完全沒有曲線的實例不論類別都取實體輪廓
+                bool catWantsFootprint = opt.IncludeSolidFootprints && (opt.SolidFootprintCategories == null || (r.Bic != null && opt.SolidFootprintCategories.Contains(r.Bic)));
+                bool noCurveFallback = opt.FootprintForNoCurves && r.Sym.Count == 0 && !catWantsFootprint;
+                if (cs.SolidList.Count > 0 && (catWantsFootprint || noCurveFallback))
                 {
+                    if (noCurveFallback) r.FootprintForNoCurvesUsed = true;
                     double[] zEff = zRange;
                     var reg = FindRegion(regionRanges, r.Origin.X, r.Origin.Y);
                     if (reg != null) { zEff = new[] { reg.Cut, reg.Bottom }; r.RegionId = reg.Id; }
@@ -841,7 +906,7 @@ namespace RevitDrawingExport.Export
             try { return c != null && c.IsValid ? "#" + c.Red.ToString("x2") + c.Green.ToString("x2") + c.Blue.ToString("x2") : null; } catch { return null; }
         }
 
-        private static StyleRec ResolveStyle(Document d, View hostView, ElementId styleId, bool isHost, Dictionary<string, StyleRec> cache, Dictionary<long, object> patterns)
+        internal static StyleRec ResolveStyle(Document d, View hostView, ElementId styleId, bool isHost, Dictionary<string, StyleRec> cache, Dictionary<long, object> patterns)
         {
             long sid = styleId != null ? styleId.Value : -1;
             string key = d.GetHashCode() + ":" + sid;

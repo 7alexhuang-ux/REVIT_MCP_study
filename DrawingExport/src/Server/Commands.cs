@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.7.12";
+        public const string Version = "0.7.13";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -77,6 +77,8 @@ namespace RevitDrawingExport.Server
                     case "export_tags": resp.Data = ExportTags(app, p); break;
                     case "export_dimensions": resp.Data = ExportDimensions(app, p); break;
                     case "export_view_markers": resp.Data = ExportViewMarkers(app, p); break;
+                    case "export_tag_symbols": resp.Data = ExportTagSymbols(app, p); break;
+                    case "export_detail_lines": resp.Data = ExportDetailLines(app, p); break;
                     case "probe_line_weights":
                         {
                             resp.Data = ProbeLineWeights(app, p);
@@ -283,6 +285,8 @@ namespace RevitDrawingExport.Server
                 }
             }
             if (p.TryGetValue("diagCurves", out t) && t.Type != JTokenType.Null) opt.DiagCurves = t.Value<bool>();
+            // 0.7.13：沒有任何曲線的實體族群實例（家具、燈具、設備、柱…）也取實體平面輪廓（預設 false，行為同 0.7.12）
+            if (p.TryGetValue("footprintForNoCurves", out t) && t.Type != JTokenType.Null) opt.FootprintForNoCurves = t.Value<bool>();
             // 0.7.1：dropAboveCutCategories＝BuiltInCategory 名陣列（預設 ["OST_Planting"]；給空陣列＝不過濾）
             if (p.TryGetValue("dropAboveCutCategories", out t) && t is JArray da)
             {
@@ -444,6 +448,46 @@ namespace RevitDrawingExport.Server
             var view = ResolveView(doc, p);
             var sw = Stopwatch.StartNew();
             var result = ViewMarkerExporter.Export(doc, view);
+            sw.Stop();
+            result["elapsedMs"] = sw.ElapsedMilliseconds;
+            return WriteAnnotationResult(p, result);
+        }
+
+        /// <summary>
+        /// 0.7.13 唯讀：標籤族群符號（Window／Door／Room／Wall Tags 的框、菱形、長圓角的線與填充，標籤本地座標）＋每個標籤實例的變換。必填 viewId（或 viewUniqueId）；
+        /// 選用 outPath（絕對路徑 .json，有給就寫檔、回傳摘要）、tolMm（預設 2）、consensusFrac（預設 0.6）、probeApiGeometry（預設 true）。
+        /// </summary>
+        private static object ExportTagSymbols(UIApplication app, JObject p)
+        {
+            var doc = RequireDoc(app);
+            var view = ResolveView(doc, p);
+            var opt = new TagSymbolOptions();
+            JToken t;
+            if (p.TryGetValue("tolMm", out t) && t.Type != JTokenType.Null) opt.TolMm = t.Value<double>();
+            if (p.TryGetValue("consensusFrac", out t) && t.Type != JTokenType.Null) opt.ConsensusFrac = t.Value<double>();
+            if (p.TryGetValue("probeApiGeometry", out t) && t.Type != JTokenType.Null) opt.ProbeApiGeometry = t.Value<bool>();
+            var sw = Stopwatch.StartNew();
+            var result = TagSymbolExporter.Export(doc, view, opt);
+            sw.Stop();
+            result["elapsedMs"] = sw.ElapsedMilliseconds;
+            return WriteAnnotationResult(p, result);
+        }
+
+        /// <summary>
+        /// 0.7.13 唯讀：視圖專屬詳圖線（DetailCurve）、詳圖組件、選用 Filled Region 邊界。必填 viewId（或 viewUniqueId）；
+        /// 選用 outPath（絕對路徑 .json，有給就寫檔、回傳摘要）、includeDetailComponents（預設 true）、includeFilledRegions（預設 false）、includeDrawn（預設 true，跑一次 2D 匯出取逐線線寬並對帳）。
+        /// </summary>
+        private static object ExportDetailLines(UIApplication app, JObject p)
+        {
+            var doc = RequireDoc(app);
+            var view = ResolveView(doc, p);
+            var opt = new DetailLineOptions();
+            JToken t;
+            if (p.TryGetValue("includeDetailComponents", out t) && t.Type != JTokenType.Null) opt.IncludeDetailComponents = t.Value<bool>();
+            if (p.TryGetValue("includeFilledRegions", out t) && t.Type != JTokenType.Null) opt.IncludeFilledRegions = t.Value<bool>();
+            if (p.TryGetValue("includeDrawn", out t) && t.Type != JTokenType.Null) opt.IncludeDrawn = t.Value<bool>();
+            var sw = Stopwatch.StartNew();
+            var result = DetailLineExporter.Export(doc, view, opt);
             sw.Stop();
             result["elapsedMs"] = sw.ElapsedMilliseconds;
             return WriteAnnotationResult(p, result);

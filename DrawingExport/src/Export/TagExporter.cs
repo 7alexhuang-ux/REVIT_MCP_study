@@ -16,16 +16,14 @@ namespace RevitDrawingExport.Export
     /// </summary>
     public static class TagExporter
     {
-        public static JObject Export(Document doc, View view)
+        /// <summary>
+        /// 視圖內全部標籤（0.7.13 由 Export 抽出，export_tag_symbols 共用）。
+        /// 0.7.10：RoomTag／AreaTag／SpaceTag 不能用 OfClass(具體類別)（ArgumentException：存在於 API 但不在 Revit 原生物件模型），
+        /// 0.7.9 實測因此漏掉全部 14 個 Room Tag。改：①OfClass(IndependentTag) ②OfClass(SpatialElementTag)（例外訊息建議的基底類別）
+        /// ③再用三個類別（OST_RoomTags／OST_AreaTags／OST_MEPSpaceTags）補收，依 id 去重，最後只留 IndependentTag／SpatialElementTag。
+        /// </summary>
+        internal static List<Element> CollectTags(Document doc, View view, List<string> warnings)
         {
-            var warnings = new List<string>();
-            var notes = new List<string>();
-            ViewFrame frame;
-            var vinfo = ViewExporter.BuildViewInfo(doc, view, out frame);
-
-            // 0.7.10：RoomTag／AreaTag／SpaceTag 不能用 OfClass(具體類別)（ArgumentException：存在於 API 但不在 Revit 原生物件模型），
-            // 0.7.9 實測因此漏掉全部 14 個 Room Tag。改：①OfClass(IndependentTag) ②OfClass(SpatialElementTag)（例外訊息建議的基底類別）
-            // ③再用三個類別（OST_RoomTags／OST_AreaTags／OST_MEPSpaceTags）補收，依 id 去重，最後只留 IndependentTag／SpatialElementTag。
             var tags = new List<Element>();
             var seen = new HashSet<long>();
             Action<string, Func<IEnumerable<Element>>, bool> collect = (label, get, warnOnFail) =>
@@ -44,7 +42,17 @@ namespace RevitDrawingExport.Export
                 var b = bic;
                 collect(b.ToString(), () => new FilteredElementCollector(doc, view.Id).OfCategory(b).WhereElementIsNotElementType().ToElements(), true);
             }
-            tags = tags.OrderBy(e => e.Id.Value).ToList();
+            return tags.OrderBy(e => e.Id.Value).ToList();
+        }
+
+        public static JObject Export(Document doc, View view)
+        {
+            var warnings = new List<string>();
+            var notes = new List<string>();
+            ViewFrame frame;
+            var vinfo = ViewExporter.BuildViewInfo(doc, view, out frame);
+
+            var tags = CollectTags(doc, view, warnings);
 
             var arr = new JArray();
             var byCat = new SortedDictionary<string, int>(StringComparer.Ordinal);

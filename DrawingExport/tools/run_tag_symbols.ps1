@@ -1,0 +1,70 @@
+# run_tag_symbols.ps1 - 0.7.13 export_tag_symbols (+ export_tags + export_view_2d for cross-check) runner against the RevitDrawingExport service.
+# ASCII only on purpose (Windows PowerShell 5.1 and pwsh 7). Paths inside JSON bodies use forward slashes.
+#
+# Needs: Revit running with add-in 0.7.13 deployed, project open (Snowdon).
+# Usage:
+#   pwsh -NoProfile -File DrawingExport\tools\run_tag_symbols.ps1 -ViewId 1350631 -OutDir C:/Temp/drawing2d/tagsym0713_l2 -Port 8974
+#   Options: -ViewId 1350631 (A102 L2; A101 L1 = 1350581)  -DryRun  -Port 8973 (default)
+#   The Snowdon verification instance runs with REVIT_DRAWING_EXPORT_PORT=8974: pass -Port 8974. 8973 is another Revit instance - do not send commands to it.
+# What it does (each case = one command; output JSON per case in OutDir):
+#   tag_symbols : export_tag_symbols for the view -> tag_symbols.json   (symbols[typeId].lines = TagSymbolPack of the web side)
+#   tags        : export_tags for the view        -> tags.json
+#   export_plan : export_view_2d for the same view -> export_plan.json
+# Then runs tools/check_tag_symbols.py tag_symbols.json export_plan.json --tags tags.json.
+[CmdletBinding()]
+param(
+    [long]$ViewId = 1350631,
+    [string]$OutDir = "C:/Temp/drawing2d/tagsym0713",
+    [int]$Port = 8973,
+    [switch]$DryRun
+)
+$ErrorActionPreference = "Stop"
+$url = "http://127.0.0.1:$Port/"
+$OutDir = $OutDir.Replace("\", "/")
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+
+# Responses contain Chinese. Capturing curl stdout into a PowerShell string decodes with the console code page (not UTF-8) and ConvertFrom-Json then fails,
+# so curl writes to a file (-o) and the file is read back as UTF-8 here.
+function Read-Utf8Json([string]$file) {
+    $text = [System.IO.File]::ReadAllText($file, $utf8)
+    return $text | ConvertFrom-Json
+}
+
+function Send-Cmd([string]$name, [string]$cmd, $params) {
+    $bodyFile = "$OutDir/body_$name.json"
+    $body = @{ CommandName = $cmd; Parameters = $params; RequestId = $name } | ConvertTo-Json -Depth 8 -Compress
+    [System.IO.File]::WriteAllText($bodyFile, $body, $utf8)
+    Write-Host ("[" + $name + "] " + $body)
+    if ($DryRun) { return $null }
+    $respFile = "$OutDir/resp_$name.json"
+    & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$bodyFile" --max-time 900 -o $respFile
+    $o = Read-Utf8Json $respFile
+    if (-not $o.Success) { Write-Host ("  FAILED: " + $o.Error); return $o.Data }
+    return $o.Data
+}
+
+if (-not $DryRun) {
+    $pingFile = "$OutDir/body_ping.json"
+    [System.IO.File]::WriteAllText($pingFile, '{"CommandName":"ping","Parameters":{},"RequestId":"ping"}', $utf8)
+    $pingResp = "$OutDir/resp_ping.json"
+    & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile" -o $pingResp
+    $ping = Read-Utf8Json $pingResp
+    Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
+    if ($ping.Data.version -ne "0.7.13") { throw "service version is not 0.7.13 (deploy failed?)" }
+}
+
+$s = Send-Cmd "tag_symbols" "export_tag_symbols" @{ viewId = $ViewId; outPath = "$OutDir/tag_symbols.json" }
+$t = Send-Cmd "tags" "export_tags" @{ viewId = $ViewId; outPath = "$OutDir/tags.json" }
+$e = Send-Cmd "export_plan" "export_view_2d" @{ viewId = $ViewId; outPath = "$OutDir/export_plan.json" }
+if ($DryRun) { return }
+if ($s) {
+    Write-Host ("tag_symbols stats: " + ($s.stats | ConvertTo-Json -Compress -Depth 4))
+    if ($s.warnings) { Write-Host ("tag_symbols warnings: " + ($s.warnings | ConvertTo-Json -Compress)) }
+    Write-Host ("tag_symbols elapsed: " + ($s.elapsedMs / 1000) + " s, file " + $s.outPath + " (" + $s.bytes + " bytes)")
+}
+if ($e) { Write-Host ("export_plan: polylines=" + $e.polylines + " elements=" + $e.elements + " errors=" + $e.errors) }
+if ($s -and $t -and $e) {
+    $env:PYTHONIOENCODING = "utf-8"
+    & python "$PSScriptRoot/check_tag_symbols.py" "$OutDir/tag_symbols.json" "$OutDir/export_plan.json" --tags "$OutDir/tags.json"
+}

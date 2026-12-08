@@ -67,6 +67,8 @@ namespace RevitDrawingExport.Export
             public List<XYZ> Points = new List<XYZ>();
             public List<Probe> Probes = new List<Probe>();
             public string Note;
+            /// <summary>0.7.13：找不到空地時的原因統計（格點數、被各條件濾掉的點數、擋住的元件前幾名）；有候選時也附，方便對照。</summary>
+            public Dictionary<string, object> Reason;
         }
 
         private sealed class Probe
@@ -377,7 +379,7 @@ namespace RevitDrawingExport.Export
                     differsFromControl = (control != null && !double.IsNaN(d.CutMid) && !double.IsNaN(ctrlCut) && Math.Abs(d.CutMid - ctrlCut) > 0.03)
                                          || (control != null && !double.IsNaN(d.LowMid) && !double.IsNaN(control.LowMid) && Math.Abs(d.LowMid - control.LowMid) > 0.03),
                     controlMatch,
-                    note = s.Note,
+                    note = s.Note, reason = s.Reason,
                     method = "probe-" + (c.Kinds.Count > 0 ? string.Join("+", c.PlacedByKind.Keys.DefaultIfEmpty(c.Kinds[0])) : "?"),
                     cannotMeasure = "下緣與視圖深度各自的值（探針對兩者表現相同）；只量得到剖切面與最低有顯示高度。剖切面以上有顯示時（aboveCutShown=true）highestShownTopFt 才是 Top 的上界",
                 };
@@ -747,6 +749,7 @@ namespace RevitDrawingExport.Export
         private sealed class Occupancy
         {
             public List<double[]> Boxes = new List<double[]>();   // minx, miny, maxx, maxy
+            public List<string> Labels = new List<string>();      // 0.7.13：與 Boxes 一一對應的「類別#元件id」（找不到空地時用來說明是誰擋住）
             public double[] Union = { 0, 0, 0, 0 };
         }
 
@@ -775,6 +778,7 @@ namespace RevitDrawingExport.Export
                         double w = bb.Max.X - bb.Min.X, h = bb.Max.Y - bb.Min.Y;
                         if (w > 80 && h > 80) continue;
                         o.Boxes.Add(new[] { bb.Min.X, bb.Min.Y, bb.Max.X, bb.Max.Y });
+                        o.Labels.Add(cat.Name + "#" + e.Id.Value);
                         ux0 = Math.Min(ux0, bb.Min.X); uy0 = Math.Min(uy0, bb.Min.Y); ux1 = Math.Max(ux1, bb.Max.X); uy1 = Math.Max(uy1, bb.Max.Y);
                     }
                     catch { }
@@ -851,35 +855,73 @@ namespace RevitDrawingExport.Export
             while (((x1 - x0) / step) * ((y1 - y0) / step) > 40000) step *= 1.5;
             var cand = new List<XYZ>();
             double margin = 0.6;
+            // 0.7.13：原因統計（L2 的兩個區域 1350650、1607271 在 0.7.12 以前只回「找不到空地（候選 0）」，看不出是區域太小、在裁剪框外、還是被元件占滿）
+            int gridPts = 0, rejNotInRegion = 0, rejNearEdge = 0, rejOutsideCrop = 0, rejOccupied = 0, rejInOtherRegion = 0;
+            var blockers = new Dictionary<string, int>();
             for (double x = x0 + 0.8; x < x1 - 0.8 && cand.Count < maxCand; x += step)
                 for (double y = y0 + 0.8; y < y1 - 0.8 && cand.Count < maxCand; y += step)
                 {
+                    gridPts++;
                     if (inside != null)
                     {
-                        if (!InLoops(x, y, inside)) continue;
-                        if (!InLoops(x + opt.ProbeLenFt, y, inside)) continue;
-                        if (DistToLoops(x, y, inside) < 0.8 || DistToLoops(x + opt.ProbeLenFt, y, inside) < 0.8) continue;
+                        if (!InLoops(x, y, inside)) { rejNotInRegion++; continue; }
+                        if (!InLoops(x + opt.ProbeLenFt, y, inside)) { rejNotInRegion++; continue; }
+                        if (DistToLoops(x, y, inside) < 0.8 || DistToLoops(x + opt.ProbeLenFt, y, inside) < 0.8) { rejNearEdge++; continue; }
                     }
                     else
                     {
                         bool inAny = false;
                         foreach (var rl in outsideRegions) { if (InLoops(x, y, rl) || InLoops(x + opt.ProbeLenFt, y, rl) || DistToLoops(x, y, rl) < 1.5) { inAny = true; break; } }
-                        if (inAny) continue;
+                        if (inAny) { rejInOtherRegion++; continue; }
                     }
-                    if (!inCrop(x, y) || !inCrop(x + opt.ProbeLenFt, y)) continue;
+                    if (!inCrop(x, y) || !inCrop(x + opt.ProbeLenFt, y)) { rejOutsideCrop++; continue; }
                     bool hit = false;
-                    foreach (var b in occ.Boxes)
+                    for (int bi = 0; bi < occ.Boxes.Count; bi++)
                     {
-                        if (x + opt.ProbeLenFt + margin > b[0] && x - margin < b[2] && y + margin > b[1] && y - margin < b[3]) { hit = true; break; }
+                        var b = occ.Boxes[bi];
+                        if (x + opt.ProbeLenFt + margin > b[0] && x - margin < b[2] && y + margin > b[1] && y - margin < b[3])
+                        {
+                            hit = true;
+                            string lb = bi < occ.Labels.Count ? occ.Labels[bi] : "?"; int bc; blockers.TryGetValue(lb, out bc); blockers[lb] = bc + 1;
+                            break;
+                        }
                     }
-                    if (hit) continue;
+                    if (hit) { rejOccupied++; continue; }
                     cand.Add(new XYZ(x, y, 0));
                 }
+            {
+                var rs = new Dictionary<string, object>
+                {
+                    ["searchBoxFt"] = new[] { Math.Round(x0, 3), Math.Round(y0, 3), Math.Round(x1, 3), Math.Round(y1, 3) },
+                    ["searchSizeFt"] = new[] { Math.Round(x1 - x0, 3), Math.Round(y1 - y0, 3) },
+                    ["stepFt"] = Math.Round(step, 3), ["gridPoints"] = gridPts,
+                    ["rejectedNotInRegion"] = rejNotInRegion, ["rejectedNearBoundary(<0.8ft)"] = rejNearEdge, ["rejectedInOtherRegion"] = rejInOtherRegion,
+                    ["rejectedOutsideCropBox"] = rejOutsideCrop, ["rejectedByExistingElement"] = rejOccupied, ["candidates"] = cand.Count,
+                    ["topBlockers"] = blockers.OrderByDescending(kv => kv.Value).Take(5).ToDictionary(kv => kv.Key, kv => kv.Value),
+                    ["occupancyBoxes"] = occ.Boxes.Count,
+                };
+                s.Reason = rs;
+            }
             if (near != null) cand = cand.OrderBy(p => (p.X - near[0]) * (p.X - near[0]) + (p.Y - near[1]) * (p.Y - near[1])).ToList();
             else cand = cand.OrderBy(p => p.X * 7919 + p.Y).ToList();
             // 取離最近點優先、再保持彼此相距：直接取前 need 個（格距 ≥ 1 ft 已避免探針重疊）
             s.Points = cand.Take(need).ToList();
-            if (s.Points.Count == 0) s.Note = "找不到空地（候選 0），此區無法探測";
+            if (s.Points.Count == 0)
+            {
+                // 0.7.13：依最大宗的拒絕原因寫出人話
+                var cause = new List<KeyValuePair<string, int>>
+                {
+                    new KeyValuePair<string, int>("區域太小（外框 " + Math.Round(x1 - x0, 1) + "×" + Math.Round(y1 - y0, 1) + " ft，邊界內縮 0.8 ft 後沒有格點）", gridPts == 0 ? 1 : 0),
+                    new KeyValuePair<string, int>("格點不在區域邊界內（形狀不規則）", rejNotInRegion),
+                    new KeyValuePair<string, int>("離邊界不足 0.8 ft", rejNearEdge),
+                    new KeyValuePair<string, int>("在其他區域內／離其他區域 < 1.5 ft", rejInOtherRegion),
+                    new KeyValuePair<string, int>("在視圖裁剪框外", rejOutsideCrop),
+                    new KeyValuePair<string, int>("被視圖內既有元件的外框占住" + (blockers.Count > 0 ? "（最多：" + blockers.OrderByDescending(kv => kv.Value).First().Key + "）" : ""), rejOccupied),
+                };
+                var top = cause.OrderByDescending(kv => kv.Value).First();
+                s.Note = "找不到空地（候選 0；格點 " + gridPts + "）。主因：" + top.Key + (top.Value > 1 ? "，共 " + top.Value + " 點" : "") + "。詳見 reason";
+                if (s.Reason != null) s.Reason["mainCause"] = top.Key;
+            }
         }
 
         // ================================================================ 判讀
@@ -979,7 +1021,7 @@ namespace RevitDrawingExport.Export
             return new
             {
                 kind = s.Kind, regionId = s.RegionId >= 0 ? (long?)s.RegionId : null, hiddenInView = s.Kind == "region" ? (bool?)s.HiddenInView : null,
-                points = s.Points.Count, note = s.Note,
+                points = s.Points.Count, note = s.Note, reason = s.Reason,
                 derived = new
                 {
                     cutIntervalFt = Interval(d.CutLo, d.CutHi), cutMidFt = Rd(d.CutMid), bottomFt = Interval(d.BotLo, d.BotHi), bestGuess = BestGuess(d),

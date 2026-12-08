@@ -2,6 +2,17 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
+## 0.7.13（2026-12-09，未部署、未實機驗證）
+
+網頁端 cmp_annot 第 11 節（A102 L2 驗證）找到的外掛缺口：窗／門標籤形狀（Window Tags 召回 68.2%、多畫 36.1%）、視圖專屬詳圖線（L2 8 條）、族群符號涵蓋率（267／1,235）、探針與 `run_probe.ps1`。
+
+- **新增 `export_tag_symbols`（唯讀）**：視圖內標籤（`IndependentTag`／`RoomTag`／`AreaTag`／`SpaceTag`）所用標籤族群類型的符號線與填充，輸出頂層 `symbols[typeId].lines`＝網頁 `TagSymbolPack`（標籤本地座標、公尺、原點＝tagHead、轉回 0 度），另附每個標籤實例到符號的變換（`originXy／originUv／rotationDeg／scale`＝視圖比例）。**取法**：`get_Geometry` 對註記元件取不到曲線（§31.7 已實測 Viewer），改跑一次 2D 匯出（同 `export_view_markers`）依標籤 id 取 Revit 實際畫的線（可見性 Yes/No 參數、類型參數已由 Revit 套用），換算本地座標；引線處理＝同型有無引線實例就只用它們，全有引線取共識線（`consensusFrac` 0.6）；同型畫出不同符號時分群（`variants`），附代表實例的 Yes/No 參數。純函式 `Core/TagSymbolMath`（單元測試 7 項，共 112 項）。離線（`check_tag_symbols.py --selftest`，以匯出圖面＋`export_tags` 合成）：L2 69 標籤 4 類、符號線 276／276 貼回吻合，Window Tag＝4 條斜線（菱形）、Door Tag＝長圓角、Room Tag／Wall Tag＝矩形，引線 63 條被排除；L1 89 標籤 4 類 356／356。`TagExporter.CollectTags` 抽出共用。
+- **新增 `export_detail_lines`（唯讀）**：視圖專屬 `DetailCurve`（線／弧／橢圓／曲線，類別 Lines；座標同 `export_grids`＝`xy` 世界、`uv` 視圖，公尺）＋線樣式（類別／子類別、筆號、顏色、線型）＋元件覆寫＋2D 匯出實際畫的線（`drawn[]`，含 `w／wmm`），選用詳圖組件（`OST_DetailComponents`）與 Filled Region 邊界。`stats.export2dLinesCategory` 與 2D 匯出 Lines 類別對帳（離線：L2 8 條、L1 2 條）。`check_detail_lines.py`（`--selftest` 通過）。
+- **`export_family_symbols` 涵蓋率**：離線查明「267／1,235」的分母是主模型＋6 個連結的 `FamilyInstance`（不是視圖內元件），被濾掉的是 `noCurves` 510（只有實體的族群，家具／燈具／設備／柱／嵌板／豎框）與 `nonVertical` 458（基底非直立，貼不上），收集階段另有 `subComponent` 76、`viewSpecific` 17；牆／樓板／樓梯／欄杆不是 `FamilyInstance`。新增 `stats.coverage`（真分母 `familyInstancesTotal`、各原因×類別計數、主模型視圖內非 FamilyInstance 類別分布、`used/usedHost/usedLinked`）與選項 `footprintForNoCurves`（預設 false，行為不變）：沒有曲線的實體族群實例改取實體平面輪廓。`run_family_symbols.ps1 -FootprintForNoCurves`，並改 UTF-8 讀回應（`coverage.note` 是中文）。
+- **探針 `probe_plan_regions`**：找不到空地時回 `regions.<id>.reason`（格點數、各條件濾掉的點數、擋住最多格點的前 5 個元件 `topBlockers`、`mainCause`），`note` 帶主因。離線推論 1350650／1607271 不是區域太小、也不在裁剪框外，疑為被既有元件外框占住（待實測證實）；找點規則未放寬。
+- **`run_probe.ps1`**：改 `curl -o` 檔＋UTF-8 讀回（中文回應不再 `ConvertFrom-Json` 失敗），印每區 `note`／`reason`。
+- 版本 0.7.13；`run_markers.ps1` 接受 0.7.12／0.7.13，其他 run 腳本接受 0.7.13，新增 `run_tag_symbols.ps1`、`run_detail_lines.ps1`；單元測試 112 項全過；R24 建置 0 錯誤。規格 `docs/schema.md` §32，步驟 `docs/verify_0.7.13.md`。
+
 ## 0.7.12（2026-12-09，未部署、未實機驗證）
 
 0.7.11 主線實測（`verify_0.7.11.md` 最後一節，Snowdon A101 L1）：A 通過（41／41）；B 無法判定（`get_Geometry` 對 41 個標記元件一條曲線都沒回）；D 未通過 27／41。

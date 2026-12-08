@@ -14,6 +14,8 @@
 #   -ProbeJson C:/Temp/drawing2d/probe_l1.json = probe_plan_regions output (0.7.2 regions[].bestGuess; older files use
 #        cutAbsFt/lowestShownAbsFt; a summary json with regions.<id>.bestGuess{cut,bottom} also works). Sends planRegionRanges so doors
 #        inside Plan Regions are filtered with the region's cut plane / bottom instead of the main view's.
+# 0.7.13: -FootprintForNoCurves = instances that have NO curves at all (furniture, lighting, equipment, columns... solid-only families) also get the solid footprint,
+#         whatever their category (add-in default off). Compare stats.coverage (printed below) with and without it.
 # Equivalent raw curl (one line each):
 #   curl.exe -s -X POST http://127.0.0.1:8973/ -H "Content-Type: application/json" -d "{\"CommandName\":\"ping\",\"Parameters\":{},\"RequestId\":\"1\"}"
 #   curl.exe -s -X POST http://127.0.0.1:8973/ -H "Content-Type: application/json" --data-binary "@body_symbols.json"
@@ -29,6 +31,7 @@ param(
     [double]$ArcTolMm = 25,
     [switch]$SolidFootprints,
     [switch]$NoSolidFootprints,
+    [switch]$FootprintForNoCurves,
     [string[]]$SolidFootprintCategories = @(),
     [string]$ProbeJson = "",
     [switch]$SkipRevitExport,
@@ -44,8 +47,11 @@ function Send-Command([string]$cmd, $params, [string]$bodyFile) {
     [System.IO.File]::WriteAllText($bodyFile, $body, (New-Object System.Text.UTF8Encoding($false)))
     Write-Host ("curl.exe -s -X POST " + $url + " -H ""Content-Type: application/json"" --data-binary @" + $bodyFile)
     if ($DryRun) { return $null }
-    $resp = & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$bodyFile"
-    $obj = $resp | ConvertFrom-Json
+    # 0.7.13: responses may contain Chinese (stats.coverage.note). Capturing curl stdout decodes with the console code page and ConvertFrom-Json then fails,
+    # so curl writes to a file (-o) and the file is read back as UTF-8.
+    $respFile = $bodyFile -replace "body_", "resp_"
+    & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$bodyFile" --max-time 900 -o $respFile
+    $obj = [System.IO.File]::ReadAllText($respFile, (New-Object System.Text.UTF8Encoding($false))) | ConvertFrom-Json
     if (-not $obj.Success) { throw ("command " + $cmd + " failed: " + $obj.Error) }
     return $obj.Data
 }
@@ -84,12 +90,19 @@ if ($ProbeJson) {
     }
     if ($ranges.Count -gt 0) { $p.planRegionRanges = $ranges; Write-Host ("planRegionRanges from " + $ProbeJson + ": " + ($ranges | ConvertTo-Json -Compress)) }
 }
+if ($FootprintForNoCurves) { $p.footprintForNoCurves = $true }
 if ($Categories.Count -gt 0) { $p.categories = $Categories }
 $r2 = Send-Command "export_family_symbols" $p (Join-Path $OutDir "body_symbols.json")
 if ($r2) {
     Write-Host ("export_family_symbols: used " + $r2.stats.instancesUsed + " / read " + $r2.stats.instancesRead + " instances, " + $r2.stats.types + " types, " + $r2.stats.elapsedMs + " ms")
     Write-Host ("  files: " + $r2.outPath + " , " + $r2.symbolsPath + " , " + $r2.instancesPath)
     Write-Host ("  flipDerivedFailed=" + $r2.stats.flipDerivedFailed + " flipDisagreesWithGeometry=" + $r2.stats.flipDisagreesWithGeometry)
+    $cv = $r2.stats.coverage
+    if ($cv) {
+        Write-Host ("  coverage: familyInstancesTotal=" + $cv.familyInstancesTotal + " used=" + $cv.used + " (host " + $cv.usedHost + ", linked " + $cv.usedLinked + "); host view elements=" + $cv.hostViewElements + " of which FamilyInstance=" + $cv.hostFamilyInstances + ", not FamilyInstance=" + $cv.hostNotFamilyInstanceTotal)
+        Write-Host ("  coverage.notUsedByReason: " + ($cv.notUsedByReason | ConvertTo-Json -Compress -Depth 4))
+        Write-Host ("  coverage.footprintForNoCurvesInstances=" + $cv.footprintForNoCurvesInstances + " (enabled=" + $cv.footprintForNoCurvesEnabled + ")")
+    }
 }
 
 $cmp = @("-u", (Join-Path $here "compare_symbols.py"), "--revit", $revitJson, "--direct-stem", $stem, "--tol-mm", $TolMm, "--arc-tol-mm", $ArcTolMm, "--out", (Join-Path $OutDir ($Name + "_cmp.json")))
