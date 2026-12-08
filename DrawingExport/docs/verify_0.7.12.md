@@ -45,7 +45,7 @@ python -I DrawingExport/tools/check_annot.py C:/Temp/drawing2d/annot0710/tags.js
 
 第一行用 `export_plan.json` 合成含 `lines[]／texts[]` 的 markers（41 個元件、2096 個頂點），A、B、D 應全過——只證明腳本邏輯對，不證明外掛輸出正確。第二行 A、B、C 應全過。
 
-## 主線實測（待填）
+## 主線實測（見下一節）
 
 - 部署：
 - run_markers.ps1 -Port 8974：

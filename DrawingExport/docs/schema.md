@@ -960,7 +960,7 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 
 - 證據：`export_plan.json` 只在圖面的 14 個元件（id 1351457～1351468、1351486、2241991）`bic＝OST_RoomTags`、`fam＝Room Tag`；`tags.json` 的 `byCategory` 沒有 `Room Tags`，且 `warnings` 有 3 筆 `ArgumentException … exists in the API, but not in Revit's native object model. Try using Autodesk.Revit.DB.SpatialElementTag instead`（`RoomTag`／`AreaTag`／`SpaceTag` 三個類別）。
 - 根因：`TagExporter` 對 `RoomTag`／`AreaTag`／`SpaceTag` 用 `OfClass(具體類別)`，Revit 拒絕。0.7.9 的 `warnings` 其實已經寫了，但驗證步驟只看數量。
-- 修法（0.7.10）：收集改為 ①`OfClass(IndependentTag)` ②`OfClass(SpatialElementTag)`（例外訊息建議的基底類別；是否可用**未實機驗證**，失敗時不記警告）③`OfCategory(OST_RoomTags／OST_AreaTags／OST_MEPSpaceTags)` 補收；依 id 去重，只留 `IndependentTag`／`SpatialElementTag`。預期 `byCategory` 多 `Room Tags: 14`、`tags` 共 89（**未實機驗證**）。
+- 修法（0.7.10）：收集改為 ①`OfClass(IndependentTag)` ②`OfClass(SpatialElementTag)`（例外訊息建議的基底類別；是否可用**未實機驗證**，失敗時不記警告——0.7.12 已改為記警告）③`OfCategory(OST_RoomTags／OST_AreaTags／OST_MEPSpaceTags)` 補收；依 id 去重，只留 `IndependentTag`／`SpatialElementTag`。預期 `byCategory` 多 `Room Tags: 14`、`tags` 共 89（**未實機驗證**）。
 
 ### 30.2 尺寸 `curve` 沒有 `points`＝輸出缺欄位，不是核對腳本錯
 
@@ -1057,7 +1057,7 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 **0.7.11 主線實測（Snowdon A101 L1，`C:/Temp/drawing2d/mark0711`，`verify_0.7.11.md` 最後一節）**：A 通過（41／41）；B 無法判定——`Element.get_Geometry(Options{View})` 對 41 個 Viewer／ElevationMarker 全部沒有回傳曲線（`recordsWithGeometry＝0`）；D 未通過 27／41。同一視圖的 `export_view_2d` 卻有這 41 個元件的線（共 2096 個頂點）與文字。
 
 **線（B 項）**：`export_view_markers` 內部呼叫 `ViewExporter.ExportData(doc, view, new ExportOptionsEx())`（與 `export_view_2d` 同一套 `DrawingExportContext`、預設選項、同一個 `LineClassifier`），再依元件 id（排除連結模型內元件）把線與文字分給各記錄（含立面標記各方向的 `slots[].viewer`）。
-- 代價：`CustomExporter` 不能只針對部分元件，所以**整張視圖都會匯出一次**，耗時約等於一次 `export_view_2d`（A101 L1：15111 條線、export_view_2d 約 1.6 秒）；不寫檔、不開交易、不改模型。2D 匯出失敗時 `warnings` 有一筆、`lines／texts` 為空。
+- 代價：`CustomExporter` 不能只針對部分元件，所以**整張視圖都會匯出一次**，耗時實測約 7.9 秒（A101 L1：15111 條線；同次 export_view_2d 約 1.8 秒，多出部分推測來自 BuildViewerToViewMap 掃全專案視圖，未實測）；不寫檔、不開交易、不改模型。2D 匯出失敗時 `warnings` 有一筆、`lines／texts` 為空。
 - 每筆記錄新增 `lines[]`：`{uv（flat 視圖座標，公尺；÷0.3048＝export_view_2d 的 p）, w, wmm, pen, c, patternId, linePattern, t, src, cls}`；沒有世界 XY（2D 匯出只給視圖座標）。`texts[]`：`{s（原樣，含結尾 \r）, uv（公尺）, dir, up, h, fh, font, c, ha, va}`（`h`／`fh` 同 export_view_2d，英呎）。
 - 移除 0.7.11 的 `geometry` 與 `ReadGeometry`（`get_Geometry` 路徑）。`derived`、`bbox`、`params`、`types` 不變。
 - 巢狀元件：只收 id 等於標記元件（含各方向 Viewer）的線與文字。離線資料（`mark0711/export_plan.json`）41 個元件各自都有線、文字也在自己 id 下，沒有看到標頭符號歸在別的元件 id；若實機 `stats.recordsWithoutLines` 不為 0 再查巢狀歸屬。
