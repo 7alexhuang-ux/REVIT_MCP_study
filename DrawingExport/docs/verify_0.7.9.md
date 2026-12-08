@@ -41,3 +41,10 @@ pwsh -NoProfile -File DrawingExport\tools\run_annot.ps1 -Port 8974 -ViewId 13505
 ## 失敗時
 
 貼回：`resp_tags.json`／`resp_dims.json` 的 `Error` 與 `data.warnings`、`check_annot.py` 的未命中清單。若 `export_tags` 的 `stats.noText` 很多或 `noTarget` 很多，另貼對應標籤的 `kind`、`category`、`isOrphaned`。
+
+## 主線實測（2026-12-09 05:16，Snowdon 實例 port 8974）
+- 部署：備份 backup/20261209_051229（這次直接覆蓋成功）；ping 0.7.9。
+- run_annot.ps1 -Port 8974（C:/Temp/drawing2d/annot079）：dims 15（Linear 15、multiSegment 9、references 63）；export_plan polylines 15111、errors 0。
+- A 未通過：export_tags 75 個 vs export_view_2d 的 *Tags 元件 89 個，14 個只在圖面（id 1351457～1351466 等，可能是其他標籤類別或 API 沒涵蓋的標籤種類）。尺寸 15／15 對上。
+- B 通過：標籤頭 75/75 落在匯出線／文字框內、文字 75/75 一致。
+- C 未通過：尺寸 curve 端點到匯出線距離 0/15（最遠距離 None，疑似 check 腳本找不到同元件的線或座標單位不符）；valueString 14/15（2249020 預期 44 - 4 13/32 吋，圖面 44 - 4 3/8 吋：顯示進位設定不同）。
