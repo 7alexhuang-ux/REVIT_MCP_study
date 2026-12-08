@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.7.8";
+        public const string Version = "0.7.9";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -74,6 +74,8 @@ namespace RevitDrawingExport.Server
                         }
                     case "export_styles": resp.Data = ExportStyles(app, p); break;
                     case "export_grids": resp.Data = ExportGrids(app, p); break;
+                    case "export_tags": resp.Data = ExportTags(app, p); break;
+                    case "export_dimensions": resp.Data = ExportDimensions(app, p); break;
                     case "probe_line_weights":
                         {
                             resp.Data = ProbeLineWeights(app, p);
@@ -95,7 +97,7 @@ namespace RevitDrawingExport.Server
                         resp.Error = "export_sheet_2d 尚未實作（D4）。請用 list_sheets 取視埠，逐一 export_view_2d。";
                         return resp;
                     default:
-                        resp.Error = "未知指令：" + req.CommandName + "（可用：ping, list_sheets, export_view_2d, export_styles, export_grids, probe_line_weights, inspect_elements, export_family_symbols, probe_plan_regions）";
+                        resp.Error = "未知指令：" + req.CommandName + "（可用：ping, list_sheets, export_view_2d, export_styles, export_grids, export_tags, export_dimensions, probe_line_weights, inspect_elements, export_family_symbols, probe_plan_regions）";
                         return resp;
                 }
                 resp.Success = true;
@@ -406,6 +408,48 @@ namespace RevitDrawingExport.Server
             {
                 ["outPath"] = outPath, ["bytes"] = new FileInfo(outPath).Length,
                 ["stats"] = result["stats"], ["head"] = result["head"], ["view"] = result["view"],
+                ["notes"] = result["notes"], ["warnings"] = result["warnings"], ["elapsedMs"] = result["elapsedMs"],
+            };
+        }
+
+        /// <summary>0.7.9 唯讀：標籤定義（IndependentTag／RoomTag／AreaTag／SpaceTag）。必填 viewId（或 viewUniqueId）；選用 outPath（絕對路徑 .json，有給就寫檔、回傳摘要）。</summary>
+        private static object ExportTags(UIApplication app, JObject p)
+        {
+            var doc = RequireDoc(app);
+            var view = ResolveView(doc, p);
+            var sw = Stopwatch.StartNew();
+            var result = TagExporter.Export(doc, view);
+            sw.Stop();
+            result["elapsedMs"] = sw.ElapsedMilliseconds;
+            return WriteAnnotationResult(p, result);
+        }
+
+        /// <summary>0.7.9 唯讀：尺寸定義（Dimension／DimensionSegment／Reference／DimensionType）。必填 viewId（或 viewUniqueId）；選用 outPath（絕對路徑 .json，有給就寫檔、回傳摘要）。</summary>
+        private static object ExportDimensions(UIApplication app, JObject p)
+        {
+            var doc = RequireDoc(app);
+            var view = ResolveView(doc, p);
+            var sw = Stopwatch.StartNew();
+            var result = DimensionExporter.Export(doc, view);
+            sw.Stop();
+            result["elapsedMs"] = sw.ElapsedMilliseconds;
+            return WriteAnnotationResult(p, result);
+        }
+
+        /// <summary>export_tags／export_dimensions 共用：沒給 outPath 回完整 JSON；有給就寫檔（UTF-8 無 BOM）並回傳摘要。</summary>
+        private static object WriteAnnotationResult(JObject p, JObject result)
+        {
+            string outPath = (string)p["outPath"];
+            if (string.IsNullOrWhiteSpace(outPath)) return result;
+            if (!Path.IsPathRooted(outPath) || !outPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("outPath 必須是絕對路徑且副檔名 .json");
+            var dir = Path.GetDirectoryName(outPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(outPath, result.ToString(Newtonsoft.Json.Formatting.Indented), new System.Text.UTF8Encoding(false));
+            return new JObject
+            {
+                ["outPath"] = outPath, ["bytes"] = new FileInfo(outPath).Length,
+                ["stats"] = result["stats"], ["view"] = result["view"],
                 ["notes"] = result["notes"], ["warnings"] = result["warnings"], ["elapsedMs"] = result["elapsedMs"],
             };
         }

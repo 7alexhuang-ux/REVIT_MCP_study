@@ -2,6 +2,16 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
+## 0.7.9（2026-12-09，未部署、未實機驗證）
+
+網頁端 cmp_annot 註記下一步的第 2、3 優先（`notes.md` 8.5）：尺寸、標籤；加 0.7.7＋0.7.8 審查待補（僅文件）。
+
+- **新增 `export_tags`（唯讀、不開交易）**：視圖內全部標籤（`IndependentTag`、`RoomTag`、`AreaTag`、`SpaceTag`）：類別、標籤族群類型（`symbolId`，形狀由 `export_family_symbols` 資料包貼）、被標元件（`GetTaggedReferences`：uid、類別、類型；`RoomTag` 等取 `Room`／`Area`／`Space`）、`TagHeadPosition`、方向與旋轉、`HasLeader`、引線端點（僅 `Free`）與折點、顯示文字 `TagText`、`bbox`。座標每點 `{xy（世界公尺）, uv（視圖公尺）}`，同 `export_grids`。schema.md §28。
+- **新增 `export_dimensions`（唯讀、不開交易）**：視圖內全部 `Dimension`（含 Spot）：`Curve`（尺寸線）、`Value`／`ValueString`、`Origin`／`TextPosition`／`LeaderEndPosition`、`IsLocked`、是否多段、`References`（元件 uid、類別、`ElementReferenceType`、`GetGeometryObjectFromReference` 的面法向／線方向）、各段（`Value`、`ValueString`、`TextPosition`、`Origin`、前後綴、覆寫文字、對應的參照索引）、`DimensionType` 與樣式（文字大小、字型、Tick Mark、延伸線長度／間隙／Witness Line Control、線寬、顏色；全部類型參數在 `typeParams`）。API 查不到的欄位為 `null` 並列在 schema.md §28.4、§29.4（`SpatialElementTag.SpatialElement` 編譯不到、`Attached` 引線端點、段端點、參照語意、`witnessLine*` 無內建參數列舉）。
+- **工具**：`tools/run_annot.ps1`（預設 `-Port 8973`，Snowdon 驗證實例用 `-Port 8974`）、`tools/check_annot.py`（外掛輸出 vs 匯出圖面的數量／位置／文字互驗；離線用合成資料驗過邏輯）。`run_grids` 版本檢查改 0.7.9；`run_styles／run_probe／run_section_override` 接受 0.7.9。
+- **審查待補（文件）**：schema §27.3 補「判別條件是基底長度≠1、視圖比例 1:1 不會被修、連結模型內註記未驗證」與「Views（剖面、立面標記）與 Elevations 約 600 條線也被 0.7.7 修正」；`verify_0.7.8.md` 的三項待補標註處理方式；「圖面線＝ViewSpecific」換視圖複測列入 `verify_0.7.9.md` 步驟 4。
+- 版本 0.7.9；純函式 `Core/AnnotationExportMath`（專案外暫存測試 4 項）；單元測試 99 項（既有，全過）；R24 建置 0 錯誤。
+
 ## 0.7.8（2026-12-09，未部署、未實機驗證）
 
 0.7.7 主線實測（`verify_0.7.7.md` 最後一節）：座標修正 A 項通過（軸號圓 21／21 在框內、圓心＝軸號文字、半徑中位數 2.000 ft）；`export_grids` B 項未通過（22 個推算圓心 vs 21 個圖面圓、全部差 8.0 ft）；`run_grids.ps1` 解析含中文的回應失敗。
@@ -19,6 +29,7 @@
 - **新增 `export_grids`（唯讀、不開交易）**：直接從模型匯出一張視圖的軸線定義，格式＝網頁端 `GridsFile`（`drawing2d-grids`、公尺、`source.kind: plugin-export_grids`）。每個 Grid：`id／uniqueId／name`、類型名與全部類型參數（Center Segment、End Segment Pattern／Weight／Color、Symbol、Plan View Symbols End 1／2…）、視圖內範圍（`GetCurvesInView`：ViewSpecific／Model 兩種都輸出，`viewPath` 取實際顯示者，直線＝端點、弧形離散化）與視圖座標版 `viewPathUv`、模型範圍 `Grid.Curve`、兩端 `IsBubbleVisibleInView`／`HasBubbleInView`、`GetLeader` 折彎點、兩端 2D／3D 範圍狀態、多段軸線（`MultiSegmentGrid`）；Grid Head 族群：圓半徑（族群類型參數或類型名解析，標來源）與文字高度（API 沒有標籤字高，查不到為 `null` 並寫進 `notes`）。API 名稱已對照 RevitAPI 2024.3.60 XML 文件。純函式 `Core/GridHeadMath`。schema.md §27。
 - **修正註記族群符號線座標（Grid Head 圓、Door／Room／Wall／Planting Tag 框、Generic Annotation）**：根因＝這類符號內的線端點在回呼當下已是最終座標，卻又被帶比例（×視圖比例）的實例變換套了一次（`DrawingExportContext.ProjectInto` → `ToVec`）；A101 L1 離線驗證：垂直軸線圓心＝真圓心 ×97、半徑 ×96，水平軸線圓心＝C＋96·R(−90°)·C，用同元件軸號文字位置當真圓心逐一吻合。修法：實例變換帶比例（基底向量長度≠1）時幾何點不再套變換（文字仍套）；輸出 `view.annotationSymbolCoordFix`＝1、`stats.annotationSymbolPoints`。純函式 `Core/AnnotationXformMath`。推論來自單一視圖、離線，**未在 Revit 實測**。schema.md §27.3。
 - **0.7.6 審查待修**：`check_line_widths.py` 補筆號核對（`pen` 欄位 vs 由 `wmm` 反查，A101 L1 離線：不一致 2162、缺或 <1 共 2562）、結論措辭收斂為「匯出線寬＝Revit 給該筆號在該比例的值」；schema §7 註明 `pen` 是類別推定、以 `wmm` 為準；`StyleExporter` 的 `penNumbersUsed` 濾掉 <1；材料無 `patternId` 時不輸出 `surfaceFg／surfaceBg／cutFg／cutBg`；schema §26 與 0.7.6 條回填實測，「id＝視圖 id−1」改為「建視圖前後 OST_Viewers 差集」。
+- **補記（0.7.9，0.7.7 審查）**：座標修正的實際影響範圍（A101 L1）除上述註記符號外，**Views（剖面、立面標記）與 Elevations 約 600 條線也被修正**；判別條件是實例基底長度 ≠ 1（不是視圖比例 ≠ 1，1:1 視圖不受影響）。
 - 版本 0.7.7；新增 `tools/run_grids.ps1`、`tools/check_grids.py`；`run_styles／run_probe／run_section_override` 版本檢查接受 0.7.7；`docs/verify_0.7.7.md`。單元測試 99 項（既有，全過）；R24 建置 0 錯誤。
 
 ## 0.7.6（2026-12-09，已部署、實機驗證見下）
