@@ -44,3 +44,11 @@ pwsh -NoProfile -File DrawingExport\tools\run_grids.ps1 -ViewId 1350581 -OutDir 
 - RollBack 失敗路徑、門符號、探針、單元測試：同 `verify_0.7.5.md`／`verify_0.7.3.md`。
 - 若 `export_grids` 的某個 Grid 出現 `warnings`（`GetCurvesInView`／延伸狀態讀取失敗），把整段 `warnings` 貼回；該 Grid 仍會輸出（沒有視圖內範圍）。
 - 座標修正若實機沒有全部修好：貼回 `stats.annotationSymbolPoints`、`check_grids.py` 的 A 項輸出、以及仍在框外的圓的元素 `id` 與座標，據此判斷是否有「變換不帶比例」的註記符號（修法的判別條件是「實例變換的基底向量長度≠1」，見 `schema.md` §27.3 限制）。
+
+## 主線實測（2026-12-09 04:23，Snowdon 實例改用 port 8974）
+- 部署：備份 `%APPDATA%\RevitDrawingExport\backup\20261209_041242`；ping 0.7.7、doc Snowdon Towers Sample Architectural。
+- 注意：另一個 Revit（snowdon_walk.rvt）啟動時就掛著未按的 Unsigned Add-In 提示框，主線誤按 Always Load，該實例因此載入 0.7.7 並佔用 8973。該實例不得送指令；Snowdon 實例以環境變數 REVIT_DRAWING_EXPORT_PORT=8974 啟動（ports.json 已登錄）。之後驗收一律用 -Port 8974。
+- run_grids.ps1：export_grids 回應含中文，pwsh ConvertFrom-Json 解析失敗（回應編碼未以 UTF-8 讀取），grids.json 已寫出；export_view_2d 改用 curl 直呼。
+- export_view_2d：elements 1429、polylines 15111、errors 0、annotationSymbolCoordFix=1、annotationSymbolPoints=3438。
+- check_grids A（座標修正）通過：軸號圓 21/21 在裁切框內、21/21 圓心與軸號文字距離 <= 0.5 ft、半徑中位數 2.000 ft。
+- check_grids B（export_grids）未通過：grids=16、withViewPath=16；由 viewPathUv＋bubbleEnd 推算的軸號圓心 22 個，0 個落在圖面圓心 0.5 ft 內，全部最近距離 8.0 ft（9 號斜軸 8.07）；圖面圓 21 vs 推算 22。
