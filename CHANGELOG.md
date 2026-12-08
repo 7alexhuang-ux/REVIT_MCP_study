@@ -16,7 +16,7 @@
 - `DrawingExport/deploy.ps1`：Revit 開著就拒絕、先備份、雜湊驗證（本次未執行）。
 - 單元測試 `DrawingExport.Tests` 29 通過（線型段長換算、曲線細分、視圖座標投影、JSON 序列化、線類別與筆號推定、填充樣式解析、View Range／剖面框輸出）；R24 建置 0 錯誤。**未部署、未開 Revit 實測**：線寬／線型／文字單位、半色調推定、填充走哪條回呼與圖樣來源、臨時視圖覆寫流程、連結模型行為等皆待實機驗證。
 
-### 新增／修正 — RevitDrawingExport 0.2～0.7.1：Plan Region、符號直取、探針、實機失敗修正（2026-12-08～09）
+### 新增／修正 — RevitDrawingExport 0.2～0.7.3：Plan Region、符號直取、探針、剖面覆寫、實機失敗修正（2026-12-08～09）
 
 - **0.2～0.4**：`planRegions[]`（Plan Region 邊界與 View Range 原始值）、族群實例變換 `transform`（`tools/family_symbols.py` 反算符號）、連結模型視圖設定 `links[]`、元件 3D 外框與樓層、相依視圖改從主視圖讀 Plan Region 與 Underlay。
 - **0.5.0**：新增唯讀指令 `inspect_elements`（逐元件參數／類型參數）；修正覆寫路徑在交易外 `Regenerate` 造成的實機失敗；主模型 Plan Region 改以全文件 `OwnerViewId` 收集（含被隱藏者，新增 `hiddenInView`）。
@@ -24,6 +24,9 @@
 - **0.7.0**：①多出線診斷（弧線細分量測假象、同型鏡像實例、實體線不在曲線裡、植栽十字）；②`export_family_symbols` 改鏡像等價分群（`SymbolMath.ClusterMirror`，不偷看圖面），真不同符號各成一筆 `types[]`（`#vN`），符號線附 `z0／z1／vis／elem`，選項 `includeSolidFootprints`；③新指令 `probe_plan_regions` 與 `export_view_2d.probePlanRegions`（TransactionGroup 內臨時探針量 Plan Region 實際剖切面／最低有顯示高度，一定 RollBack）；④`tools/diag_symbols.py`。單元測試 35 通過。
 - **0.7.0 實機結果（Revit 2024 Snowdon A101 L1，2026-12-09 01:03）**：符號 1a 門 recall 46.6%／extra 0.4%、衛浴 82.7／1.4、全部 63.0／7.3（0.6 為 48.1／32.2），`flipDerivedFailed=0`、`flipDisagreesWithGeometry=0`；1b（實體輪廓）門不變 46.6%、衛浴 85.6／1.6、新增柱／場地等類別使全部降為 17.8／18.5。**探針失敗**：放牆探針跳出模態錯誤框「Can't make Wall」（只有 Cancel），`Regenerate` 丟 `RegenerationFailedException`，整個指令 10 分鐘（＝對話框等人按）後失敗，無輸出。
 - **0.7.1（修正）**：①探針每個交易掛 `IFailuresPreprocessor`（警告刪除；錯誤刪出錯元件，不行才回滾該批）＋`SetClearAfterRollback`／`SetForcedModalHandling(false)`，不再出現模態框，失敗訊息彙整在回傳 `failures`；②探針元件預設改 DirectShape（Generic Models 長方體，不經牆的複合層／接合運算；`probeKind=auto` 失敗才改牆，牆改選單層、厚度最接近 0.25 ft 的類型）；③分批放（每據點每批 12 個，量完刪）、`maxSeconds`（預設 300）與 `maxProbes`（預設 1000）上限，超時回傳已量到的部分；④判讀修正：剖切面以上有顯示也算單調，新增 `aboveCutShown`（0.7.0「剖切面以上不顯示」的假設不成立）；⑤門符號缺線診斷：缺的全是**實體的邊**（門框小矩形、門扇兩條長邊），不是牆開口邊或子類別可見性；0.7.0 的門 83 個實體 0 輪廓且無錯誤（原因未確認），0.7.1 放寬收下條件、加平面面備案並逐實體輸出 `solidDiag`；⑥植栽十字：原點高於剖切面的植栽，Revit 不畫其模型線十字，`dropAboveCutCategories`（預設 `OST_Planting`）略過這些實例（經驗規則，13 棵單一範例）。規格見 `DrawingExport/docs/schema.md` §20～21，驗證步驟 `DrawingExport/docs/verify_0.7.1.md`。R24 建置 0 錯誤、單元測試 35 通過。**未部署、未實機驗證**（DirectShape 探針是否被判成切／投、門實體為何 0 輪廓、`Can't make Wall` 的原因，都待實跑）。
+- **0.7.2（修正）**：①實體輪廓改分類別（`solidFootprintCategories`，預設門＋衛浴；0.7.1 全類別使「全部」62.3/3.2 → 18.7/15.7）；②門缺的線＝實體薄片（`vol=0 faces=1`，切面輪廓片）被 z 篩掉：薄片 z 判斷改含邊界、直接取平面面，新參數 `planRegionRanges` 讓 Plan Region 內的門用區域的剖切面／下緣；③牆探針 176 支失敗但 `failures.byMessage` 空：失敗處理選項改在 `Start()` 前設、另訂閱 `FailuresProcessing` 事件記錄訊息；④`controlMatch` 判讀改為「剖切面∈最高有顯示探針區間」（DirectShape 沒有 `cut` 狀態）；⑤`regions` 直接輸出 `cutFt／bottomFt` 區間與 `bestGuess`。規格 `DrawingExport/docs/schema.md` §22，驗證 `DrawingExport/docs/verify_0.7.2.md`。R24 建置 0 錯誤、單元測試 35 通過。**未部署、未實機驗證**。
+- **0.7.2 實機結果（Revit 2024 Snowdon A101 L1，2026-12-09 02:02）**：探針 `controlMatch=true`、四區 `confidence=high`、`probesLostToFailures=0`；符號全部 68.9／2.9、門 76.3／0.3（目標 ≥ 90）、衛浴 94.4／1.4；D2b 參數矩陣發現 `section.originMm`／`viewDir` 在 Section 視圖不生效（`View.CropBox` 的 Transform 永遠被忽略）。
+- **0.7.3（修正）**：①剖面覆寫改用 `ViewSection.CreateSection` 建暫存剖面（TransactionGroup 內，匯出後 RollBack），位置（沿視向平移）、方向（反向）、`widthMm`／`heightMm`、`farClipOffsetMm` 可覆寫，並複製來源視圖的樣板、詳細程度、V/G 覆寫、相位、隱藏元件；回傳 `view.sectionOverride`（實際值與吻合旗標）；②門再補：剖切面以上的薄片（門框外框，25 片）若實例原點在剖切面以下就收下，離線估算門缺線 113 → 約 32 ft（約 93%，**未實測**）；③探針 `RollBack` 失敗重試一次，元件數有變或 RollBack 失敗時 `ok=false`；④抽出純函式 `ProbeMath`／`SectionMath` 並補單元測試（總計 65 通過）。規格 `DrawingExport/docs/schema.md` §23，驗證 `DrawingExport/docs/verify_0.7.3.md`。R24 建置 0 錯誤。**未部署、未實機驗證**。
 
 ### 改版 — 功能區分兩塊：江碩濤原版放 Add-Ins「MCP Tools」，黃任遠自己的功能留「黃道資訊」（2026-12-07）
 
