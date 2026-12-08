@@ -4,6 +4,7 @@
 > 狀態：D1／D2 完成建置與離線測試；**尚未在 Revit 實機匯出過**。標「未驗證」者要等主線部署後以實際輸出確認。
 > 版本：`schema="revit-drawing2d"`、`version=1`。格式變更時遞增 `version` 並更新本文。
 > 外掛版本 **0.2.0**（2026-12-08）：新增 §6 元件 `transform`、頂層 `planRegions[]`（§6.1）、`tools/family_symbols.py`（§17）。只新增欄位、不刪舊欄位，所以 `version` 仍為 1。
+> 外掛版本 **0.3.0**（2026-12-08）：新增頂層 `links[]`（§6.2：每個連結模型的實例變換、此視圖的顯示設定、連結視圖的 View Range）；`planRegions[]` 新增連結模型來源（§6.1）；`elements[]` 新增 `docTitle`、`uidSynthetic`、`ownerView`（§6）；`tools/check_links.py` 驗收腳本。同樣只新增欄位，`version` 仍為 1。
 
 ## 1. 用途與兩種來源
 
@@ -25,12 +26,13 @@
 ```jsonc
 {
   "schema": "revit-drawing2d", "version": 1,
-  "exporter": "RevitDrawingExport 0.2.0", "revitVersion": "2024", "exportedAtUtc": "...",
+  "exporter": "RevitDrawingExport 0.3.0", "revitVersion": "2024", "exportedAtUtc": "...",
   "units": "feet", "coordinateSystem": "...說明字串...",
   "view": { ... },            // §4
   "linePatterns": { "<patternId>": { ... } },   // §5
   "elements": [ { ... } ],    // §6  元件表（行內以索引引用）
-  "planRegions": [ { ... } ], // §6.1 Plan Region（0.2.0）
+  "planRegions": [ { ... } ], // §6.1 Plan Region（0.2.0；0.3.0 含連結模型來源）
+  "links":   [ { ... } ],    // §6.2 連結模型實例與顯示設定（0.3.0）
   "lines":    [ { ... } ],    // §7  折線
   "fills":    [ { ... } ],    // §8  填充多邊形
   "texts":    [ { ... } ],    // §9  文字
@@ -68,7 +70,9 @@ key＝`PatternId`（`LinePatternElement` 的 ElementId.Value）。
 |---|---|
 | `i` | 索引（＝陣列位置） |
 | `id` | `ElementId.Value`（long，Revit 2024 為 64-bit） |
-| `uid` | `Element.UniqueId`（**3D 與 2D 的共同鍵**；連結模型元件為連結文件內的 UniqueId） |
+| `uid` | `Element.UniqueId`（**3D 與 2D 的共同鍵**；連結模型元件為連結文件內的 UniqueId）。**0.3.0**：讀不到（空字串）或取不到元件時改填合成值 `<連結實例uid｜host>#<id>`，並加 `uidSynthetic:true`（合成值無法與 3D 對應，只保證非空且唯一）。0.2.0 實匯：連結模型的 Plan Region 與少數無類別元件 UniqueId 為空 |
+| `docTitle` | **0.3.0**：元件所在文件的標題（主模型或連結文件；來自 `ElementNode.Document.Title`）。判斷元件屬於主模型還是連結看 `link`（來自 `ElementNode.LinkInstanceId`）與這欄 |
+| `ownerView` | **0.3.0**：視圖專屬元件（`OwnerViewId` 有效）才有：`{id, name, viewType}`；連結元件指**連結文件內**的視圖（例：連結 Plan Region 屬於哪個連結視圖） |
 | `cat`、`bic` | 類別名、`BuiltInCategory` 名 |
 | `fam`、`type` | 族群、類型名 |
 | `anno` | `true`＝註記（類別為 Annotation，或元素有 `OwnerViewId`＝視圖專屬） |
@@ -87,15 +91,19 @@ key＝`PatternId`（`LinePatternElement` 的 ElementId.Value）。
 
 ### 6.1 `planRegions[]`（0.2.0）
 
-只有平面視圖（`ViewPlan`）才輸出，從**來源視圖**（非臨時複製視圖）收集 `OST_PlanRegion` 元件。
+只有平面視圖（`ViewPlan`）才輸出主模型的 Plan Region，從**來源視圖**（非臨時複製視圖）收集 `OST_PlanRegion` 元件。**0.3.0** 另收集連結模型的 Plan Region（見下表 `source`／`via`）：邊界用 `RevitLinkInstance.GetTotalTransform()` 轉回**主模型座標**，所以 `loops`／`loopsUv` 可與主模型的線直接對位；連結元件的 `id` 是連結文件內的 id，要與 `linkInstanceId` 一起才唯一。
 
 | 欄位 | 說明 |
 |---|---|
-| `id`、`uid`、`name` | 元件識別 |
+| `id`、`uid`、`name` | 元件識別（`uid` 讀不到時合成並加 `uidSynthetic:true`） |
+| `source` | **0.3.0**：`host`＝主模型；`link`＝連結模型 |
+| `via` | **0.3.0**（`source=link` 才有）：`linkedView`＝由 `GetLinkOverrides` 的連結視圖收集；`exportElement`＝由本次匯出回呼實際出現的連結 Plan Region 元件反查（連結視圖路徑沒抓到時的保底，兩者會去重） |
+| `docTitle`、`linkInstanceId`、`linkInstanceUid`、`linkName` | **0.3.0**：所屬文件；連結來源另有連結實例 id／uid／名稱（對應 `links[]`） |
+| `ownerViewId`、`ownerViewName` | **0.3.0**：Plan Region 所屬視圖（連結來源指連結文件內的視圖） |
 | `loops` | 邊界迴圈陣列，每個為 `[x0,y0,x1,y1,…]`（**模型座標 XY、英呎**，曲線已 `Tessellate`；首尾點不重複） |
 | `loopsUv` | 同一組邊界換成本視圖座標 `[u0,v0,…]`（英呎，+v 向上），網頁直接與 `lines` 對位用 |
 | `boundarySource`、`boundaryApprox` | `sketch`＝讀到 Sketch 輪廓（`Element.GetDependentElements(ElementClassFilter(Sketch))` → `Sketch.Profile`）；`bbox`＝退回外框矩形且 `boundaryApprox:true`；`none`＝都讀不到。`sketchZFt`＝草圖平面高度（讀得到才有） |
-| `viewRangeRaw` | `PLAN_REGION_VIEW_RANGE`（"View Range"）參數原值：`{storage, asString, asValueString, asElementId?, asInteger?}` |
+| `viewRangeRaw` | `PLAN_REGION_VIEW_RANGE`（"View Range"）參數原值：`{storage, asString, asValueString, asElementId?, asInteger?, hasValue, readOnly, dataType}`（0.3.0 加後三項） |
 | `viewRange` | 與 `view.viewRange` 同格式的四平面＋絕對高度；**目前一律 `null`** |
 | `viewRangeNote` | 為何 `viewRange` 為 null 的說明 |
 | `params` | 該元件全部參數 `[[名稱 [StorageType], 值字串], …]`，實機探查用 |
@@ -104,7 +112,29 @@ key＝`PatternId`（`LinePatternElement` 的 ElementId.Value）。
 - 沒有 `PlanViewRegion`（或同義）類別；`RevitAPI.xml` 中 plan region 只出現在 `BuiltInFailures.PlanRegionFailures`、`BuiltInParameter.PLAN_REGION_VIEW_RANGE`／`ParameterTypeId.PlanRegionViewRange`（皆為 "View Range"），以及 `PlanViewRange` 類別說明「the view range of a plan view or a plan region」。
 - `PlanViewRange` 只能由 `ViewPlan.GetViewRange()` 取得（視圖本身），**沒有任何方法能由 Plan Region 元件取得它**，所以四平面（樓層 id＋偏移）**查不到可靠作法**；只能讀 `PLAN_REGION_VIEW_RANGE` 參數的 `AsString／AsValueString` 等原值，格式要等實機輸出才知道能不能解析。
 - 因此 `viewRange` 為 null，原值在 `viewRangeRaw`。**實機驗證（主線）**：看 `planRegions[0].viewRangeRaw` 與 `params`；若 `asValueString` 有可解析的文字（例如含 Top／Cut／Bottom／View Depth 與樓層名＋偏移），再補解析；否則備案＝以 Computer Use 開各 Plan Region 的「View Range」對話框逐個抄值，或以 `export_view_2d` 的 `viewRange` 覆寫做「臨時視圖」以外的對照。
+- **0.3.0 再查**：除原本的 `AsString／AsValueString／AsElementId／AsInteger`，另輸出 `HasValue`、`IsReadOnly`、`Definition.GetDataType().TypeId`（`viewRangeRaw.hasValue／readOnly／dataType`），供判斷這個參數是不是只是「Edit…」按鈕型參數；`params` 仍輸出全部參數。RevitAPI.xml 沒有任何方法能把它轉成 `PlanViewRange`，所以 `viewRange` 仍為 `null`。`PlanViewRange` 只有 `ViewPlan.GetViewRange()`（視圖本身）。
+- **網頁端替代方案（Plan Region 的剖切高度拿不到時）**：①一次性手動：用 Revit 開該 Plan Region 的 View Range 對話框，抄四個平面（樓層＋偏移）存成對照表（以 `<linkInstanceId|host>#<id>` 為鍵）；②由匯出結果反推：Plan Region 內的元件已經依該區域的 View Range 被 Revit 剖切——取區域內有「切面線（`cls=cut`）」的垂直構件（牆、柱）與門弧、窗台、樓梯踏階等對剖切高度靈敏的元件，比對網頁 3D 在不同切高下的切出結果，找到與 Revit 輸出一致的高度區間；③連結模型的 Plan Region 若該連結是 `byLinkView`，區域外依連結視圖的 View Range（`links[].viewRange`），區域內才有各自的 View Range。
 - 邊界（Sketch 路徑）的可行性：未驗證。`Sketch.Profile` 對 Plan Region 是否有值要實機看 `boundarySource`。
+
+### 6.2 `links[]`（0.3.0）
+
+主模型內**每一個** `RevitLinkInstance`（不論有沒有元件出現在此視圖），在**來源視圖**的顯示設定。網頁要以「連結視圖的視圖範圍」切連結元件時用。
+
+| 欄位 | 說明 |
+|---|---|
+| `id`、`uid`、`name`、`typeName`、`docTitle`、`loaded` | 實例識別；`loaded=false`＝連結未載入（`GetLinkDocument()` 為 null）；`docTitle`＝連結文件標題 |
+| `transform` | `{origin, basisX, basisY, basisZ}`＝`RevitLinkInstance.GetTotalTransform()`（連結文件座標→主模型座標；英呎）。連結元件的 `transform`／幾何若是連結座標要套這個 |
+| `visibility` | `byHostView`（連結元件依**主視圖**的 View Range）／`byLinkView`（依**連結視圖**）／`custom`（API 讀不到分項）／`none`（此視圖沒有此連結的覆寫，Revit 預設依主視圖）／`unsupported`（視圖不支援連結覆寫）／`error:…` |
+| `overridesFrom` | `instance`／`type`／`none`：`View.GetLinkOverrides` 用實例 id 還是連結類型 id 取到設定（實例沒覆寫時再試類型） |
+| `linkedViewId`、`linkedViewName`、`linkedViewType` | 連結視圖（連結文件內的視圖）；無則省略 |
+| `viewRangeSource` | `host`＝連結元件依主視圖範圍，`viewRange` 就是 `view.viewRange`；`linkedView`＝依連結視圖，`viewRange` 為其 View Range；`unknown`＝`custom` 且無有效連結視圖 |
+| `viewRange` | 同 `view.viewRange` 格式；`linkedView` 時每個平面多 `hostAbsFt`／`hostAbsMm`＝連結視圖的絕對高度（`absFt`，連結座標）經 transform 轉回**主模型高度**；網頁以 `hostAbs*` 切連結元件。`levelElevFt／absFt` 仍是連結文件座標 |
+| `elementCount` | 此視圖匯出的元件中屬於此連結者（`elements[].link.id` 相同）的數量 |
+| `note` | 例外情況說明（Custom、連結視圖非平面、GetTotalTransform 失敗…） |
+
+API 查證（Revit 2024，`Nice3point.Revit.Api.RevitAPI 2024.0.0` 的 `RevitAPI.xml`）：`View.GetLinkOverrides(ElementId linkId)`（linkId 可為 `RevitLinkInstance` 或 `RevitLinkType`；實例無覆寫回 null；視圖不支援丟 `InvalidOperationException`）、`RevitLinkGraphicsSettings.LinkVisibilityType`（`LinkVisibility`：`ByHostView`／`ByLinkView`，文件另提到 `Custom`「不支援經 API 設定」）、`RevitLinkGraphicsSettings.LinkedViewId`、`RevitLinkInstance.GetLinkDocument()`、`Instance.GetTotalTransform()`。**實機行為（`custom` 讀回、實例與類型哪個有設定）：未驗證**，以匯出的 `overridesFrom`／`visibility` 為準。
+
+**0.2.0 實匯的 24 個連結 Plan Region 判讀**：每個元件的 `link` 都來自 `ElementNode.LinkInstanceId`（RevitAPI.xml：「The Id of the link instance for the element」），`OnLinkBegin／OnLinkEnd` 只維護座標堆疊、不影響元件的 link 歸屬，所以不是「link 狀態沒清乾淨」；6 個連結各剛好 4 個 Plan Region（另各 1 個無類別、uid 也為空的元件），分布與連結一致。結論：它們是連結文件自己的 Plan Region 元件在 `OnElementBegin2D` 被回報（沒有線條），0.3.0 以 `planRegions[].source="link"` 輸出並用 `docTitle`／`ownerView` 標示所屬連結視圖。為什麼它們的 `UniqueId` 是空字串：未查證。
 
 ## 7. `lines[]`（折線）
 
@@ -169,7 +199,7 @@ key＝`PatternId`（`LinePatternElement` 的 ElementId.Value）。
 |---|---|---|
 | `ping` | — | `{pong, exporter, version, schemaVersion, revit, revitBuild, document, time}` |
 | `list_sheets` | — | `{document, count, sheets:[{sheetNumber, name, uniqueId, id, isPlaceholder, viewports:[{viewportId, viewId, viewUniqueId, viewName, viewType, scale, sheetBox:{center,min,max}}]}]}` |
-| `export_view_2d` | `viewId`（long）或 `viewUniqueId`；`outPath`（絕對路徑，.json）；選用 `selfTessellate`、`arcTolerance`、`includeGeometricObjects`、`includeAnnotations`、`includePatternLines`、`includeFaces`、`forceDisplayStyle`（`Wireframe`／`HLR`…）；選用覆寫 `viewRange`、`section`（見 §16） | `{outPath, bytes, schemaVersion, view, elements, polylines, segments, texts, fills, faceEdges, errors, depthSpanFeet, linesByCategory, linesByClass, callbacks, errorSamples, warnings, usedTempView, overrideLog, viewRange, sectionBox, fillPatterns, planRegions, familyInstances, elapsedMs}`（`planRegions`＝輸出的 Plan Region 數；`familyInstances`＝帶 `transform` 的元件數） |
+| `export_view_2d` | `viewId`（long）或 `viewUniqueId`；`outPath`（絕對路徑，.json）；選用 `selfTessellate`、`arcTolerance`、`includeGeometricObjects`、`includeAnnotations`、`includePatternLines`、`includeFaces`、`forceDisplayStyle`（`Wireframe`／`HLR`…）；選用覆寫 `viewRange`、`section`（見 §16） | `{outPath, bytes, schemaVersion, view, elements, polylines, segments, texts, fills, faceEdges, errors, depthSpanFeet, linesByCategory, linesByClass, callbacks, errorSamples, warnings, usedTempView, overrideLog, viewRange, sectionBox, fillPatterns, planRegions, planRegionsFromLinks, links, familyInstances, elapsedMs}`（`planRegions`＝輸出的 Plan Region 數；`planRegionsFromLinks`＝其中來自連結模型者；`links`＝`links[]` 筆數；`familyInstances`＝帶 `transform` 的元件數） |
 | `export_sheet_2d` | （D4 預留） | 目前回錯誤，要求改用 `list_sheets` ＋ 逐視埠 `export_view_2d` |
 
 `sheetBox`（`Viewport.GetBoxCenter／GetBoxOutline`，圖紙座標英呎）是 D4 網頁依視埠組合圖紙所需。
@@ -195,6 +225,7 @@ key＝`PatternId`（`LinePatternElement` 的 ElementId.Value）。
 7. 大視圖效能與記憶體。
 8. 回呼內元件歸屬（tag 文字錯位）。
 9. §15、§16 的所有項目（線寬單位、半色調推定、填充圖樣來源、臨時視圖覆寫流程）。
+11. **0.3.0**：`GetLinkOverrides` 對實例／類型的實際行為與 `Custom` 讀回；連結視圖 View Range 轉主模型高度（只對平移＋繞 Z 旋轉的 transform 正確）；連結 Plan Region 的 Sketch 邊界；`uidSynthetic` 實際筆數；Plan Region 各自 View Range 仍拿不到（§6.1 替代方案）。
 10. **0.2.0**：`Plan Region` 的邊界（Sketch 是否有值）與 View Range（API 無法取得，見 §6.1）；`GetTotalTransform` 是否已含鏡射；族群符號實際一致率（§17）。
 
 ## 15. 線寬／線型／顏色／半色調／填充：API 拿得到與拿不到（2026-12-08 22:34 加嚴需求）

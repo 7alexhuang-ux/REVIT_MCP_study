@@ -61,6 +61,9 @@ namespace RevitDrawingExport.Core
         public double OffsetFt;
         public bool HasAbs;
         public double AbsFt;
+        /// <summary>0.3.0：連結視圖的 View Range 轉回「主模型座標」後的絕對高度（link 的 Transform 套用到 AbsFt）；只有連結視圖的 View Range 才有。</summary>
+        public bool HasHostAbs;
+        public double HostAbsFt;
     }
 
     public sealed class ViewRangeRec
@@ -93,6 +96,13 @@ namespace RevitDrawingExport.Core
         public long LinkInstanceId = -1;
         public string LinkInstanceUid;
         public string LinkName;
+        /// <summary>0.3.0：元件所在文件的標題（主模型或連結文件）。</summary>
+        public string DocTitle;
+        /// <summary>0.3.0：Element.UniqueId 讀不到（空字串）或元件取不到時，uid 改填合成值 "&lt;連結實例uid或host&gt;#&lt;id&gt;"，並標 true。</summary>
+        public bool UidSynthetic;
+        /// <summary>0.3.0：視圖專屬元件（OwnerViewId 有效）所屬的視圖；連結元件指的是連結文件內的視圖。</summary>
+        public long OwnerViewId = -1;
+        public string OwnerViewName, OwnerViewType;
         /// <summary>類別在物件樣式的切面／投影線寬筆號（1–16），未取得為 -1。</summary>
         public int CatCutPen = -1, CatProjPen = -1;
         /// <summary>此元件在本視圖是否半色調（元件覆寫／類別覆寫／過濾器覆寫任一為 true）。</summary>
@@ -140,8 +150,42 @@ namespace RevitDrawingExport.Core
         /// <summary>解析後的 View Range；null＝沒有可靠作法取得。</summary>
         public ViewRangeRec ViewRange;
         public string ViewRangeNote;
+        /// <summary>0.3.0：host＝主模型的 Plan Region；link＝來自連結模型（邊界已用連結 Transform 轉回主模型座標）。</summary>
+        public string Source = "host";
+        /// <summary>0.3.0：link 來源才有——linkedView＝由連結視圖（GetLinkOverrides 的 LinkedViewId）收集；exportElement＝由匯出回呼實際出現的連結元件反查。</summary>
+        public string Via;
+        public bool UidSynthetic;
+        public long LinkInstanceId = -1;
+        public string LinkInstanceUid, LinkName, DocTitle;
+        /// <summary>Plan Region 所屬視圖（OwnerViewId）；link 來源指連結文件內的視圖。</summary>
+        public long OwnerViewId = -1;
+        public string OwnerViewName;
+        /// <summary>PLAN_REGION_VIEW_RANGE 參數的額外探查（0.3.0）。</summary>
+        public bool VrHasValue, VrReadOnly;
+        public string VrDataType;
         /// <summary>實例上全部參數（名稱→值字串），供實機探查。</summary>
         public List<string[]> Params = new List<string[]>();
+    }
+
+    /// <summary>0.3.0：主模型中的一個 RevitLinkInstance，以及它在此視圖的顯示設定與（連結視圖的）View Range。</summary>
+    public sealed class LinkRec
+    {
+        public long Id;
+        public string Uid, Name, TypeName, DocTitle;
+        public bool Loaded;
+        public Vec3 Origin, BasisX, BasisY, BasisZ;
+        /// <summary>byHostView｜byLinkView｜custom｜none（此視圖沒有任何覆寫）｜unsupported（視圖不支援連結覆寫）｜error:…</summary>
+        public string Visibility = "none";
+        /// <summary>instance｜type｜none：GetLinkOverrides 是用實例還是連結類型 id 取到設定。</summary>
+        public string OverridesFrom = "none";
+        public long LinkedViewId = -1;
+        public string LinkedViewName, LinkedViewType;
+        /// <summary>host＝連結元件依主視圖的 View Range 切（viewRange 即主視圖的）；linkedView＝依連結視圖的 View Range（已轉主模型高度）；unknown＝custom 且沒有連結視圖。</summary>
+        public string ViewRangeSource = "host";
+        public ViewRangeRec ViewRange;
+        /// <summary>在此視圖匯出的元件中，屬於這個連結的元件數。</summary>
+        public int ElementCount;
+        public string Note;
     }
 
     /// <summary>前景／背景填充圖樣（FillPatternElement 的 ElementId.Value，-1＝無）與顏色。</summary>
@@ -277,8 +321,9 @@ namespace RevitDrawingExport.Core
         public Dictionary<long, PatternRec> Patterns = new Dictionary<long, PatternRec>();
         public Dictionary<long, FillPatternRec> FillPatterns = new Dictionary<long, FillPatternRec>();
         public List<PlanRegionRec> PlanRegions = new List<PlanRegionRec>();
+        public List<LinkRec> Links = new List<LinkRec>();
         public ExportStats Stats = new ExportStats();
-        public string Exporter = "RevitDrawingExport 0.2.0";
+        public string Exporter = "RevitDrawingExport 0.3.0";
         public string RevitVersion;
         public string ExportedAtUtc;
     }
@@ -397,6 +442,14 @@ namespace RevitDrawingExport.Core
                 {
                     w.WriteStartObject();
                     Prop(w, "i", e.Index); Prop(w, "id", e.Id); Prop(w, "uid", e.Uid);
+                    if (e.UidSynthetic) Prop(w, "uidSynthetic", true);
+                    Prop(w, "docTitle", e.DocTitle);
+                    if (e.OwnerViewId >= 0)
+                    {
+                        w.WritePropertyName("ownerView"); w.WriteStartObject();
+                        Prop(w, "id", e.OwnerViewId); Prop(w, "name", e.OwnerViewName); Prop(w, "viewType", e.OwnerViewType);
+                        w.WriteEndObject();
+                    }
                     Prop(w, "cat", e.Cat); Prop(w, "bic", e.Bic); Prop(w, "fam", e.Family); Prop(w, "type", e.Type);
                     if (e.IsAnnotation) Prop(w, "anno", true);
                     if (e.CatCutPen >= 0) Prop(w, "cutPen", e.CatCutPen);
@@ -442,6 +495,11 @@ namespace RevitDrawingExport.Core
                 // plan regions
                 w.WritePropertyName("planRegions"); w.WriteStartArray();
                 foreach (var pr in d.PlanRegions) WritePlanRegion(w, pr);
+                w.WriteEndArray();
+
+                // links（0.3.0）
+                w.WritePropertyName("links"); w.WriteStartArray();
+                foreach (var lk in d.Links) WriteLink(w, lk);
                 w.WriteEndArray();
 
                 // lines
@@ -537,6 +595,11 @@ namespace RevitDrawingExport.Core
         {
             w.WriteStartObject();
             Prop(w, "id", pr.Id); Prop(w, "uid", pr.Uid); Prop(w, "name", pr.Name);
+            Prop(w, "source", pr.Source); Prop(w, "docTitle", pr.DocTitle);
+            if (pr.UidSynthetic) Prop(w, "uidSynthetic", true);
+            if (pr.Via != null) Prop(w, "via", pr.Via);
+            if (pr.LinkInstanceId >= 0) { Prop(w, "linkInstanceId", pr.LinkInstanceId); Prop(w, "linkInstanceUid", pr.LinkInstanceUid); Prop(w, "linkName", pr.LinkName); }
+            if (pr.OwnerViewId >= 0) { Prop(w, "ownerViewId", pr.OwnerViewId); Prop(w, "ownerViewName", pr.OwnerViewName); }
             Prop(w, "boundarySource", pr.BoundarySource);
             if (pr.BoundaryApprox) Prop(w, "boundaryApprox", true);
             if (!double.IsNaN(pr.SketchZ)) { w.WritePropertyName("sketchZFt"); WriteNum(w, pr.SketchZ, 6); }
@@ -550,6 +613,7 @@ namespace RevitDrawingExport.Core
             Prop(w, "storage", pr.VrStorage); Prop(w, "asString", pr.VrString); Prop(w, "asValueString", pr.VrValueString);
             if (pr.VrElementId >= 0) Prop(w, "asElementId", pr.VrElementId);
             if (pr.VrInteger != int.MinValue) Prop(w, "asInteger", pr.VrInteger);
+            Prop(w, "hasValue", pr.VrHasValue); Prop(w, "readOnly", pr.VrReadOnly); Prop(w, "dataType", pr.VrDataType);
             w.WriteEndObject();
             w.WritePropertyName("viewRange");
             if (pr.ViewRange == null) w.WriteNull(); else WriteViewRange(w, pr.ViewRange);
@@ -573,8 +637,27 @@ namespace RevitDrawingExport.Core
                 w.WritePropertyName("offsetFt"); WriteNum(w, p.OffsetFt, 6);
                 w.WritePropertyName("offsetMm"); WriteNum(w, p.OffsetFt * PaperMm.MmPerFoot, 2);
                 if (p.HasAbs) { w.WritePropertyName("absFt"); WriteNum(w, p.AbsFt, 6); w.WritePropertyName("absMm"); WriteNum(w, p.AbsFt * PaperMm.MmPerFoot, 2); }
+                if (p.HasHostAbs) { w.WritePropertyName("hostAbsFt"); WriteNum(w, p.HostAbsFt, 6); w.WritePropertyName("hostAbsMm"); WriteNum(w, p.HostAbsFt * PaperMm.MmPerFoot, 2); }
                 w.WriteEndObject();
             }
+            w.WriteEndObject();
+        }
+
+        private static void WriteLink(JsonWriter w, LinkRec lk)
+        {
+            w.WriteStartObject();
+            Prop(w, "id", lk.Id); Prop(w, "uid", lk.Uid); Prop(w, "name", lk.Name); Prop(w, "typeName", lk.TypeName);
+            Prop(w, "docTitle", lk.DocTitle); Prop(w, "loaded", lk.Loaded);
+            w.WritePropertyName("transform"); w.WriteStartObject();
+            PropVec(w, "origin", lk.Origin); PropVec(w, "basisX", lk.BasisX); PropVec(w, "basisY", lk.BasisY); PropVec(w, "basisZ", lk.BasisZ);
+            w.WriteEndObject();
+            Prop(w, "visibility", lk.Visibility); Prop(w, "overridesFrom", lk.OverridesFrom);
+            if (lk.LinkedViewId >= 0) { Prop(w, "linkedViewId", lk.LinkedViewId); Prop(w, "linkedViewName", lk.LinkedViewName); Prop(w, "linkedViewType", lk.LinkedViewType); }
+            Prop(w, "viewRangeSource", lk.ViewRangeSource);
+            w.WritePropertyName("viewRange");
+            if (lk.ViewRange == null) w.WriteNull(); else WriteViewRange(w, lk.ViewRange);
+            Prop(w, "elementCount", lk.ElementCount);
+            Prop(w, "note", lk.Note);
             w.WriteEndObject();
         }
 

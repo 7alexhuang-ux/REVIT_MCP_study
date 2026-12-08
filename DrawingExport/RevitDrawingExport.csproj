@@ -10,6 +10,7 @@
     <DeployAddin>false</DeployAddin>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <LangVersion>latest</LangVersion>
+    <CodePage>65001</CodePage>
     <Nullable>disable</Nullable>
     <Configurations>
       Debug.R22;Debug.R23;Debug.R24;Debug.R25;Debug.R26;

@@ -123,6 +123,9 @@ namespace RevitDrawingExport.Export
             }
             // Plan Region 屬於來源視圖（臨時複製視圖不一定帶 plan region），一律從來源視圖讀
             if (source is ViewPlan) PlanRegionReader.Read(doc, source, frame, ctx.Data);
+            // 0.3.0：連結模型的顯示設定（links[]）與連結 Plan Region；用來源視圖的 GetLinkOverrides
+            try { LinkReader.Read(doc, source, frame, ctx.Data); }
+            catch (Exception ex) { ctx.Data.Stats.Warnings.Add("links 讀取失敗：" + ex.GetType().Name + " " + ex.Message); }
             bytes = 0;
             if (!string.IsNullOrEmpty(outPath))
             {

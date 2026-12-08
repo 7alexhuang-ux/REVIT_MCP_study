@@ -120,12 +120,14 @@ namespace RevitDrawingExport.Export
             if (_elemIndex.TryGetValue(key, out idx)) return idx;
 
             var rec = new ElementRec { Index = Data.Elements.Count, Id = id };
+            try { rec.DocTitle = doc.Title; } catch { }
             try
             {
                 Element e = doc.GetElement(n.ElementId);
                 if (e != null)
                 {
                     rec.Uid = e.UniqueId;
+                    try { NoteOwnerView(doc, e, rec); } catch { }
                     Category cat = e.Category;
                     if (cat != null)
                     {
@@ -168,10 +170,36 @@ namespace RevitDrawingExport.Export
                 }
                 catch { }
             }
+            // 0.3.0：UniqueId 讀不到（實匯：連結模型的 Plan Region 為空字串）時填合成值，避免 uid 為空；標 uidSynthetic
+            if (string.IsNullOrEmpty(rec.Uid))
+            {
+                rec.Uid = (rec.LinkInstanceUid ?? "host") + "#" + id;
+                rec.UidSynthetic = true;
+            }
             Data.Elements.Add(rec);
             _elemIndex[key] = rec.Index;
             Data.Stats.Elements = Data.Elements.Count;
             return rec.Index;
+        }
+
+        private readonly Dictionary<string, string[]> _viewInfoCache = new Dictionary<string, string[]>();
+
+        /// <summary>視圖專屬元件（OwnerViewId 有效）記下所屬視圖；連結元件查的是連結文件內的視圖。</summary>
+        private void NoteOwnerView(Document doc, Element e, ElementRec rec)
+        {
+            var oid = e.OwnerViewId;
+            if (oid == null || oid.Value <= 0) return;
+            rec.OwnerViewId = oid.Value;
+            string k = doc.GetHashCode() + ":" + oid.Value;
+            string[] vi;
+            if (!_viewInfoCache.TryGetValue(k, out vi))
+            {
+                vi = new string[2];
+                var v = doc.GetElement(oid) as View;
+                if (v != null) { vi[0] = v.Name; vi[1] = v.ViewType.ToString(); }
+                _viewInfoCache[k] = vi;
+            }
+            rec.OwnerViewName = vi[0]; rec.OwnerViewType = vi[1];
         }
 
         /// <summary>FamilyInstance 放置變換（模型座標，英呎）。連結模型內的實例為連結文件座標，需搭配 link 欄位。</summary>
@@ -402,6 +430,9 @@ namespace RevitDrawingExport.Export
             try { LineClassifier.Run(Data); } catch (Exception ex) { Fail("Classify", ex); }
             try { FillResolver.Apply(Data); } catch (Exception ex) { Fail("FillResolve", ex); }
             AddApiGapWarnings();
+            int syn = 0;
+            foreach (var el in Data.Elements) if (el.UidSynthetic) syn++;
+            if (syn > 0) Data.Stats.Warnings.Add("uid: " + syn + " 個元件的 Element.UniqueId 讀不到（空字串），uid 改填合成值 <連結實例uid|host>#<id> 並標 uidSynthetic；這些元件無法用 uid 與 3D 對應。");
         }
 
         private void AddApiGapWarnings()
