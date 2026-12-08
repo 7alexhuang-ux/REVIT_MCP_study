@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.7.13";
+        public const string Version = "0.7.14";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -286,7 +286,24 @@ namespace RevitDrawingExport.Server
             }
             if (p.TryGetValue("diagCurves", out t) && t.Type != JTokenType.Null) opt.DiagCurves = t.Value<bool>();
             // 0.7.13：沒有任何曲線的實體族群實例（家具、燈具、設備、柱…）也取實體平面輪廓（預設 false，行為同 0.7.12）
-            if (p.TryGetValue("footprintForNoCurves", out t) && t.Type != JTokenType.Null) opt.FootprintForNoCurves = t.Value<bool>();
+            // 0.7.14：footprintCategories＝類別名陣列（BuiltInCategory 名或顯示名，如 ["Furniture","Specialty Equipment"]）→ 只對這些類別開啟（並自動開啟本功能）；
+            // 字串 "all"＝全部類別；空陣列＝關閉。舊布林值 footprintForNoCurves:true（沒給 footprintCategories）＝全部類別（相容）；footprintForNoCurves:false 一律關閉。
+            bool? fpFlag = null;
+            if (p.TryGetValue("footprintForNoCurves", out t) && t.Type != JTokenType.Null) fpFlag = t.Value<bool>();
+            if (p.TryGetValue("footprintCategories", out t) && t.Type != JTokenType.Null)
+            {
+                if (t is JArray fa)
+                {
+                    var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var x in fa) { var sx = x.Value<string>(); if (!string.IsNullOrWhiteSpace(sx)) set.Add(sx.Trim()); }
+                    if (set.Count > 0) { opt.FootprintNoCurveCategories = set; opt.FootprintForNoCurves = true; }
+                    else opt.FootprintForNoCurves = false;
+                }
+                else if (string.Equals(t.Value<string>(), "all", StringComparison.OrdinalIgnoreCase)) { opt.FootprintNoCurveCategories = null; opt.FootprintForNoCurves = true; }
+                else throw new ArgumentException("footprintCategories 必須是類別名陣列（例 [\"Furniture\",\"Specialty Equipment\"]）或 \"all\"");
+                if (fpFlag == false) opt.FootprintForNoCurves = false;
+            }
+            else if (fpFlag.HasValue) { opt.FootprintForNoCurves = fpFlag.Value; opt.FootprintNoCurveCategories = null; }
             // 0.7.1：dropAboveCutCategories＝BuiltInCategory 名陣列（預設 ["OST_Planting"]；給空陣列＝不過濾）
             if (p.TryGetValue("dropAboveCutCategories", out t) && t is JArray da)
             {
@@ -314,6 +331,7 @@ namespace RevitDrawingExport.Server
             if (p.TryGetValue("maxSeconds", out t) && t.Type != JTokenType.Null) po.MaxSeconds = t.Value<double>();
             if (p.TryGetValue("maxProbes", out t) && t.Type != JTokenType.Null) po.MaxProbes = t.Value<int>();
             if (p.TryGetValue("batchPerSite", out t) && t.Type != JTokenType.Null) po.BatchPerSite = t.Value<int>();
+            if (p.TryGetValue("hideBlockers", out t) && t.Type != JTokenType.Null) po.HideBlockers = t.Value<bool>();
             if (po.StepFt < 0.02 || po.FineStepFt < 0.005) throw new ArgumentException("stepFt／fineStepFt 太小（最小 0.02／0.005 英呎）");
             if (po.MaxSeconds < 10 || po.MaxSeconds > 3600) throw new ArgumentException("maxSeconds 必須在 10–3600 之間");
             if (po.MaxProbes < 10) throw new ArgumentException("maxProbes 太小（最小 10）");

@@ -16,6 +16,9 @@
 #        inside Plan Regions are filtered with the region's cut plane / bottom instead of the main view's.
 # 0.7.13: -FootprintForNoCurves = instances that have NO curves at all (furniture, lighting, equipment, columns... solid-only families) also get the solid footprint,
 #         whatever their category (add-in default off). Compare stats.coverage (printed below) with and without it.
+# 0.7.14: -FootprintCategories Furniture,"Specialty Equipment" = only those categories get the no-curves footprint (BuiltInCategory or display names, case-insensitive;
+#         "all" = every category = old -FootprintForNoCurves). Review of 0.7.13: all categories made ALL recall 55.8 -> 10.8 / extra 3.1 -> 24.7, so name the categories.
+#         Then: python DrawingExport/tools\check_footprint_categories.py <base_cmp.json> <fp_cmp.json> --categories Furniture "Specialty Equipment"
 # Equivalent raw curl (one line each):
 #   curl.exe -s -X POST http://127.0.0.1:8973/ -H "Content-Type: application/json" -d "{\"CommandName\":\"ping\",\"Parameters\":{},\"RequestId\":\"1\"}"
 #   curl.exe -s -X POST http://127.0.0.1:8973/ -H "Content-Type: application/json" --data-binary "@body_symbols.json"
@@ -32,12 +35,15 @@ param(
     [switch]$SolidFootprints,
     [switch]$NoSolidFootprints,
     [switch]$FootprintForNoCurves,
+    [string[]]$FootprintCategories = @(),
     [string[]]$SolidFootprintCategories = @(),
     [string]$ProbeJson = "",
     [switch]$SkipRevitExport,
     [switch]$DryRun
 )
 $ErrorActionPreference = "Stop"
+# pwsh -File passes -FootprintCategories Furniture,"Specialty Equipment" as ONE string; split on commas so both call styles work
+$FootprintCategories = @($FootprintCategories | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $url = "http://127.0.0.1:$Port/"
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -90,7 +96,9 @@ if ($ProbeJson) {
     }
     if ($ranges.Count -gt 0) { $p.planRegionRanges = $ranges; Write-Host ("planRegionRanges from " + $ProbeJson + ": " + ($ranges | ConvertTo-Json -Compress)) }
 }
-if ($FootprintForNoCurves) { $p.footprintForNoCurves = $true }
+if ($FootprintCategories.Count -eq 1 -and $FootprintCategories[0].ToLower() -eq "all") { $p.footprintCategories = "all" }
+elseif ($FootprintCategories.Count -gt 0) { $p.footprintCategories = @($FootprintCategories) }
+elseif ($FootprintForNoCurves) { $p.footprintForNoCurves = $true }
 if ($Categories.Count -gt 0) { $p.categories = $Categories }
 $r2 = Send-Command "export_family_symbols" $p (Join-Path $OutDir "body_symbols.json")
 if ($r2) {
@@ -101,7 +109,7 @@ if ($r2) {
     if ($cv) {
         Write-Host ("  coverage: familyInstancesTotal=" + $cv.familyInstancesTotal + " used=" + $cv.used + " (host " + $cv.usedHost + ", linked " + $cv.usedLinked + "); host view elements=" + $cv.hostViewElements + " of which FamilyInstance=" + $cv.hostFamilyInstances + ", not FamilyInstance=" + $cv.hostNotFamilyInstanceTotal)
         Write-Host ("  coverage.notUsedByReason: " + ($cv.notUsedByReason | ConvertTo-Json -Compress -Depth 4))
-        Write-Host ("  coverage.footprintForNoCurvesInstances=" + $cv.footprintForNoCurvesInstances + " (enabled=" + $cv.footprintForNoCurvesEnabled + ")")
+        Write-Host ("  coverage.footprintForNoCurvesInstances=" + $cv.footprintForNoCurvesInstances + " (enabled=" + $cv.footprintForNoCurvesEnabled + ", categories=" + ($cv.footprintCategories -join ",") + ", all=" + $cv.footprintCategoriesAll + ")")
     }
 }
 

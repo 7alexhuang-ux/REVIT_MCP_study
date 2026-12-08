@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check_tag_symbols.py（0.7.13）
+"""check_tag_symbols.py（0.7.13；0.7.14 增 E 項）
 
 核對 export_tag_symbols 的輸出與 export_view_2d（同一視圖）是否互相吻合（主線部署 0.7.13 後用）：
   A. 數量：symbols 的標籤類型數＝export_view_2d 裡標籤元件（bic 結尾 Tags，例如 OST_WindowTags）的不同標籤類型數；
@@ -7,6 +7,7 @@
   B. 貼回：每個標籤實例用 symbols[type].lines，以 originUv＋旋轉貼回視圖座標，每條符號線要在匯出圖面「同標籤元件」的線裡找得到
      （頂點到匯出折線的最短距離 <= --tol-ft），比例要求 >= --min-ratio（預設 0.95）。同時印「匯出圖面有、符號沒有」的線數（引線或未收的線）。
   C. 形狀摘要：每個標籤類型印線數、外框（公尺）、leaderMode；有 tags.json 的 bbox 時，核對符號外框落在 bbox 內（引線只會讓 bbox 變大）。
+  E. （0.7.14）共識模式類型（全部標籤有引線，如 Wall Tag）的 variants 數不得超過 max(2, 參考實例數/5)（共識過濾要在分群之前；0.7.13 離線資料 Wall Tag 26 個實例碎成 11 群，各群線數 4／6／8／11）。
   D. 不是矩形的標籤：列出線數 != 4 或頂點不是軸向矩形者（窗標籤應為菱形：4 條斜線）。
 
 用法：
@@ -252,6 +253,25 @@ def main():
                 print("            符號外框%s export_tags.bbox（標籤 %s）" % ("落在" if inside else "超出", t["id"]))
                 if not inside:
                     ok = False
+    # E. 0.7.14：共識模式（全部標籤都有引線，例如 Wall Tag）的 variants 要在共識過濾之後才分群。
+    #    0.7.13 的失敗特徵：引線不同讓同型碎成很多群（離線 Wall Tag 26 實例→11 群）。外掛輸出才有 variants；--selftest 合成檔沒有，略過。
+    print("E. 共識模式的 variants（分群在共識過濾之後）：")
+    any_e = False
+    for k, sym in sorted(ts["symbols"].items(), key=lambda kv: int(kv[0])):
+        if sym.get("leaderMode") != "consensus" or "variants" not in sym:
+            continue
+        any_e = True
+        nv, nref = len(sym["variants"]), sym.get("referenceInstances", 0)
+        sizes = [v.get("instances", 0) for v in sym["variants"]]
+        counts = sorted({v.get("lineCount") for v in sym["variants"]})
+        bad_e = nref >= 3 and nv > max(2, -(-nref // 5))
+        print("   %-8s %-12s variants=%d 參考實例=%d 各群實例數=%s 各群線數=%s %s" % (k, sym.get("typeName"), nv, nref, sizes, counts, "FAIL（群數 > max(2, 參考實例/5)：引線讓同型碎成多群，共識過濾沒生效）" if bad_e else "OK"))
+        if bad_e:
+            ok = False
+        if "linesBeforeConsensus" in sym:
+            print("            共識過濾前每實例線數 %s → 符號 %d 條（參考實例 %s）" % (sym["linesBeforeConsensus"][:8], len(sym.get("lines", [])), sym.get("consensusReferenceTagId")))
+    if not any_e:
+        print("   （沒有 consensus 類型或沒有 variants 欄位——selftest 合成檔不含；外掛輸出請確認）")
     print("結果：", "全部通過" if ok else "有未通過項")
     return 0 if ok else 1
 

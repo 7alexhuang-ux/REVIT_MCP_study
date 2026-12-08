@@ -49,6 +49,12 @@ namespace RevitDrawingExport.Export
         /// 風險：0.7.1 實測對全部類別開輪廓會多出柱、Site、豎框的線（extra 3.2%→15.7%）；本選項只作用於「本來完全沒有符號」的實例，不會動已有曲線者，但輪廓仍可能與 Revit 的切面＋投影不同。
         /// </summary>
         public bool FootprintForNoCurves;
+        /// <summary>
+        /// 0.7.14：<see cref="FootprintForNoCurves"/> 只作用於這些類別（BuiltInCategory 名或顯示名，不分大小寫，OST_ 前綴與空白可省；比對見 <see cref="Core.FootprintCategoryMath"/>）；
+        /// null＝全部類別（舊版布林值 true 的行為）。0.7.13 審查實測整包開啟時 ALL recall 55.8→10.8、extra 3.1→24.7
+        /// （豎框 27.2、結構柱 34.2、柱 20.3、Site 85.5），只有 Furniture（recall 100／extra 0）與 Specialty Equipment 受益，所以建議只開這兩類。
+        /// </summary>
+        public HashSet<string> FootprintNoCurveCategories;
     }
 
     public sealed class RegionRangeSpec
@@ -397,6 +403,8 @@ namespace RevitDrawingExport.Export
                 notUsedByReason = reasonAll,
                 footprintForNoCurvesInstances = recs.Count(x => x.FootprintForNoCurvesUsed),
                 footprintForNoCurvesEnabled = opt.FootprintForNoCurves,
+                footprintCategories = opt.FootprintForNoCurves ? Core.FootprintCategoryMath.Describe(opt.FootprintNoCurveCategories) : null,
+                footprintCategoriesAll = opt.FootprintForNoCurves && opt.FootprintNoCurveCategories == null,
             };
             var stats = new
             {
@@ -428,7 +436,7 @@ namespace RevitDrawingExport.Export
             {
                 schema = "revit-family-symbols-direct", version = 1, units = "feet", exporter,
                 exportedAtUtc = DateTime.UtcNow.ToString("o"), view = info,
-                options = new { categories = opt.Categories == null ? null : opt.Categories.ToArray(), opt.IncludeLinks, opt.IncludeHiddenSubcategories, tolMm = opt.TolMm, opt.IncludeSolidFootprints, solidFootprintCategories = opt.SolidFootprintCategories == null ? null : opt.SolidFootprintCategories.ToArray(), planRegionRanges = opt.PlanRegionRanges.Select(x => new { id = x.Id, cutFt = x.CutFt, bottomFt = x.BottomFt }).ToArray(), opt.DiagCurves, dropAboveCutCategories = opt.DropAboveCutCategories == null ? null : opt.DropAboveCutCategories.ToArray(), footprintForNoCurves = opt.FootprintForNoCurves },
+                options = new { categories = opt.Categories == null ? null : opt.Categories.ToArray(), opt.IncludeLinks, opt.IncludeHiddenSubcategories, tolMm = opt.TolMm, opt.IncludeSolidFootprints, solidFootprintCategories = opt.SolidFootprintCategories == null ? null : opt.SolidFootprintCategories.ToArray(), planRegionRanges = opt.PlanRegionRanges.Select(x => new { id = x.Id, cutFt = x.CutFt, bottomFt = x.BottomFt }).ToArray(), opt.DiagCurves, dropAboveCutCategories = opt.DropAboveCutCategories == null ? null : opt.DropAboveCutCategories.ToArray(), footprintForNoCurves = opt.FootprintForNoCurves, footprintCategories = opt.FootprintForNoCurves ? Core.FootprintCategoryMath.Describe(opt.FootprintNoCurveCategories) : null },
                 linePatterns = patObj, stats, warnings, symbols = typeOut, instances = instOut,
             };
             var pack1 = new
@@ -649,7 +657,7 @@ namespace RevitDrawingExport.Export
                 // 0.7.2：只對 SolidFootprintCategories 的類別做（預設門＋衛浴）；實例若在有給 View Range 的 Plan Region 內，z 篩選改用該區域的剖切面／下緣
                 // 0.7.13：footprintForNoCurves＝完全沒有曲線的實例不論類別都取實體輪廓
                 bool catWantsFootprint = opt.IncludeSolidFootprints && (opt.SolidFootprintCategories == null || (r.Bic != null && opt.SolidFootprintCategories.Contains(r.Bic)));
-                bool noCurveFallback = opt.FootprintForNoCurves && r.Sym.Count == 0 && !catWantsFootprint;
+                bool noCurveFallback = opt.FootprintForNoCurves && r.Sym.Count == 0 && !catWantsFootprint && Core.FootprintCategoryMath.Matches(opt.FootprintNoCurveCategories, r.Bic, r.Category);
                 if (cs.SolidList.Count > 0 && (catWantsFootprint || noCurveFallback))
                 {
                     if (noCurveFallback) r.FootprintForNoCurvesUsed = true;

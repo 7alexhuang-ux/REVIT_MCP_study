@@ -34,6 +34,11 @@ namespace RevitDrawingExport.Export
         public int MaxProbes = 1000;
         /// <summary>0.7.1：每個據點（對照組／各區域）一批最多同時放幾個探針（預設 12）。每批放完量測就刪掉，再放下一批；點位只需要這麼多。</summary>
         public int BatchPerSite = 12;
+        /// <summary>
+        /// 0.7.14：true＝空地不足（一批放不滿）的據點，不再被「視圖內既有元件外框」擋住：放寬占用判斷選點，並在 TransactionGroup 內的一個 Transaction
+        /// 用 View.HideElements 暫時隱藏與探針重疊的元件再量；整個 TransactionGroup 結束時 RollBack，文件不留任何修改（結果的 hideBlockers 記錄隱藏數與還原核對）。預設 false。
+        /// </summary>
+        public bool HideBlockers;
     }
 
     /// <summary>
@@ -69,6 +74,9 @@ namespace RevitDrawingExport.Export
             public string Note;
             /// <summary>0.7.13：找不到空地時的原因統計（格點數、被各條件濾掉的點數、擋住的元件前幾名）；有候選時也附，方便對照。</summary>
             public Dictionary<string, object> Reason;
+            /// <summary>0.7.14：hideBlockers 時要暫時隱藏的元件 id（與本據點探針重疊者）與其標籤「類別#id」。</summary>
+            public HashSet<long> HideIds = new HashSet<long>();
+            public List<string> HideLabels = new List<string>();
         }
 
         private sealed class Probe
@@ -243,6 +251,38 @@ namespace RevitDrawingExport.Export
                 PickPoints(s, null, regions.Select(x => x.Loops).ToList(), needPts, opt, occ, inCrop, new[] { cx, cy });
                 sites.Insert(0, s);
             }
+            // 0.7.14：hideBlockers——空地不足的據點放寬占用判斷再選點，記下與探針重疊的全部元件（TransactionGroup 內暫時隱藏，結束 RollBack）
+            var hideSites = new List<object>();
+            if (opt.HideBlockers)
+            {
+                foreach (var s in sites)
+                {
+                    if (s.Points.Count >= needPts) continue;
+                    if (s.Kind == "region" && (s.Loops == null || s.Loops.Count == 0)) continue;
+                    var t = new Site { Kind = s.Kind, RegionId = s.RegionId, HiddenInView = s.HiddenInView, Loops = s.Loops };
+                    var free = new Occupancy { Union = occ.Union };   // 沒有任何占用外框
+                    if (s.Kind == "region") PickPoints(t, s.Loops, null, needPts, opt, free, inCrop, null);
+                    else
+                    {
+                        double cx2 = 0, cy2 = 0; int cn2 = 0;
+                        foreach (var rr in regions) foreach (var l in rr.Loops) for (int i = 0; i + 1 < l.Length; i += 2) { cx2 += l[i]; cy2 += l[i + 1]; cn2++; }
+                        if (cn2 > 0) { cx2 /= cn2; cy2 /= cn2; } else { cx2 = (occ.Union[0] + occ.Union[2]) / 2; cy2 = (occ.Union[1] + occ.Union[3]) / 2; }
+                        PickPoints(t, null, regions.Select(x => x.Loops).ToList(), needPts, opt, free, inCrop, new[] { cx2, cy2 });
+                    }
+                    if (t.Points.Count <= s.Points.Count) continue;   // 放寬也沒有更多點（區域太小／在裁剪框外等），維持原樣
+                    var hitIds = new HashSet<long>(); var hitLabels = new List<string>();
+                    foreach (var pt in t.Points)
+                        foreach (int bi in ProbeMath.BoxesHit(occ.Boxes, pt.X, pt.Y, opt.ProbeLenFt, 0.6))
+                            if (hitIds.Add(occ.Ids[bi])) hitLabels.Add(occ.Labels[bi]);
+                    var before = s.Reason;
+                    s.Points = t.Points; s.HideIds = hitIds; s.HideLabels = hitLabels;
+                    s.Reason = t.Reason ?? new Dictionary<string, object>();
+                    s.Reason["reasonBeforeHide"] = before;
+                    s.Reason["hideBlockers"] = "已放寬占用判斷選出 " + t.Points.Count + " 個點；要暫時隱藏 " + hitIds.Count + " 個與探針重疊的元件（量完隨 TransactionGroup RollBack 還原）：" + string.Join("、", hitLabels.Take(12)) + (hitLabels.Count > 12 ? "…" : "");
+                    s.Note = "空地不足，已暫時隱藏 " + hitIds.Count + " 個擋路元件後量測（hideBlockers）";
+                    hideSites.Add(new { kind = s.Kind, regionId = s.RegionId >= 0 ? (long?)s.RegionId : null, pointsBefore = before == null ? 0 : (int)(before["candidates"] is int ci ? ci : 0), pointsAfter = t.Points.Count, hiddenElements = hitIds.Count, owners = hitLabels.Take(30).ToArray() });
+                }
+            }
 
             int elemBefore = CountElements(doc);
             string kindOpt = (opt.ProbeKind ?? "auto").Trim().ToLowerInvariant();
@@ -271,6 +311,7 @@ namespace RevitDrawingExport.Export
             }
 
             bool rolledBack = false;
+            HideInfo hideInfo = null;
             // 0.7.2：0.7.1 實機的牆探針有 176 支建立失敗（放置交易 RolledBack），但 failures.byMessage 是空的＝preprocessor 沒有被呼叫（或沒讀到訊息）。
             // 兩條補救：①SetFailureHandlingOptions 改在 Transaction.Start 之前設定（官方範例的順序），例外記進 failures.setupErrors；
             // ②訂閱 Application.FailuresProcessing 事件，只記錄訊息（不改處理結果），所以即使 preprocessor 沒被呼叫也能看到「Can't make Wall」的真正說法。
@@ -288,6 +329,9 @@ namespace RevitDrawingExport.Export
                 tg.Start();
                 try
                 {
+                    // ---- 0.7.14 hideBlockers：暫時隱藏擋路元件（TransactionGroup RollBack 時一併還原）----
+                    if (opt.HideBlockers) hideInfo = HideBlockerElements(c, sites);
+
                     // ---- 粗掃 ----
                     MeasureInBatches(c, sites);
 
@@ -338,6 +382,7 @@ namespace RevitDrawingExport.Export
                 if (subscribed) { try { doc.Application.FailuresProcessing -= failHandler; } catch { } }
             }
             int elemAfter = CountElements(doc);
+            if (hideInfo != null) CheckHideRestored(c, hideInfo);
             if (c.TimedOut) warnings.Add("超過時間上限 " + opt.MaxSeconds + " 秒，只量到部分（見 unmeasuredProbes）");
             if (c.ProbeLimit) warnings.Add("達到探針總數上限 " + opt.MaxProbes + "，只量到部分（見 unmeasuredProbes）");
 
@@ -415,8 +460,19 @@ namespace RevitDrawingExport.Export
                 apiTrial,
                 sites = siteOut,
                 modelElementCount = new { before = elemBefore, after = elemAfter, unchanged = elemBefore == elemAfter },
+                hideBlockers = !opt.HideBlockers ? null : (object)new
+                {
+                    enabled = true,
+                    sitesRelaxed = hideSites,
+                    requestedElements = hideInfo == null ? 0 : hideInfo.Requested, hiddenElements = hideInfo == null ? 0 : hideInfo.Hidden,
+                    alreadyHidden = hideInfo == null ? 0 : hideInfo.AlreadyHidden, cannotBeHidden = hideInfo == null ? 0 : hideInfo.CannotHide, hideFailed = hideInfo == null ? 0 : hideInfo.Failed,
+                    restoredAfterRollback = hideInfo == null ? (bool?)null : hideInfo.RestoredChecked ? (bool?)(hideInfo.StillHidden == 0) : null,
+                    stillHiddenAfterRollback = hideInfo == null ? (int?)null : hideInfo.StillHidden,
+                    note = "暫時隱藏在 TransactionGroup 內，結束時隨 RollBack 還原；restoredAfterRollback＝RollBack 後逐一核對 Element.IsHidden(view) 皆回到隱藏前狀態",
+                },
                 rolledBack,
                 probesCreated = c.AllIds.Count,
+                options = new { hideBlockers = opt.HideBlockers },
                 probeKind = new { requested = kindOpt, placedByKind = c.PlacedByKind, finalKind = c.Kinds.Count > 0 ? c.Kind : null, wallType = wallTypeInfo },
                 batches = c.Batches,
                 timedOut = c.TimedOut, probeLimitReached = c.ProbeLimit, unmeasuredProbes = unmeasured, maxSeconds = opt.MaxSeconds, maxProbes = opt.MaxProbes,
@@ -745,10 +801,70 @@ namespace RevitDrawingExport.Export
             return pick;
         }
 
+        // ================================================================ 0.7.14 hideBlockers
+        private sealed class HideInfo
+        {
+            public int Requested, Hidden, AlreadyHidden, CannotHide, Failed, StillHidden;
+            public bool RestoredChecked;
+            public List<long> HiddenIds = new List<long>();
+        }
+
+        /// <summary>在 TransactionGroup 內的一個 Transaction 暫時隱藏各據點的擋路元件（View.HideElements；已隱藏或無法隱藏者略過）。</summary>
+        private static HideInfo HideBlockerElements(Ctx c, List<Site> sites)
+        {
+            var info = new HideInfo();
+            var ids = new HashSet<long>();
+            foreach (var s in sites) foreach (var id in s.HideIds) ids.Add(id);
+            info.Requested = ids.Count;
+            if (ids.Count == 0) { c.Log.Add("hideBlockers：沒有需要隱藏的元件"); return info; }
+            var toHide = new List<ElementId>();
+            foreach (var id in ids)
+            {
+                try
+                {
+                    var e = c.Doc.GetElement(new ElementId(id));
+                    if (e == null) { info.Failed++; continue; }
+                    if (e.IsHidden(c.View)) { info.AlreadyHidden++; continue; }
+                    if (!e.CanBeHidden(c.View)) { info.CannotHide++; continue; }
+                    toHide.Add(e.Id);
+                }
+                catch { info.Failed++; }
+            }
+            if (toHide.Count == 0) return info;
+            using (var t = new Transaction(c.Doc, "RevitDrawingExport 探針：暫時隱藏擋路元件"))
+            {
+                StartWithFh(t, c.Pre);
+                try { c.View.HideElements(toHide); info.Hidden = toHide.Count; info.HiddenIds.AddRange(toHide.Select(x => x.Value)); }
+                catch (Exception ex)
+                {
+                    c.Warnings.Add("HideElements 整批失敗，改逐一隱藏：" + ex.GetType().Name + " " + ex.Message);
+                    foreach (var eid in toHide)
+                        try { c.View.HideElements(new List<ElementId> { eid }); info.Hidden++; info.HiddenIds.Add(eid.Value); } catch { info.Failed++; }
+                }
+                try { t.Commit(); }
+                catch (Exception ex) { c.Warnings.Add("隱藏擋路元件交易失敗：" + ex.Message); info.Failed += info.Hidden; info.Hidden = 0; info.HiddenIds.Clear(); try { if (t.HasStarted()) t.RollBack(); } catch { } }
+            }
+            c.Log.Add("hideBlockers：暫時隱藏 " + info.Hidden + " 個元件（要求 " + info.Requested + "，已隱藏 " + info.AlreadyHidden + "，無法隱藏 " + info.CannotHide + "，失敗 " + info.Failed + "）；TransactionGroup RollBack 會還原");
+            return info;
+        }
+
+        /// <summary>RollBack 之後核對：先前被我們隱藏的元件都不再隱藏（還原成功）；仍隱藏的數量記進 StillHidden 並寫 warning。</summary>
+        private static void CheckHideRestored(Ctx c, HideInfo info)
+        {
+            info.RestoredChecked = true;
+            foreach (var id in info.HiddenIds)
+            {
+                try { var e = c.Doc.GetElement(new ElementId(id)); if (e != null && e.IsHidden(c.View)) info.StillHidden++; }
+                catch { }
+            }
+            if (info.StillHidden > 0) c.Warnings.Add("RollBack 後仍有 " + info.StillHidden + " 個元件在視圖 " + c.View.Id.Value + " 被隱藏，請手動「重設暫時隱藏／還原」或關閉不存檔");
+        }
+
         // ================================================================ 候選點
         private sealed class Occupancy
         {
             public List<double[]> Boxes = new List<double[]>();   // minx, miny, maxx, maxy
+            public List<long> Ids = new List<long>();            // 0.7.14：與 Boxes 一一對應的元件 id（hideBlockers 用）
             public List<string> Labels = new List<string>();      // 0.7.13：與 Boxes 一一對應的「類別#元件id」（找不到空地時用來說明是誰擋住）
             public double[] Union = { 0, 0, 0, 0 };
         }
@@ -779,6 +895,7 @@ namespace RevitDrawingExport.Export
                         if (w > 80 && h > 80) continue;
                         o.Boxes.Add(new[] { bb.Min.X, bb.Min.Y, bb.Max.X, bb.Max.Y });
                         o.Labels.Add(cat.Name + "#" + e.Id.Value);
+                        o.Ids.Add(e.Id.Value);
                         ux0 = Math.Min(ux0, bb.Min.X); uy0 = Math.Min(uy0, bb.Min.Y); ux1 = Math.Max(ux1, bb.Max.X); uy1 = Math.Max(uy1, bb.Max.Y);
                     }
                     catch { }
@@ -879,7 +996,7 @@ namespace RevitDrawingExport.Export
                     for (int bi = 0; bi < occ.Boxes.Count; bi++)
                     {
                         var b = occ.Boxes[bi];
-                        if (x + opt.ProbeLenFt + margin > b[0] && x - margin < b[2] && y + margin > b[1] && y - margin < b[3])
+                        if (ProbeMath.ProbeHitsBox(x, y, opt.ProbeLenFt, margin, b))
                         {
                             hit = true;
                             string lb = bi < occ.Labels.Count ? occ.Labels[bi] : "?"; int bc; blockers.TryGetValue(lb, out bc); blockers[lb] = bc + 1;
@@ -897,7 +1014,12 @@ namespace RevitDrawingExport.Export
                     ["stepFt"] = Math.Round(step, 3), ["gridPoints"] = gridPts,
                     ["rejectedNotInRegion"] = rejNotInRegion, ["rejectedNearBoundary(<0.8ft)"] = rejNearEdge, ["rejectedInOtherRegion"] = rejInOtherRegion,
                     ["rejectedOutsideCropBox"] = rejOutsideCrop, ["rejectedByExistingElement"] = rejOccupied, ["candidates"] = cand.Count,
+                    // 0.7.14：改名。這是「格點被判定占用時，依序比對外框的第一個命中元件」的歸屬次數（找到第一個命中就停止，其他同時重疊的元件不計），
+                    // 不是「擋住最多格點的元件」；要全部重疊者看 hideBlockers。
+                    ["firstHitOwners"] = blockers.OrderByDescending(kv => kv.Value).Take(5).ToDictionary(kv => kv.Key, kv => kv.Value),
+                    // 舊欄位 topBlockers（0.7.13）內容同 firstHitOwners，標 deprecated，保留一版（0.7.15 移除）
                     ["topBlockers"] = blockers.OrderByDescending(kv => kv.Value).Take(5).ToDictionary(kv => kv.Key, kv => kv.Value),
+                    ["topBlockers_deprecated"] = "0.7.14 起改名 firstHitOwners（語意＝第一個命中的元件歸屬）；本欄位 0.7.15 移除",
                     ["occupancyBoxes"] = occ.Boxes.Count,
                 };
                 s.Reason = rs;
@@ -916,7 +1038,7 @@ namespace RevitDrawingExport.Export
                     new KeyValuePair<string, int>("離邊界不足 0.8 ft", rejNearEdge),
                     new KeyValuePair<string, int>("在其他區域內／離其他區域 < 1.5 ft", rejInOtherRegion),
                     new KeyValuePair<string, int>("在視圖裁剪框外", rejOutsideCrop),
-                    new KeyValuePair<string, int>("被視圖內既有元件的外框占住" + (blockers.Count > 0 ? "（最多：" + blockers.OrderByDescending(kv => kv.Value).First().Key + "）" : ""), rejOccupied),
+                    new KeyValuePair<string, int>("被視圖內既有元件的外框占住" + (blockers.Count > 0 ? "（第一個命中最多：" + blockers.OrderByDescending(kv => kv.Value).First().Key + "）" : ""), rejOccupied),
                 };
                 var top = cause.OrderByDescending(kv => kv.Value).First();
                 s.Note = "找不到空地（候選 0；格點 " + gridPts + "）。主因：" + top.Key + (top.Value > 1 ? "，共 " + top.Value + " 點" : "") + "。詳見 reason";

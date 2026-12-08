@@ -57,6 +57,42 @@ namespace RevitDrawingExport.Core
             return keep;
         }
 
+        /// <summary>
+        /// 0.7.14：共識過濾（分群之前先做）。0.7.13 的順序是「先分群、再對第一群取共識線」：全部實例都有引線時，每個實例的引線不同，
+        /// 分群前的線集合含引線，同型標籤（Wall Tag）被分成一堆只含單一實例的群，共識線只套在第 0 群。
+        /// 這裡先在全部實例上選一個參考實例（最多試前 maxRefCandidates 個，取「被保留的共識線最多」者，同數取最前面），
+        /// 用 ConsensusLineIndexes 得到共識線，再對每個實例回傳「它自己哪些線與共識線吻合（PolyMatch）」的索引。
+        /// 之後用這些過濾後的線去分群，群的差異才只反映框／菱形／可見性差異，不含引線。
+        /// 實例數 &lt; 3 不濾（回傳每個實例全部線的索引）。refUsed 回傳選中的參考實例索引。
+        /// </summary>
+        public static List<List<int>> ConsensusFilter(IList<List<List<P2>>> sets, double tol, double minFrac, out int refUsed, int maxRefCandidates = 30)
+        {
+            refUsed = 0;
+            var res = new List<List<int>>();
+            if (sets.Count < 3)
+            {
+                foreach (var set in sets) { var all = new List<int>(); for (int i = 0; i < set.Count; i++) all.Add(i); res.Add(all); }
+                return res;
+            }
+            List<int> bestKeep = null;
+            int cands = Math.Min(sets.Count, Math.Max(1, maxRefCandidates));
+            for (int r = 0; r < cands; r++)
+            {
+                var keep = ConsensusLineIndexes(sets, r, tol, minFrac);
+                if (bestKeep == null || keep.Count > bestKeep.Count) { bestKeep = keep; refUsed = r; }
+            }
+            var consensus = new List<List<P2>>();
+            foreach (var i in bestKeep) consensus.Add(sets[refUsed][i]);
+            foreach (var set in sets)
+            {
+                var idx = new List<int>();
+                for (int i = 0; i < set.Count; i++)
+                    foreach (var c in consensus) if (SymbolMath.PolyMatch(set[i], c, tol)) { idx.Add(i); break; }
+                res.Add(idx);
+            }
+            return res;
+        }
+
         /// <summary>符號線是否都在實例畫出的線裡（以 PolyMatch 或頂點都貼在某條線上）；回傳被涵蓋的符號線比例（0–1），符號沒有線回 -1。</summary>
         public static double Coverage(IList<List<P2>> symbol, IList<List<P2>> drawn, double tol)
         {

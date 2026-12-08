@@ -5,6 +5,9 @@
 # Usage:
 #   pwsh -NoProfile -File DrawingExport\tools\run_probe.ps1 -ViewId 1350581 -OutPath C:/Temp/drawing2d/probe_l1.json
 #   Options: -ProbeKind auto|directshape|wall  -MaxSeconds 300  -MaxProbes 1000  -BatchPerSite 12  -CoarseOnly  -DryRun
+#   0.7.14: -HideBlockers = regions without enough free spots (blocked by existing elements' bounding boxes) are probed anyway: the overlapping
+#           elements are hidden temporarily (View.HideElements inside the probe TransactionGroup) and everything is rolled back at the end.
+#           Run once without and once with it, then: python DrawingExport/tools\check_probe_hide.py <before.json> <after.json>
 # Equivalent raw curl (body file written by this script):
 #   curl.exe -s -X POST http://127.0.0.1:8973/ -H "Content-Type: application/json" --data-binary "@<bodyfile>"
 [CmdletBinding()]
@@ -16,6 +19,7 @@ param(
     [int]$MaxProbes = 1000,
     [int]$BatchPerSite = 12,
     [switch]$CoarseOnly,
+    [switch]$HideBlockers,
     [int]$Port = 8973,
     [switch]$DryRun
 )
@@ -29,6 +33,7 @@ $bodyFile = Join-Path $bodyDir "body_probe.json"
 
 $params = @{ viewId = $ViewId; outPath = $OutPath; probeKind = $ProbeKind; maxSeconds = $MaxSeconds; maxProbes = $MaxProbes; batchPerSite = $BatchPerSite }
 if ($CoarseOnly) { $params.coarseOnly = $true }
+if ($HideBlockers) { $params.hideBlockers = $true }
 $body = @{ CommandName = "probe_plan_regions"; Parameters = $params; RequestId = "probe-" + [guid]::NewGuid().ToString() } | ConvertTo-Json -Depth 6 -Compress
 [System.IO.File]::WriteAllText($bodyFile, $body, (New-Object System.Text.UTF8Encoding($false)))
 Write-Host $body
@@ -48,7 +53,7 @@ $pingResp = Join-Path $bodyDir "resp_ping.json"
 & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile" -o $pingResp
 $ping = Read-Utf8Json $pingResp
 Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
-if ($ping.Data.version -notin @("0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11","0.7.12","0.7.13")) { throw "service version is not 0.7.6+ (deploy failed?)" }
+if ($ping.Data.version -notin @("0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11","0.7.12","0.7.13","0.7.14")) { throw "service version is not 0.7.6+ (deploy failed?)" }
 
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 $respFile = Join-Path $bodyDir "resp_probe.json"
@@ -71,6 +76,8 @@ foreach ($prop in $d.regions.PSObject.Properties) {
     if ($r.note) { Write-Host ("  note: " + $r.note) }
     if ($r.reason) { Write-Host ("  reason: " + ($r.reason | ConvertTo-Json -Compress -Depth 5)) }
 }
+# 0.7.14: hideBlockers summary (null when the switch is off)
+if ($d.hideBlockers) { Write-Host ("hideBlockers: " + ($d.hideBlockers | ConvertTo-Json -Compress -Depth 6)) }
 foreach ($w in $d.warnings) { Write-Host ("warning: " + $w) }
 foreach ($l in $d.log) { Write-Host ("log: " + $l) }
 Write-Host ("wrote " + $d.outPath + " (" + $d.bytes + " bytes)")

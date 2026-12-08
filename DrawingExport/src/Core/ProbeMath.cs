@@ -61,6 +61,23 @@ namespace RevitDrawingExport.Core
             return -1;
         }
 
+        /// <summary>
+        /// 0.7.14：探針（長 lenFt 的橫線，起點 x, y）加外擴 margin 後，是否與元件外框 box（[minx, miny, maxx, maxy]）重疊。
+        /// 與 PlanRegionProbe.PickPoints 原本內嵌的判斷相同；抽出來讓 hideBlockers 能找出「全部」重疊的元件（不只第一個）。
+        /// </summary>
+        public static bool ProbeHitsBox(double x, double y, double lenFt, double margin, double[] box)
+        {
+            return x + lenFt + margin > box[0] && x - margin < box[2] && y + margin > box[1] && y - margin < box[3];
+        }
+
+        /// <summary>探針與哪些外框重疊：回傳索引（依 boxes 順序，全部）。</summary>
+        public static List<int> BoxesHit(IList<double[]> boxes, double x, double y, double lenFt, double margin)
+        {
+            var res = new List<int>();
+            for (int i = 0; i < boxes.Count; i++) if (ProbeHitsBox(x, y, lenFt, margin, boxes[i])) res.Add(i);
+            return res;
+        }
+
         public const double SheetThicknessFt = 0.01, SheetZTolFt = 0.02;
 
         /// <summary>

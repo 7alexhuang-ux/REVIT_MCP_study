@@ -2,6 +2,16 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
+## 0.7.14（2026-12-09，未部署、未實機驗證）
+
+外掛 0.7.13 審查（`review_0713`）：程式可接受、無必修；本版處理次要項。規格 `docs/schema.md` §33，步驟 `docs/verify_0.7.14.md`。
+
+- **`footprintCategories`（`export_family_symbols`）**：`footprintForNoCurves` 改成可指定類別，例 `["Furniture","Specialty Equipment"]`（BuiltInCategory 名或顯示名，不分大小寫，可省 `OST_`；`Speciality`＝`Specialty`；不做部分比對）；`"all"`＝全類別；舊布林值 `footprintForNoCurves:true`（沒給 `footprintCategories`）＝全類別、`false` 一律關閉；**預設仍關閉**。依據審查實測：整包開啟時 ALL recall 55.8→10.8、extra 3.1→24.7（豎框 27.2、結構柱 34.2、柱 20.3、Site 85.5）；Furniture 實例 8→18（recall 100／extra 0）、Specialty Equipment 17→21（recall 85.6→86.1、extra 1.0→3.5，增益有限）、Casework 24→28（recall 69.3→73.9、extra 13.2→12.1，也變好但不在建議兩類內，待實測）。輸出 `stats.coverage.footprintCategories／footprintCategoriesAll`、`options.footprintCategories`。
+- **`export_tag_symbols` 共識過濾順序**：0.7.13 先分群、再只對第 0 群取共識線，全有引線的類型（Wall Tag 26 實例）因引線不同碎成 11 群（離線資料重現）。改為先對每個實例過濾到共識線（`TagSymbolMath.ConsensusFilter`，參考實例從前 30 個挑共識線最多者）再分群；新輸出 `consensusReferenceTagId`、`linesBeforeConsensus[]`。`check_tag_symbols.py` 增 E 項（對 0.7.13 離線資料 FAIL＝11 群>6，用來驗證 0.7.14 實機輸出）。
+- **`probe_plan_regions`**：①`reason.topBlockers` 改名 **`firstHitOwners`**（語意＝依序比對時第一個命中的元件歸屬，不是「擋住最多格點的元件」）；舊欄位保留一版並標 `topBlockers_deprecated`，0.7.15 移除。②新選項 **`hideBlockers`**（預設 false）：空地不足的據點放寬占用判斷選點，在 TransactionGroup 內一個 Transaction 用 `View.HideElements` 暫時隱藏與探針重疊的全部元件（`ProbeMath.BoxesHit`）再量，結束 RollBack；輸出 `hideBlockers{sitesRelaxed, hiddenElements, cannotBeHidden, restoredAfterRollback（RollBack 後逐一核對 IsHidden）…}`、被放寬據點的 `reason.hideBlockers／reasonBeforeHide`。**未實測**：隱藏樓梯後量到的值是否正確、視圖樣板下 `HideElements` 是否允許。
+- **文件**：schema §33.4 `lineStyle.pen`（物件樣式的名目筆號，與視圖覆寫無關）與 `drawn[].pen`（2D 匯出推定的實際筆號；線寬以 `w／wmm` 為準）的差別；§33.5 標籤非 0 旋轉／flip（恆 null）／垂直方向目前的處理，三者皆**未實測**，實機步驟在 `verify_0.7.14.md` 步驟 4。§32 三處補指向 §33。
+- 版本 0.7.14；`run_probe.ps1 -HideBlockers`、`run_family_symbols.ps1 -FootprintCategories`、新增 `tools/check_footprint_categories.py`、`tools/check_probe_hide.py`（皆含 `--selftest`）；其餘 run 腳本接受 0.7.14；單元測試 129 項全過（新增 `Release0714Tests` 17 項）；R24 建置 0 錯誤。
+
 ## 0.7.13（2026-12-09，06:29 已在 Snowdon 8974 實機驗證，見 verify_0.7.13.md）
 
 網頁端 cmp_annot 第 11 節（A102 L2 驗證）找到的外掛缺口：窗／門標籤形狀（Window Tags 召回 68.2%、多畫 36.1%）、視圖專屬詳圖線（L2 8 條）、族群符號涵蓋率（267／1,235）、探針與 `run_probe.ps1`。

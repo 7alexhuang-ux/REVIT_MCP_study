@@ -162,21 +162,36 @@ namespace RevitDrawingExport.Export
                 if (noLeader.Count > 0) { refs = noLeader; leaderMode = "noLeaderInstances"; typesNoLeaderRef++; }
                 else { refs = usable; leaderMode = usable.Count >= 3 ? "consensus" : "unfiltered(all instances have a leader, fewer than 3)"; if (usable.Count >= 3) typesConsensus++; else typesLeaderUnfiltered++; }
 
+                // 0.7.14：共識過濾在分群「之前」做（0.7.13 是先分群、只對第 0 群取共識線：全部有引線時每個實例的引線不同，
+                // 同型標籤被分成每實例一群，variants 全是單例）。consensus 模式下，每個實例先只留與共識線吻合的線，再用這些線分群。
+                var refLines = new List<List<List<P2>>>(); var refRecs = new List<List<LineRec>>();
+                int consensusRef = -1; int[] linesBefore = refs.Select(x => x.Lines.Count).ToArray();
+                if (leaderMode == "consensus")
+                {
+                    int ru;
+                    var keepIdx = TagSymbolMath.ConsensusFilter(refs.Select(x => x.Lines).ToList(), tol, opt.ConsensusFrac, out ru);
+                    consensusRef = ru;
+                    for (int i = 0; i < refs.Count; i++)
+                    {
+                        refLines.Add(keepIdx[i].Select(j => refs[i].Lines[j]).ToList());
+                        refRecs.Add(keepIdx[i].Select(j => refs[i].LineRecs[j]).ToList());
+                    }
+                }
+                else
+                {
+                    foreach (var x in refs) { refLines.Add(x.Lines); refRecs.Add(x.LineRecs); }
+                }
+
                 // 分群（可見性／實例參數造成的不同符號）
                 int[] sizes;
-                var cl = SymbolMath.Cluster(refs.Select(x => x.Lines).ToList(), tol, out sizes);
+                var cl = SymbolMath.Cluster(refLines, tol, out sizes);
                 var variants = new JArray();
                 var primaryLines = new List<List<P2>>(); var primaryFills = new List<List<P2>>(); List<LineRec> primaryRecs = null; List<FillRec> primaryFillRecs = null;
                 for (int c = 0; c < sizes.Length; c++)
                 {
                     int ri = Array.IndexOf(cl, c);
                     var rep = refs[ri];
-                    var lines = rep.Lines; var lrecs = rep.LineRecs; var fills = rep.Fills; var frecs = rep.FillRecs;
-                    if (c == 0 && leaderMode == "consensus")
-                    {
-                        var keep = TagSymbolMath.ConsensusLineIndexes(refs.Select(x => x.Lines).ToList(), ri, tol, opt.ConsensusFrac);
-                        lines = keep.Select(i => rep.Lines[i]).ToList(); lrecs = keep.Select(i => rep.LineRecs[i]).ToList();
-                    }
+                    var lines = refLines[ri]; var lrecs = refRecs[ri]; var fills = rep.Fills; var frecs = rep.FillRecs;
                     if (c == 0) { primaryLines = lines; primaryFills = fills; primaryRecs = lrecs; primaryFillRecs = frecs; }
                     foreach (var x in refs.Where((t, i) => cl[i] == c)) x.Variant = c;
                     variants.Add(new JObject
@@ -197,6 +212,7 @@ namespace RevitDrawingExport.Export
                 so["boundsM"] = b == null ? null : new JArray(Round(b[0] * FtToM), Round(b[1] * FtToM), Round(b[2] * FtToM), Round(b[3] * FtToM));
                 so["referenceInstances"] = refs.Count;
                 so["leaderMode"] = leaderMode;
+                if (consensusRef >= 0) { so["consensusReferenceTagId"] = refs[consensusRef].Id; so["linesBeforeConsensus"] = new JArray(linesBefore.Cast<object>().ToArray()); }
                 so["consistency"] = Round((double)sizes[0] / refs.Count, 4);
                 so["variants"] = variants;
                 so["yesNoInstance"] = refs[Array.IndexOf(cl, 0)].YesNoInst; so["yesNoType"] = refs[Array.IndexOf(cl, 0)].YesNoType;
@@ -233,8 +249,8 @@ namespace RevitDrawingExport.Export
             notes.Add("符號線來源：與 export_view_2d 同一套 2D 匯出管線（ViewExporter.ExportData），依標籤元件 id 取線與填充；Element.get_Geometry 對註記元件（Viewer／ElevationMarker）已實測取不到曲線（schema §31.7），標籤同理，各類型的 apiGeometry 記錄本版實際回傳的曲線數供診斷（未用於輸出）。");
             notes.Add("座標：symbols[typeId].lines／fills 是 flat [x0,y0,x1,y1,…]（公尺），標籤本地座標：原點＝tagHead、座標軸已轉回標籤旋轉 0 度；數值＝紙面尺寸×視圖比例（scale）。貼回：視圖座標 P＝originUv＋R(rotationDeg)·(x,y)（TagSymbolMath.FromLocal）；網頁 TagSymbolPack 直接取 symbols[typeId].lines。");
             notes.Add("可見性參數：Revit 在 2D 匯出時已套用族群的 Yes/No 可見性與類型參數，lines 是實際畫出來的；各群組（variants）附代表實例的 yesNoInstance／yesNoType（Integer 型 Yes/No 參數）供對照。群組分開代表同型的不同實例畫出了不同的符號。");
-            notes.Add("引線：標籤元件畫出的線包含引線。leaderMode＝noLeaderInstances（只用沒有引線的實例，最可靠）／consensus（全部有引線，取 ≥ " + opt.ConsensusFrac + " 比例實例都有的線）／unfiltered（全部有引線且不到 3 個實例，符號可能含引線，未過濾）。");
-            notes.Add("標籤旋轉：rotationDeg＝RotationAngle（弧度轉度）；水平標籤皆 0。非 0 旋轉的換算（轉 −rot）尚未用實機驗證。填充（fills）：標籤是否有實心填充取決於族群；A101／A102 的 Door／Window／Room／Wall Tag 預期沒有。");
+            notes.Add("引線：標籤元件畫出的線包含引線。0.7.14 起 consensus 模式在分群之前先過濾（每個實例只留與共識線吻合的線）。leaderMode＝noLeaderInstances（只用沒有引線的實例，最可靠）／consensus（全部有引線，取 ≥ " + opt.ConsensusFrac + " 比例實例都有的線）／unfiltered（全部有引線且不到 3 個實例，符號可能含引線，未過濾）。");
+            notes.Add("標籤旋轉：rotationDeg＝RotationAngle（弧度轉度）；水平標籤皆 0。非 0 旋轉的換算（轉 −rot）、翻轉（flip 恆 null）、垂直方向（orientation 非 Horizontal）0.7.14 仍未實測，見 schema §33.5。填充（fills）：標籤是否有實心填充取決於族群；A101／A102 的 Door／Window／Room／Wall Tag 預期沒有。");
 
             var stats = new JObject
             {

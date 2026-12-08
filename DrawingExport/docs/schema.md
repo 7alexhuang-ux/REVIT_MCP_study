@@ -1086,7 +1086,7 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 
 ### 32.2 `export_tag_symbols`（唯讀，不開 Transaction）
 
-> **資料來源注意（0.7.13 審查）**：符號線取自本視圖的 2D 匯出（`ViewExporter.ExportData` 依標籤 id），等於答案圖面的線；族群文件本身的幾何（`get_Geometry`）取不到。因此在同一視圖「貼回吻合」是循環論證，不算獨立驗證；真正有資訊量的是同類型多個實例換算後一致（consistency＝1.0）。要證明泛化需換視圖或比例實測。Wall／Planting 的 `variants` 是在含引線的線上分群，差異多半來自引線，不是符號本身。非 0 旋轉、flip、垂直方向標籤未實測。
+> **資料來源注意（0.7.13 審查）**：符號線取自本視圖的 2D 匯出（`ViewExporter.ExportData` 依標籤 id），等於答案圖面的線；族群文件本身的幾何（`get_Geometry`）取不到。因此在同一視圖「貼回吻合」是循環論證，不算獨立驗證；真正有資訊量的是同類型多個實例換算後一致（consistency＝1.0）。要證明泛化需換視圖或比例實測。Wall／Planting 的 `variants` 是在含引線的線上分群，差異多半來自引線，不是符號本身（**0.7.14 已改為先共識過濾再分群，見 §33.2**）。非 0 旋轉、flip、垂直方向標籤未實測（目前處理與未驗證項見 §33.5）。
 
 Parameters：`viewId`（或 `viewUniqueId`；必填）、選用 `outPath`（絕對路徑 .json；有給就寫檔並回傳 `{outPath, bytes, stats, view, notes, warnings, elapsedMs}`）、`tolMm`（同型實例符號線比對容差，模型座標毫米，預設 2）、`consensusFrac`（預設 0.6）、`probeApiGeometry`（預設 true）。
 
@@ -1148,7 +1148,7 @@ Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurv
 
 **0.7.13 的輸出**（`stats.coverage`，全部新增）：`hostViewElements`／`hostFamilyInstances`／`hostNotFamilyInstanceTotal`／`hostNotFamilyInstance{類別: 數}`（主模型視圖內元件與其中非族群實例者）、`collectSkippedTotal`／`readAttemptedTotal`／`familyInstancesTotal`（＝真正的分母：收集階段略過＋讀取階段）、`used／usedHost／usedLinked／usedByCategory`、`notUsedByReason{"collect:subComponent｜collect:viewSpecific｜collect:annotationCategory｜collect:categoryFilter｜read:noCurves｜read:nonVertical｜read:aboveCutModelLines｜read:noGeometry｜read:error": {類別: 數}}`、`footprintForNoCurvesInstances`／`footprintForNoCurvesEnabled`。`export_family_symbols` 的 `options` 多 `footprintForNoCurves`。
 
-**放寬選項 `footprintForNoCurves`**（Parameters；預設 false，預設行為與 0.7.12 完全相同）：沒有任何曲線（`noCurves`）但有實體的實例，不論類別是否在 `solidFootprintCategories`、不論 `includeSolidFootprints` 是否關閉，都取實體平面輪廓（沿用 `ExtrusionAnalyzer`＋平面面備案）當符號線。只作用於「本來完全沒有符號」的實例，不動已有曲線者；`stats.coverage.footprintForNoCurvesInstances` 回報有多少實例因此取得符號。**風險（0.7.1 實測）**：全類別取輪廓會混入柱、Site、豎框，使 extra 3.2%→15.7%；本選項是否把 Furniture／燈具／設備的召回補起來、多出的線有多少，要實跑 `run_family_symbols.ps1 -FootprintForNoCurves` 與不帶的結果用 `compare_symbols.py` 按類別比對（`verify_0.7.13.md` 步驟 4）。
+**放寬選項 `footprintForNoCurves`**（Parameters；預設 false，預設行為與 0.7.12 完全相同）：沒有任何曲線（`noCurves`）但有實體的實例，不論類別是否在 `solidFootprintCategories`、不論 `includeSolidFootprints` 是否關閉，都取實體平面輪廓（沿用 `ExtrusionAnalyzer`＋平面面備案）當符號線。只作用於「本來完全沒有符號」的實例，不動已有曲線者；`stats.coverage.footprintForNoCurvesInstances` 回報有多少實例因此取得符號。**風險（0.7.1 實測）**：全類別取輪廓會混入柱、Site、豎框，使 extra 3.2%→15.7%；本選項是否把 Furniture／燈具／設備的召回補起來、多出的線有多少，要實跑 `run_family_symbols.ps1 -FootprintForNoCurves` 與不帶的結果用 `compare_symbols.py` 按類別比對（`verify_0.7.13.md` 步驟 4）。**0.7.13 審查實測：全類別開啟 ALL recall 55.8→10.8、extra 3.1→24.7，0.7.14 起改為可指定類別（`footprintCategories`），見 §33.1**。
 
 **不能放寬**：`nonVertical`（458）：基底 z 分量非 0（燈具、管件、豎框等斜放或垂直面上的元件），平面貼不上，屬 3D 投影，與 0.7.0 結論相同；`subComponent`：幾何已在父元件，另輸出會重複。**牆、樓板、樓梯、欄杆**等非 `FamilyInstance` 元件不在本指令範圍。
 
@@ -1158,7 +1158,7 @@ Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurv
 
 **離線可確定的事實**（`l2/export_plan.json` 的 `planRegions`）：1350650＝矩形 8.375×5.5 ft（x −48.75～−40.375、y 40.218～45.718）；1607271＝矩形 9.417×17.365 ft（x −19.177～−9.760、y −14.865～2.5）；裁剪框 ±129×±105 ft，兩區都在裡面。向內縮 0.8 ft 後仍有 6.8×3.9 與 7.8×15.8 ft 的搜尋範圍。所以**不是區域太小、也不是在裁剪框外**。**剩下的可能（未證實）**：格點都被視圖內既有元件的 3D 外框（`Element.get_BoundingBox(null)`，邊界另加 0.6 ft）占住——占用表收的是視圖內所有模型類別元件（排除樓板／屋頂／天花板／房間等），斜向或大型元件（牆、樓梯、欄杆、帷幕牆）的軸向外框會蓋住整個區域。
 
-**0.7.13 的處置**：`PickPoints` 為每個區域記錄原因統計，輸出在 `regions.<id>.reason`（與 `sites[].reason`）：`searchBoxFt／searchSizeFt／stepFt／gridPoints`、被各條件濾掉的點數（`rejectedNotInRegion／rejectedNearBoundary(<0.8ft)／rejectedInOtherRegion／rejectedOutsideCropBox／rejectedByExistingElement`）、`candidates`、`topBlockers{類別#元件id: 次數}`（擋住最多格點的前 5 個元件）、`occupancyBoxes`、`mainCause`；`note` 改為「找不到空地（候選 0；格點 N）。主因：…」。**探針的找點規則本版沒有放寬**（沒有證據證明放寬安全：探針與既有元件重疊會影響隱藏線判讀），拿到 `reason` 後再決定（例如對 `topBlockers` 的大型元件改用精確輪廓、或縮小 0.6 ft 邊界）。
+**0.7.13 的處置**：`PickPoints` 為每個區域記錄原因統計，輸出在 `regions.<id>.reason`（與 `sites[].reason`）：`searchBoxFt／searchSizeFt／stepFt／gridPoints`、被各條件濾掉的點數（`rejectedNotInRegion／rejectedNearBoundary(<0.8ft)／rejectedInOtherRegion／rejectedOutsideCropBox／rejectedByExistingElement`）、`candidates`、`topBlockers{類別#元件id: 次數}`（**0.7.14 改名 `firstHitOwners`：語意是第一個命中的元件歸屬，不是擋住最多格點的元件，見 §33.3**）、`occupancyBoxes`、`mainCause`；`note` 改為「找不到空地（候選 0；格點 N）。主因：…」。**探針的找點規則本版沒有放寬**（沒有證據證明放寬安全：探針與既有元件重疊會影響隱藏線判讀），拿到 `reason` 後再決定（例如對 `topBlockers` 的大型元件改用精確輪廓、或縮小 0.6 ft 邊界）。
 
 ### 32.6 `run_probe.ps1` 的中文解析失敗
 
@@ -1167,3 +1167,67 @@ Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurv
 ### 32.7 版本與工具（0.7.13）
 
 版本 0.7.13：`ping.version`、`exporter`（`RevitDrawingExport 0.7.13`）；新指令 `export_tag_symbols`、`export_detail_lines`；新純函式 `Core/TagSymbolMath`（`ToLocal／FromLocal／PolyToLocal／ConsensusLineIndexes／Coverage／Bounds`），單元測試 `TagSymbolMathTests` 7 項（共 112 項，全過）；`TagExporter.CollectTags` 抽出供共用。工具：`tools/run_tag_symbols.ps1`＋`tools/check_tag_symbols.py`（A 類型數、B 貼回、C／D 形狀；`--selftest`）、`tools/run_detail_lines.ps1`＋`tools/check_detail_lines.py`（A id 集合、B 位置、C 逐線、D 對帳、E 詳圖組件；`--selftest`）。`run_markers.ps1` 接受 0.7.12／0.7.13，其餘 run 腳本接受 0.7.13。R24 建置 0 錯誤。2026-12-09 06:29 已實機驗證，結果見 `verify_0.7.13.md`。
+
+## 33. 0.7.14：0.7.13 審查次要項（footprint 類別、標籤共識順序、探針隱藏擋路元件、命名與文件）（2026-12-09）
+
+起因：外掛 0.7.13 審查（`review_0713`）。程式可接受、無必修；本版處理審查列的次要項。**本版全部尚未實機驗證**（離線只驗證純函式與檢查腳本邏輯；實機步驟見 `verify_0.7.14.md`）。
+
+### 33.1 `footprintCategories`：沒有曲線的實例只對指定類別取實體輪廓（`export_family_symbols`）
+
+**審查數據**（`review_0713/fp_cmp.json` 對 `sym0713_l2/base_cmp.json`，L2、`directFlip`，`compare_symbols.py` 口徑）：整包開啟 `footprintForNoCurves`（全類別）時 ALL recall 55.8→10.8、extra 3.1→24.7；新增符號的類別 extra：Curtain Wall Mullions 27.2、Structural Columns 34.2、Columns 20.3、Site 85.5、Curtain Panels 6.8。逐類別（比對實例數、recall／extra，基準→開啟）：
+
+| 類別 | 實例 | recall | extra | 判讀 |
+|---|---|---|---|---|
+| Furniture | 8→18 | 100.0→100.0 | 0.0→0.0 | 受益：多 10 個實例有符號，品質不變 |
+| Specialty Equipment | 17→21 | 85.6→86.1 | 1.0→3.5 | 小幅受益：recall +0.5、extra +2.4（審查原稿寫「受益」，實際增益有限，數字以此為準） |
+| Casework | 24→28 | 69.3→73.9 | 13.2→12.1 | **也受益**（recall +4.6、extra −1.1），但不在審查建議的兩類內，是否一起開下次實測決定 |
+| Columns／Structural Columns／Curtain Wall Mullions／Curtain Panels／Site | 0→29／30／49／19／2 | 73.1／97.5／100／100／0.8 | 20.3／34.2／27.2／6.8／85.5 | 基準無符號，開啟後多出大量多畫的線：不要開 |
+| 其他（Doors、Plumbing、Lighting、Windows…） | 不變 | 不變 | 不變 | 本來就有曲線，不受影響 |
+
+**新選項 `footprintCategories`**（Parameters；`export_family_symbols`）：
+
+| 值 | 效果 |
+|---|---|
+| 類別名陣列，例 `["Furniture","Specialty Equipment"]` | 只有這些類別的「沒有任何曲線（`noCurves`）但有實體」實例改取實體平面輪廓；並自動啟用 `footprintForNoCurves`。名稱可寫 BuiltInCategory 名（`OST_Furniture`）或顯示名（`Furniture`），不分大小寫、可省 `OST_` 與空白；內建名拼 `Speciality`、顯示名拼 `Specialty` 視為同一個（`OST_SpecialityEquipment`＝`Specialty Equipment`）。**不做部分比對**（`Columns` 不含 `Structural Columns`）。 |
+| `"all"` | 全部類別（＝0.7.13 的 `footprintForNoCurves:true`） |
+| `[]`（空陣列） | 關閉 |
+| 不給 | 沿用 `footprintForNoCurves` |
+
+相容：`footprintForNoCurves:true` 且沒給 `footprintCategories`＝全部類別（行為同 0.7.13）；`footprintForNoCurves:false` 一律關閉（優先於 `footprintCategories`）。**預設仍關閉**（兩者都不給＝行為同 0.7.12）。輸出：`stats.coverage.footprintCategories`（正規前的輸入字串陣列，已排序；`null`＝全部或關閉）、`footprintCategoriesAll`、`footprintForNoCurvesInstances`、`footprintForNoCurvesEnabled`；`options.footprintCategories`。比對函式 `Core/FootprintCategoryMath`（`Normalize／Matches／Describe`，單元測試 `Release0714Tests`）。
+
+**建議**：先只開 `["Furniture","Specialty Equipment"]`（審查數據：Furniture 實例 8→18、品質不變）。`tools/check_footprint_categories.py` 核對「只動指定類別」；對 0.7.13 離線資料跑會報 Casework（範圍外、反而變好）與 5 個新增類別為範圍外變動、ALL recall 下降——這是預期（那份是全類別開啟的輸出）。
+
+### 33.2 `export_tag_symbols`：共識過濾改在分群之前
+
+**問題（0.7.13，離線 `tagsym0713_l2/tag_symbols.json` 重現）**：全部實例都有引線的類型（Wall Tag 1225328，26 個實例）`leaderMode＝consensus`，但流程是「先 `SymbolMath.Cluster` 分群，再只對第 0 群取共識線」。分群用的線含引線，每個實例的引線都不同，結果 `variants` 碎成 11 群（實例數 8、5、3、2、2、1、1、1、1、1、1；各群線數 4／6／8／11），第 0 群以外的群完全沒濾引線。
+
+**修正**：`TagSymbolMath.ConsensusFilter(sets, tol, minFrac, out refUsed)`：在全部參考實例上選一個參考實例（試前 30 個，取「被保留的共識線最多」者，同數取最前面），用 `ConsensusLineIndexes` 得到共識線，再對**每個實例**只留與共識線吻合（`PolyMatch`）的線，然後用過濾後的線分群。符號線與 `variants[].lines` 都不含引線。實例數 < 3 不濾（同 0.7.13）。`noLeaderInstances` 與 `unfiltered` 模式行為不變。新輸出：`symbols[typeId].consensusReferenceTagId`、`linesBeforeConsensus[]`（各參考實例過濾前的線數）。`check_tag_symbols.py` 增 E 項：共識類型的 `variants` 數超過 `max(2, 參考實例/5)` 視為過濾沒生效；對 0.7.13 離線資料報 FAIL（11 > 6），預期 0.7.14 實機輸出通過（variants ≈ 1）。
+
+### 33.3 `probe_plan_regions`：`firstHitOwners` 改名、`hideBlockers` 選項
+
+- **改名**：`regions.<id>.reason.topBlockers` → **`firstHitOwners`**。原名稱會讓人以為是「擋住最多格點的元件」，實際是占用判斷依序比對外框時**第一個命中的元件**的歸屬次數（`break` 在第一個命中，其他同時重疊的元件不計）。舊欄位 `topBlockers` 內容相同、保留一版並加 `topBlockers_deprecated` 說明，**0.7.15 移除**；`note` 的主因文字改為「第一個命中最多：…」。
+- **新選項 `hideBlockers`**（Parameters；預設 false）：據點（對照組與各區域）一批放不滿 `batchPerSite` 個探針時，不再被視圖內既有元件外框擋住：放寬占用判斷（沒有占用外框）重新選點，找出與每個選中點的探針（長 `probeLenFt`＋0.6 ft 邊界）重疊的**全部**元件（`ProbeMath.BoxesHit`，不只第一個），在 TransactionGroup 內的一個 Transaction 以 `View.HideElements` 暫時隱藏（已隱藏者與 `Element.CanBeHidden` 為 false 者略過，整批失敗改逐一），再照原流程量測，結束 `TransactionGroup.RollBack`——**文件不留任何修改**。放寬後點數沒有比原來多的據點（例如區域本身太小）維持原樣。
+- **輸出**：頂層 `hideBlockers{enabled, sitesRelaxed[{kind, regionId, pointsBefore, pointsAfter, hiddenElements, owners[]}], requestedElements, hiddenElements, alreadyHidden, cannotBeHidden, hideFailed, restoredAfterRollback, stillHiddenAfterRollback, note}`；`options.hideBlockers`；被放寬據點的 `reason.hideBlockers`（人話：隱藏了哪些元件）與 `reason.reasonBeforeHide`（放寬前的原因統計）、`note`＝「空地不足，已暫時隱藏 N 個擋路元件後量測」。`restoredAfterRollback`＝RollBack 之後逐一對 `Element.IsHidden(view)` 核對，仍隱藏者數量在 `stillHiddenAfterRollback`（並寫 `warnings`）。`modelElementCount.unchanged`、`rolledBack` 仍是文件未改的判準。
+- **預期（離線 `probe0713_l2.json` 推論，未實測）**：1350650（28 格點、占用 18、離邊界不足 10）與 1607271（128 格點、占用 124、離邊界 4）放寬後各有候選點；擋路元件是樓梯 881948、746421（外框為軸向，斜樓梯外框遠大於實際）。**未證實**：隱藏樓梯後該區域的剖切面／下緣量得到正確值；`View.HideElements` 在這些視圖（有視圖樣板時）是否被允許；hide 交易在 `ProbeFailuresPreprocessor` 之下的行為。探針是 DirectShape 長方體，不依賴被隱藏元件的幾何，理論上隱藏只會移除「探針線與既有元件線重疊」的干擾。
+- `tools/run_probe.ps1 -HideBlockers`、`tools/check_probe_hide.py`（before／after 比對：文件未改、已還原、原本量得到的區域值不變、原本量不到的區域是否量到、controlMatch；`--selftest` 合成 after 驗證判斷邏輯）。
+
+### 33.4 `lineStyle.pen` 與 `drawn[].pen` 的意義差別（`export_detail_lines`；`export_family_symbols`／`export_tag_symbols` 同）
+
+| 欄位 | 來源 | 意義 | 能不能直接當紙面線寬 |
+|---|---|---|---|
+| `lineStyle.pen`（符號線 `lineStyles[].pen`、`export_family_symbols` 的 `pen`） | API：`GraphicsStyle` 的類別／子類別 `Category.GetLineWeight(GraphicsStyleType)` | 該**線樣式在「物件樣式」設定的筆號**（1–16，名目值）。不受視圖覆寫、視圖樣板、元件層級覆寫影響；與視圖比例無關。 | 否：筆號→毫米要查專案線寬表且隨比例改變（§26.3），API 沒有表。 |
+| `drawn[].pen`（`export_view_2d` 的 `lines[].pen`） | 2D 匯出：`LineProperties` 只有寬度，`pen` 由 `cls`（cut／projection／annotation）＋類別物件樣式筆號**推定**（§2；切投影筆號相同時 `unknown` 也可定；其餘省略） | 這條線**實際畫出時**被推定使用的筆號；視圖覆寫（類別／元件）改了線寬時，`w／wmm` 是真值、`pen` 可能與之不符（元件層級線寬覆寫不反映在 `pen`）。 | `w／wmm`（紙面毫米）才是；`pen` 只是索引。 |
+
+兩者相同＝沒有覆寫且 `cls` 推定正確（A102 L2 的 8 條詳圖線：Medium 6 條、Thin 2 條，`drawn.pen` 1，`w＝0.2032 mm`）；不同＝視圖覆寫或推定錯，**以 `drawn[].w／wmm` 為準**。網頁畫線寬用 `drawn`；`lineStyle.pen` 只用來辨識「這是哪種線樣式」。
+
+### 33.5 標籤：非 0 旋轉、flip、垂直方向目前怎麼處理（`export_tag_symbols`）
+
+| 情況 | 目前處理 | 狀態 |
+|---|---|---|
+| 非 0 旋轉 | `rotationDeg＝RotationAngle`（弧度轉度，逆時針為正）；符號線以 tagHead 為原點、轉 −rotation 換成本地座標（`TagSymbolMath.ToLocal`）；貼回 `P＝originUv＋R(rotationDeg)·(x,y)`（`FromLocal`）。單元測試證明 `ToLocal／FromLocal` 互為反運算、旋轉 90 度的標籤與不旋轉的標籤換算後一致（合成資料）。 | **未實測**：A101／A102 的標籤旋轉皆 0（離線資料）；`RotationAngle` 對 `SpatialElementTag`（房間標籤）與 `IndependentTag` 的定義是否一致、是否含視圖方向、與 2D 匯出實際畫的線旋轉是否同號，沒有實機資料。 |
+| flip（鏡射） | `instances[].flip` 恆 `null`：假設標籤不鏡射，不做鏡射等價分群。 | **未實測**：標籤族群可有鏡射（Mirror）元件與「翻轉」控制（Flip 手把改的是引線／文字位置，不是鏡射元件）；API 沒有標籤的鏡射狀態，需實機找一個鏡射過的標籤對照。 |
+| 垂直方向 | `instances[].orientation＝TagOrientation.ToString()`（`Horizontal`／`Vertical`／`AnyModelDirection`）只輸出字串；垂直標籤的旋轉由 `RotationAngle` 一併帶（若 API 把垂直折進角度則換算自然成立，否則會差 90 度）。 | **未實測**：離線資料沒有垂直標籤；`check_tag_symbols.py` 的 B 項（貼回吻合度）遇到非 0 旋轉或垂直標籤時是第一個能抓出換算錯誤的地方，**實機請找一個旋轉／垂直的標籤驗證**（`verify_0.7.14.md` 步驟 4）。 |
+
+### 33.6 版本與工具（0.7.14）
+
+版本 0.7.14：`ping.version`、`exporter`（`RevitDrawingExport 0.7.14`）。新純函式：`Core/FootprintCategoryMath`（`Normalize／Matches／Describe`）、`TagSymbolMath.ConsensusFilter`、`ProbeMath.ProbeHitsBox／BoxesHit`；單元測試 `Release0714Tests` 17 項（共 129 項，全過）。工具：`run_probe.ps1 -HideBlockers`、`run_family_symbols.ps1 -FootprintCategories`、`check_footprint_categories.py`、`check_probe_hide.py`、`check_tag_symbols.py` E 項（皆含離線 `--selftest` 或可對 0.7.13 離線資料跑）；其餘 run 腳本接受 0.7.14。R24 建置 0 錯誤。步驟 `docs/verify_0.7.14.md`。
