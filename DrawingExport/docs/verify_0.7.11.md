@@ -44,3 +44,11 @@ python -I DrawingExport/tools/check_markers.py --selftest C:/Temp/drawing2d/anno
 ```
 
 用 `export_plan.json` 合成一份 markers（41 個元件、2096 個頂點），A、B、D 應全過——只證明腳本邏輯對，不證明外掛輸出正確。
+
+## 主線實測（2026-12-09 05:42，Snowdon 實例 port 8974）
+- 部署：關 Snowdon、備份 backup/20261209_054043、直接覆蓋（雜湊一致）、重開按 Always Load 與 Rhino 8；ping 0.7.11。
+- run_markers.ps1 -Port 8974（C:/Temp/drawing2d/mark0711）。
+- A 通過：標記元件 41／41（Viewers＋Elevations），雙向無遺漏。
+- B 無法判定：41 個記錄全部沒有曲線——Element.get_Geometry(Options{View}) 對 Viewer／ElevationMarker 不回傳線段。export_view_2d（2D 匯出）卻有這些元件的線，表示幾何要改從 2D 匯出管線（IExportContext2D 依元件 id 過濾）取。
+- C 參考：derived（CropBox 推算）14／14 端點在匯出線上；實際線兩端外伸約 4.7～4.9 ft（677683 為 5.44／11.87、2035758 為 4.78／0.50）。
+- D 未通過：編號文字 27／41；立面標記的 sheetNumber（A201、A404…）不在同元件匯出文字，部分立面圓匯出文字為空。
