@@ -357,6 +357,8 @@ namespace RevitDrawingExport.Core
     public sealed class ExportStats
     {
         public int Elements, Polylines, Segments, Texts, Fills, FaceEdges, FaceSilhouettes, Errors;
+        /// <summary>0.7.7：註記族群符號內、因實例變換帶比例而『不再套變換』的幾何點數（座標修正生效的證據；0＝這個視圖沒有此類符號）。</summary>
+        public int AnnotationSymbolPoints;
         public long ElapsedMs;
         public double MaxOffPlane;
         public Dictionary<string, int> LinesByCategory = new Dictionary<string, int>();
@@ -378,7 +380,7 @@ namespace RevitDrawingExport.Core
         public List<PlanRegionRec> PlanRegions = new List<PlanRegionRec>();
         public List<LinkRec> Links = new List<LinkRec>();
         public ExportStats Stats = new ExportStats();
-        public string Exporter = "RevitDrawingExport 0.7.6";
+        public string Exporter = "RevitDrawingExport 0.7.7";
         public string RevitVersion;
         public string ExportedAtUtc;
     }
@@ -417,6 +419,8 @@ namespace RevitDrawingExport.Core
                 if (v.PrimaryViewId >= 0) { Prop(w, "primaryViewId", v.PrimaryViewId); Prop(w, "primaryViewName", v.PrimaryViewName); }
                 if (v.UnderlayBaseLevelId >= 0) { Prop(w, "underlayBaseLevelId", v.UnderlayBaseLevelId); Prop(w, "underlayBaseLevelName", v.UnderlayBaseLevelName); }
                 if (v.UnderlayTopLevelId >= 0) { Prop(w, "underlayTopLevelId", v.UnderlayTopLevelId); Prop(w, "underlayTopLevelName", v.UnderlayTopLevelName); }
+                // 0.7.7：註記族群符號（Grid Head、Tag 框、Generic Annotation）的線座標已修正（不再重複套實例變換）；舊版匯出檔沒有此欄位
+                Prop(w, "annotationSymbolCoordFix", 1);
                 Prop(w, "usedTempView", v.UsedTempView);
                 if (v.RolledBack.HasValue) Prop(w, "rolledBack", v.RolledBack.Value);
                 if (v.TempViewSelfSkipped > 0) Prop(w, "tempViewSelfSkipped", v.TempViewSelfSkipped);
@@ -657,6 +661,7 @@ namespace RevitDrawingExport.Core
                 Prop(w, "texts", s2.Texts); Prop(w, "fills", s2.Fills);
                 Prop(w, "faceEdges", s2.FaceEdges); Prop(w, "faceSilhouettesSkipped", s2.FaceSilhouettes);
                 Prop(w, "errors", s2.Errors); Prop(w, "elapsedMs", s2.ElapsedMs);
+                Prop(w, "annotationSymbolPoints", s2.AnnotationSymbolPoints);
                 w.WritePropertyName("depthSpanFeet"); WriteNum(w, s2.MaxOffPlane, 6);
                 PropDict(w, "linesByCategory", s2.LinesByCategory);
                 PropDict(w, "linesByClass", s2.LinesByClass);

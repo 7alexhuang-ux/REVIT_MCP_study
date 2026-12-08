@@ -42,7 +42,7 @@ namespace RevitDrawingExport.Export
 
         /// <summary>
         /// 0.7.5／0.7.6：要排除的元素 id（臨時視圖本身，其剖面線會被 CustomExporter 當成視圖內元素輸出）。
-        /// 0.7.5 只放了視圖 id，實機沒有生效：剖面線輸出的是 Viewer 元素（OST_Viewers，id＝視圖 id − 1，例如視圖 2492776 的剖面線是 2492775），
+        /// 0.7.5 只放了視圖 id，實機沒有生效：剖面線輸出的是 Viewer 元素（OST_Viewers；實測 id 剛好比視圖 id 小 1，但不是規則，所以用「建視圖前後 OST_Viewers 差集」取得），
         /// 不是視圖本身。0.7.6 改放「視圖 id＋建立暫存視圖後新出現的 OST_Viewers 元素 id」。null／空＝不排除。
         /// </summary>
         public HashSet<long> SkipSelfElementIds;
@@ -96,10 +96,32 @@ namespace RevitDrawingExport.Export
             return new Vec3(p.X, p.Y, p.Z);
         }
 
+        /// <summary>
+        /// 0.7.7：目前的實例變換是否帶比例（註記族群符號的變換含 x 視圖比例）。
+        /// 這類符號內的線／曲線端點在回呼當下已是最終座標，再套一次實例變換就是 0.7.6 之前的座標錯誤（見 AnnotationXformMath）。
+        /// </summary>
+        private bool InScaledAnnotationXf()
+        {
+            if (_xfStack.Count == 0) return false;
+            var t = _xfStack.Peek();
+            return AnnotationXformMath.IsScaledBasis(t.BasisX.GetLength(), t.BasisY.GetLength());
+        }
+
+        /// <summary>幾何點（polyline／line／curve／face 外輪廓）的座標：註記符號內不再套實例變換；其餘同 ToVec。文字位置仍用 ToVec。</summary>
+        private Vec3 ToVecGeom(XYZ p)
+        {
+            if (InScaledAnnotationXf())
+            {
+                Data.Stats.AnnotationSymbolPoints++;
+                return new Vec3(p.X, p.Y, p.Z);
+            }
+            return ToVec(p);
+        }
+
         private void ProjectInto(List<double> dst, XYZ p)
         {
             double u, v, w;
-            _frame.Project(ToVec(p), out u, out v, out w);
+            _frame.Project(ToVecGeom(p), out u, out v, out w);
             if (w < _wMin) _wMin = w;
             if (w > _wMax) _wMax = w;
             dst.Add(u); dst.Add(v);

@@ -2,6 +2,15 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
+## 0.7.7（2026-12-09，未部署、未實機驗證）
+
+網頁端 cmp_annot 的兩個外掛待辦（`notes.md` 第 6 節）加 0.7.6 審查待修。
+
+- **新增 `export_grids`（唯讀、不開交易）**：直接從模型匯出一張視圖的軸線定義，格式＝網頁端 `GridsFile`（`drawing2d-grids`、公尺、`source.kind: plugin-export_grids`）。每個 Grid：`id／uniqueId／name`、類型名與全部類型參數（Center Segment、End Segment Pattern／Weight／Color、Symbol、Plan View Symbols End 1／2…）、視圖內範圍（`GetCurvesInView`：ViewSpecific／Model 兩種都輸出，`viewPath` 取實際顯示者，直線＝端點、弧形離散化）與視圖座標版 `viewPathUv`、模型範圍 `Grid.Curve`、兩端 `IsBubbleVisibleInView`／`HasBubbleInView`、`GetLeader` 折彎點、兩端 2D／3D 範圍狀態、多段軸線（`MultiSegmentGrid`）；Grid Head 族群：圓半徑（族群類型參數或類型名解析，標來源）與文字高度（API 沒有標籤字高，查不到為 `null` 並寫進 `notes`）。API 名稱已對照 RevitAPI 2024.3.60 XML 文件。純函式 `Core/GridHeadMath`。schema.md §27。
+- **修正註記族群符號線座標（Grid Head 圓、Door／Room／Wall／Planting Tag 框、Generic Annotation）**：根因＝這類符號內的線端點在回呼當下已是最終座標，卻又被帶比例（×視圖比例）的實例變換套了一次（`DrawingExportContext.ProjectInto` → `ToVec`）；A101 L1 離線驗證：垂直軸線圓心＝真圓心 ×97、半徑 ×96，水平軸線圓心＝C＋96·R(−90°)·C，用同元件軸號文字位置當真圓心逐一吻合。修法：實例變換帶比例（基底向量長度≠1）時幾何點不再套變換（文字仍套）；輸出 `view.annotationSymbolCoordFix`＝1、`stats.annotationSymbolPoints`。純函式 `Core/AnnotationXformMath`。推論來自單一視圖、離線，**未在 Revit 實測**。schema.md §27.3。
+- **0.7.6 審查待修**：`check_line_widths.py` 補筆號核對（`pen` 欄位 vs 由 `wmm` 反查，A101 L1 離線：不一致 2162、缺或 <1 共 2562）、結論措辭收斂為「匯出線寬＝Revit 給該筆號在該比例的值」；schema §7 註明 `pen` 是類別推定、以 `wmm` 為準；`StyleExporter` 的 `penNumbersUsed` 濾掉 <1；材料無 `patternId` 時不輸出 `surfaceFg／surfaceBg／cutFg／cutBg`；schema §26 與 0.7.6 條回填實測，「id＝視圖 id−1」改為「建視圖前後 OST_Viewers 差集」。
+- 版本 0.7.7；新增 `tools/run_grids.ps1`、`tools/check_grids.py`；`run_styles／run_probe／run_section_override` 版本檢查接受 0.7.7；`docs/verify_0.7.7.md`。單元測試 99 項（既有，全過）；R24 建置 0 錯誤。
+
 ## 0.7.6（2026-12-09，已部署、實機驗證見下）
 
 **0.7.6 實機（主線 03:16）**：`run_styles` 全成功（A101 L1 `elementOverrides` scanned 1467／total 0；categories 375、subCategories 459、linePatterns 53、fillPatterns 72、materials 40、filters 5）；`probe_line_weights` 64／64 量到（16 筆號 × 4 比例），`CustomExporter` **不能**匯出 Drafting 視圖（自動改用 plan），線寬表隨比例改變（筆號 2–16 相依；1:96 與 1:100 相同）、模型元件數前後同為 34509；`check_line_widths` 15111／15111 線命中；sec076 五案全對、`tempViewSelfSkipped`＝1、`id` 案元件數＝原視圖 5274。**措辭**：證明的是「匯出線寬＝Revit 給該筆號在該比例的線寬表值」，紙面毫米另待 PDF／UI 對照；匯出線的 `pen` 欄位是類別推定、不可信，以 `wmm` 為準（0.7.7 補筆號核對：15111 線中 `pen` 不一致 2162、缺或 <1 共 2562）。審查（全新 Claude sonnet high）0 阻擋，待修項已於 0.7.7 處理。

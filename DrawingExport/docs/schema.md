@@ -215,6 +215,7 @@ API 查證（Revit 2024，`Nice3point.Revit.Api.RevitAPI 2024.0.0` 的 `RevitAPI
 | `export_family_symbols` | **0.6.0** 唯讀：`viewId` 或 `viewUniqueId`（平面視圖）；`outPath`（絕對路徑 .json）；選用 `includeSolidFootprints`（0.7，預設 false，見 §20.3、§21.2）、`diagCurves`（0.7，預設 true）、`dropAboveCutCategories`（0.7.1，BuiltInCategory 名陣列，預設 `["OST_Planting"]`，空陣列＝不過濾，見 §21.3）、`categories`（字串或字串陣列，類別名或 BuiltInCategory 名，預設＝視圖內所有模型類別的 FamilyInstance）、`includeLinks`（預設 true）、`includeHiddenSubcategories`（預設 false）、`tolMm`（預設 1） | 見 §19：`{outPath, symbolsPath, instancesPath, bytes, view, stats, warnings}` |
 | `probe_plan_regions` | **0.7.0** 臨時修改後一定 RollBack：`viewId`（平面視圖）；選用 `outPath`（.json）、`stepFt`、`fineStepFt`、`zMinFt`、`zMaxFt`、`coarseOnly`、`regionIds`；**0.7.1** 選用 `probeKind`（`auto`｜`directshape`｜`wall`，預設 auto）、`maxSeconds`（預設 300）、`maxProbes`（預設 1000）、`batchPerSite`（預設 12），見 §21 | 見 §20.4、§21：`{controlMatch, control, regions{regionId→viewRangeProbed}, apiTrial, modelElementCount{before,after,unchanged}, rolledBack, probesCreated, probeKind, batches, timedOut, unmeasuredProbes, failures, log, warnings, …}` |
 | `export_styles` | **0.7.6** 唯讀：選用 `viewId`／`viewUniqueId`、`outPath`、`includeElementOverrides`、`maxElementOverrides`、`includeAllMaterials` | 見 §26.2：物件樣式、線型、填充圖樣、材料、視圖類別／過濾器／元件層級覆寫；有 `outPath` 時回 `{outPath, bytes, stats, view, elementOverrides摘要, lineWeightTable, warnings}` |
+| `export_grids` | **0.7.7** 唯讀：`viewId` 或 `viewUniqueId`；選用 `outPath`（絕對路徑 .json）、`includeHidden`（預設 false）、`includeTypeParams`（預設 true） | 見 §27：網頁端 `GridsFile`（`schema=drawing2d-grids`、公尺）；有 `outPath` 時回 `{outPath, bytes, stats, head, view, notes, warnings, elapsedMs}` |
 | `probe_line_weights` | **0.7.6** 臨時修改後一定 RollBack：選用 `viewId`、`scales`、`pens`、`kind`（auto｜drafting｜plan）、`outPath` | 見 §26.3：`{ok, rolledBack, modelElementCount, kind, tableMm{筆號→{比例→毫米}}, analysis, samples, log, warnings}` |
 | `export_sheet_2d` | （D4 預留） | 目前回錯誤，要求改用 `list_sheets` ＋ 逐視埠 `export_view_2d` |
 
@@ -758,3 +759,57 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 ### 26.6 版本與工具
 
 版本 0.7.6：`ping.version`、`exporter`；`tools/run_probe.ps1`／`run_section_override.ps1` 版本檢查更新。新增 `tools/run_styles.ps1`（跑 `export_styles`＋`probe_line_weights`＋比對）、`tools/check_line_widths.py`。單元測試 99 項（0.7.5 的 90 項＋`LineWeightMathTests` 9 項）。**已於 2026-12-09 03:16 部署並實機驗證**（結果見 §26.2／26.3／26.4／26.5 與 `verify_0.7.6.md`）；0.7.6 審查（全新 Claude sonnet high）0 阻擋，其待修項由 0.7.7 處理（`StyleExporter` 的 `penNumbersUsed` 濾掉 <1、材料無 `patternId` 不輸出 `surfaceFg／surfaceBg／cutFg／cutBg`、`check_line_widths.py` 的筆號核對與措辭收斂）。
+
+## 27. 0.7.7：`export_grids`、註記族群符號線座標修正（2026-12-09）
+
+### 27.1 為什麼要做
+
+網頁端 drawing2d 的註記軸線／軸號（cmp_annot，`notes.md` 第 0、2、6 節）有兩個卡關：①GLB 沒有 Grids 類別，外掛也沒有輸出軸線定義，網頁只能從 `export_view_2d` 的答案線反推（偷看，算不出真實召回）；②外掛匯出的註記族群符號類線（軸號圓、Tag 框、Generic Annotation）座標不是模型座標，全落在裁切框外，所有比對都沒把它們算進分母。0.7.7 補 `export_grids`、修座標。
+
+### 27.2 `export_grids`（唯讀，不開 Transaction）
+
+指令：`export_grids`，Parameters：`viewId`（或 `viewUniqueId`；必填）、選用 `outPath`（絕對路徑 .json；有給就寫檔，回傳 `{outPath, bytes, stats, head, view, notes, warnings, elapsedMs}`）、`includeHidden`（預設 false：連此視圖看不到的 Grid 也輸出，`visibleInView=false` 且沒有視圖內範圍）、`includeTypeParams`（預設 true）。
+
+輸出格式＝網頁端 `src/lib/annotations2d/grid-view.ts` 的 `GridsFile`：`schema:"drawing2d-grids"`、`version:1`、`units:"m"`、`source.kind:"plugin-export_grids"`。座標：`viewPath／modelPath／leader*` 是 **Revit 世界座標的 X、Y（公尺）**；`viewPathUv` 是**視圖座標**（u 向右、v 向上，相對視圖原點，公尺；與 `export_view_2d` 同一座標系，÷0.3048 即英呎）。
+
+| 欄位 | 內容 |
+|---|---|
+| `view` | `id／uniqueId／name／viewType／scale／origin`（公尺） |
+| `head` | `radiusPaperMm`（軸號圓**紙面**半徑 mm；網頁 × 比例）、`gapPaperMm`（0）、`segments`（12）、`text.fontHeightFt`（軸號文字高度）；**查不到者為 `null` 並寫進 `notes`**。取各 Grid 類型中最多數者，各類型細節在 `headTypes[]` |
+| `headTypes[]` | 每個 Grid 類型一筆：`typeId／typeName`、`typeParams`（該類型全部參數：`{名稱:{storage,value,display,id}}`）、`head`（`symbolId／symbolFamily／symbolType`＝類型的 `Symbol` 參數所指的 Grid Head 族群類型、`radiusPaperMm`＋`radiusSource`、`textHeightFt`＋`textHeightSource`、`symbolParams`＝該族群類型的 Double 參數） |
+| `grids[]` | 每個 Grid：`id／uniqueId／name`（軸號）、`typeId／typeName`、`visibleInView`、`isCurved`、`multiSegment{id,text,gridIds}`（多段軸線）、`style`、`head`（同類型的 `headTypes[].head`） |
+| 範圍 | `viewPath`（**實際顯示的視圖內範圍**，見下）、`viewPathUv`、`viewPathKind`（`ViewSpecific`／`Model`／`Mixed`／`…(fallback)`）、`viewSpecificPath`（`GetCurvesInView(DatumExtentType.ViewSpecific, view)`，直線＝兩端點，弧形離散化）、`modelInViewPath`（`GetCurvesInView(DatumExtentType.Model, view)`）、`modelPath`（`Grid.Curve`，3D extents 的 XY 投影）、`viewCurveCount` |
+| 兩端狀態 | `extentEnd0／extentEnd1`＝`GetDatumExtentTypeInView`（`Model`＝3D 範圍、`ViewSpecific`＝2D 範圍）、`is2dEnd0／is2dEnd1`、`bubbleEnd0／bubbleEnd1`＝`IsBubbleVisibleInView(DatumEnds.End0／End1, view)`（**軸號圓是否顯示**）、`hasBubbleEnd0／1`＝`HasBubbleInView` |
+| `leaderEnd0／leaderEnd1` | `GetLeader` 的 `{shape, anchor, elbow, end}`（公尺 XY；沒有引線不輸出） |
+| `style` | 取自 Grid **類型**參數：`pen`（End Segment Weight）、`c`（End Segment Color，`#rrggbb`）、`pat／patName`（End Segment Pattern）、`centerSegment`（None／Continuous／Custom）、`center{pen,c,pat,patName}`（Center Segment 為 Custom 時才有，參數找不到就沒有）。**不輸出 `wmm`**（筆號→毫米請用 `probe_line_weights`）；V/G 對 Grids 類別的覆寫未套用（見 `export_styles`） |
+| `stats／notes／warnings` | 計數（`grids／withViewPath／mixedExtents／bubbleEnd0／bubbleEnd1／curved／multiSegment／leaders／is2dEnd0／is2dEnd1／notVisibleInView／gridTypes`）、說明、讀取失敗訊息 |
+
+**`viewPath` 的決定法**（「視圖內範圍」要的是實際畫出來的線，而 Revit 允許兩端各自是 2D／3D 範圍）：兩端都是 `ViewSpecific`→ 取 ViewSpecific 曲線；兩端都是 `Model`→ 取 Model 曲線；一端一種（直線）→ 各取該端的對應端點（`Mixed`）；曲線取不到才退回另一種（`(fallback)`）。`GetCurvesInView` 對「此視圖不可見」的 Grid 會丟例外，先以 `CanBeVisibleInView` 擋掉。
+
+**軸號圓大小與文字高度（Revit API 沒有直接屬性）**：Grid 類型的 `Symbol` 參數指向 `OST_GridHeads` 的族群類型；①該族群類型的 Double 參數若名稱像直徑／半徑（`GridHeadMath.BubbleSizeParamKind`：Bubble／Circle／Head＋Dia／Radius，含中文）→ 取為半徑（`radiusSource=symbolParam:<名稱>`）；②否則解析類型名開頭尺寸（`1/4" Bubble`→6.35 mm、`6.5mm Bubble`→6.5 mm；`GridHeadMath.ParseRadiusMmFromName`；`radiusSource=nameParse:symbolName|gridTypeName`）——**只有 `1/4" Bubble` 與 A101 L1 答案線互驗過（6.35 vs 6.32 mm）**，其他命名慣例未驗證；③都沒有則為 `null`。文字高度：族群類型有名稱像 Text Size／Text Height／字高的 Double 參數才填（`textHeightSource`），**標籤內文字的字高在族群內部，API 讀不到**，查不到就是 `null`（A101 L1 匯出的軸號文字 `fh`＝0.75 ft＝3/32 英吋×96，僅供參考，不是本指令的輸出）。
+
+**未驗證（等實機，見 `verify_0.7.7.md`）**：①`viewPath` 起點＝`DatumEnds.End0`、終點＝`End1` 的對應（API 文件說兩端是 curve 的兩端；以「軸號圓心＝軸號文字位置」核對，`tools/check_grids.py` 自動做）；②斜向軸線、多段軸線、弧形軸線；③非平面視圖（立面／剖面）的 `viewPathUv`；④Center Segment＝Continuous 時的實際畫法（中段實線、兩端點劃線）未用 PDF 驗證；⑤連結模型內的 Grid 不輸出；⑥Scope Box 範圍、半色調、過濾器造成的隱藏未處理。API 名稱已對照 RevitAPI 2024.3.60 的 XML 文件（`DatumPlane.GetCurvesInView／GetLeader／IsBubbleVisibleInView／HasBubbleInView／GetDatumExtentTypeInView／CanBeVisibleInView`、`Grid.Curve／IsCurved`、`MultiSegmentGrid.GetMultiSegementGridId／GetGridIds`、`Leader.LeaderShape／Anchor／Elbow／End` 全部存在）。
+
+### 27.3 註記族群符號線座標錯誤：現象、根因、修法
+
+**現象**（cmp_annot `notes.md` 第 2 節，A101 L1，1:96）：`export_view_2d` 的 Grid Head 圓（`src=poly`、13 點）、Door／Room Tag 框、Generic Annotation（比例尺、北向箭頭）的 polyline 座標不是模型座標：一般（垂直）軸線的圓心＝真圓心 × 97、半徑＝真半徑 × 96（真半徑 2 ft；例：(−10718.5, 7255.19)＝(−110.5, 74.80) × 97，半徑 192 ft）；水平軸線與斜向軸線（9 號）關係又不同；21 個圓全落在裁切框（±129 × ±105 ft）外。`texts[]` 座標正確（軸號文字在圓心）。
+
+**根因**（`src/Export/DrawingExportContext.cs`）：`OnInstanceBegin`（501 行起）把實例變換 `T` 推進 `_xfStack`，`ProjectInto`（原 124 行）對每個幾何點呼叫 `ToVec`（93 行）套 `T`。註記族群符號的實例變換是**帶比例的**：`T(p) ＝ O ＋ S·R·p`，S＝視圖比例（96）、R＝符號實例的旋轉（水平軸線上的符號轉 −90°）、O＝實例原點（＝圓心 C）。而這類符號內 `PolylineSegments`／`LineSegment`／`Curve` 的端點在回呼當下**已經是最終座標**（圓點座標就是 C ＋ 半徑 2 ft），再套一次 `T` 得到 `C ＋ S·R·C`。
+
+**離線驗證**（`C:\Temp\drawing2d\a101_l1_v5.json`，0.7.6 之前的匯出；用同元件 `texts[]` 的位置當 C）：
+- 垂直軸線（8 條）：`C ＋ 96·C ＝ 97·C`，x 與觀察值完全相符（例：軸 1 圓心 observed (−10718.5, 7255.191)，97 × (−110.5, 74.7957) ＝ 同值；文字位置 (−110.5, 74.788)，差 0.008 ft 是文字 baseline 對齊）。
+- 水平軸線（E／D／C／A／B／B.1，各 2 圓）：R ＝ 旋轉 −90°，`C ＋ 96·R·C ＝ (Cx ＋ 96·Cy, Cy − 96·Cx)`；以軸 E 左圓為例，由觀察值 (3854.74, 12066.417) 解方程得 C＝(−125.26, 41.4)，**文字位置為 (−125.268, 41.459)**，吻合（`AnnotationXformMath.ObservedWhenDoubleApplied` 重現）。
+- 半徑：觀察 192.0＝96 × 2.0 ft（垂直／水平）；斜向軸線（9 號）因外接方框量法為 185.458（旋轉的 12 邊形）。
+- 這是「已是最終座標又被變換一次」的結構性解釋：觀察值對 C 是線性、且 (I ＋ S·R) 的形式同時解釋了 97、96、與水平／斜向軸線的不同。
+
+**修法**：新增 `ToVecGeom`（111 行）供 `ProjectInto` 使用：實例變換帶比例（X 或 Y 基底向量長度與 1 差 > 1e-4，`AnnotationXformMath.IsScaledBasis`）時**不再套實例變換**，並累計 `stats.annotationSymbolPoints`；其餘情況（一般模型族群、連結變換都是剛體）維持原行為（門符號 98.4% 吻合，不能動）。文字（`OnText`，680 行）仍用 `ToVec` 套變換（實機：軸號文字位置正確，其局部座標需要 `T`）。純函式 `Core/AnnotationXformMath`。
+
+**輸出旗標**（網頁端據此判斷舊／新匯出）：`view.annotationSymbolCoordFix`＝1（舊匯出沒有此欄位）、`stats.annotationSymbolPoints`＝因此不再套變換的幾何點數（0＝此視圖沒有帶比例的註記符號）。
+
+**預期修好後**（`verify_0.7.7.md`／`tools/check_grids.py` 驗收）：Grid Head 圓心＝同元件軸號文字位置（距離 ≤ 0.5 ft）、半徑約 2 ft（`1/4" Bubble` × 96）、21 個圓全在裁切框內；Door／Room／Wall／Planting Tag 的框與 Generic Annotation 的線也應回到框內。
+
+**限制與風險**：①推論來自**單一視圖（A101 L1，1:96）、離線**，判別條件「變換帶比例」是本檔推出的（註記符號變換含 ×視圖比例），**未在 Revit 內實測**；若實機仍有偏差，`stats.annotationSymbolPoints` 與 `check_grids.py` 的 A 項會指出哪些圓沒修好。②比例為 1:1 的視圖變換不帶比例，不走新路徑（行為同 0.7.6）。③Tag 框、Generic Annotation 沒有逐一核對（只核對了 Grid Head），但結構相同（皆為註記族群符號）。④`export_family_symbols` 走另一條路徑（`SymbolExporter`），不受此修正影響。
+
+### 27.4 版本與工具
+
+版本 0.7.7：`ping.version`、`exporter`（`RevitDrawingExport 0.7.7`）；`tools/run_grids.ps1`（跑 `export_grids`＋`export_view_2d`＋`check_grids.py`）、`tools/check_grids.py`（核對座標修正與 `export_grids` 的吻合）；`run_styles／run_probe／run_section_override` 的版本檢查接受 0.7.7。0.7.6 審查待修同版處理：`check_line_widths.py` 筆號核對（§7 `pen`、§26.4）、`StyleExporter` 的 `penNumbersUsed` 濾掉 <1、材料無 `patternId` 不輸出 `surfaceFg／surfaceBg／cutFg／cutBg`。單元測試 99 項（既有，全過；新純函式 `AnnotationXformMath`／`GridHeadMath` 以專案外的暫存測試驗證 9 項，未加入測試專案）。**以上全部尚未實機驗證**；驗證步驟見 `verify_0.7.7.md`。

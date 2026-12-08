@@ -43,7 +43,7 @@ if (-not $DryRun) {
     [System.IO.File]::WriteAllText($pingFile, '{"CommandName":"ping","Parameters":{},"RequestId":"ping"}', $utf8)
     $ping = (& curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile") | ConvertFrom-Json
     Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
-    if ($ping.Data.version -ne "0.7.6") { throw "service version is not 0.7.6 (deploy failed?)" }
+    if ($ping.Data.version -notin @("0.7.6","0.7.7")) { throw "service version is not 0.7.6+ (deploy failed?)" }
 }
 
 $sp = Send-Cmd "styles_plan" "export_styles" @{ viewId = $PlanViewId; outPath = "$OutDir/styles_plan.json" }
