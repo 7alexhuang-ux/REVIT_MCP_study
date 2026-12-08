@@ -908,10 +908,10 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 | `id／uniqueId／category／bic／className` | `className`＝`Dimension`／`SpotDimension` |
 | `shape` | `DimensionShape`（Linear／Angular／Radial／Diameter／ArcLength／Spot／Unknown） |
 | `typeId／typeName／styleType` | `DimensionType` 與 `DimensionStyleType`（Linear／LinearFixed／Angular／Radial／…）；類型樣式與全部參數在頂層 `dimensionTypes[]` |
-| `curve{kind, points[], lengthM}` | `Dimension.Curve`（整條尺寸線；直線＝兩端點，其他曲線離散化）；點為 `{xy,uv}` |
+| `curve{kind, isBound, pointsKind, points[], lengthM, origin, direction}` | `Dimension.Curve`（整條尺寸線）；點為 `{xy,uv}`。**0.7.10 修正**：線性尺寸的 Curve 是無限長直線（`isBound＝false`），0.7.9 沒有 `points`；0.7.10 起未綁定直線以各段範圍補 `points`（`pointsKind＝spanExtent`），已綁定＝端點（`endpoints`），見 §30.2 |
 | `numberOfSegments／isMultiSegment` | `NumberOfSegments`（單段尺寸 Revit 可能回 0 或 1，以 `segments` 是否為空判斷） |
 | `isLocked／areSegmentsEqual／areReferencesAvailable` | `IsLocked`、`AreSegmentsEqual`（等分）、`AreReferencesAvailable`（參照可解析） |
-| `valueM／valueString` | `Value`（英呎→公尺；多段與 Spot 為 `null`）、`ValueString`（Revit 顯示字串） |
+| `valueM／valueString／valueStringDisplay` | `Value`（英呎→公尺；多段與 Spot 為 `null`）、`ValueString`（Revit 顯示字串）、`valueStringDisplay`（0.7.10：依尺寸類型單位格式重新格式化 `Value`，見 §30.3；各段同） |
 | `origin／textPosition／leaderEndPosition` | `Origin`（單段尺寸線中點）、`TextPosition`（文字拖曳點）、`LeaderEndPosition`；不適用的尺寸（多段、Spot Slope…）API 丟例外 → `null` |
 | `hasLeader／valueOverride／prefix／suffix／above／below` | 引線、覆寫文字（`ValueOverride`，空字串輸出 `null`）、前後綴、上下文字 |
 | `references[]` | 見下 |
@@ -948,3 +948,32 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 ### 29.5 版本與工具（0.7.9）
 
 版本 0.7.9：`ping.version`、`exporter`（`RevitDrawingExport 0.7.9`）；新增 `tools/run_annot.ps1`（跑 `export_tags`＋`export_dimensions`＋`export_view_2d`＋`check_annot.py`；預設 `-Port 8973`，Snowdon 驗證實例用 `-Port 8974`）、`tools/check_annot.py`（外掛輸出 vs 匯出圖面的數量／位置／文字互驗；離線以 grid078 的 `export_plan.json` 合成資料驗過腳本邏輯：標籤 89、尺寸 15，與匯出圖面元件數相同）；`run_grids／run_styles／run_probe／run_section_override` 版本檢查接受 0.7.9（`run_grids.ps1` 只認 0.7.9）。純函式 `Core/AnnotationExportMath`（段—參照索引、弧度轉角度、標籤種類、參數名候選）以專案外的暫存測試驗證 4 項（未加入測試專案，同 0.7.7 作法）；既有單元測試 99 項全過。**尚未實機驗證**，步驟見 `verify_0.7.9.md`。
+
+## 30. 0.7.10：標籤漏 Room Tag、尺寸 curve 無 points、尺寸顯示字串（2026-12-09）
+
+0.7.9 主線實測（`verify_0.7.9.md` 最後一節，Snowdon A101 L1）：A 項標籤 75 對 89、C 項 curve 0／15、valueString 14／15。根因與證據（離線分析 `annot079` 三份檔）：
+
+### 30.1 標籤漏 14 個＝全是 Room Tag
+
+- 證據：`export_plan.json` 只在圖面的 14 個元件（id 1351457～1351468、1351486、2241991）`bic＝OST_RoomTags`、`fam＝Room Tag`；`tags.json` 的 `byCategory` 沒有 `Room Tags`，且 `warnings` 有 3 筆 `ArgumentException … exists in the API, but not in Revit's native object model. Try using Autodesk.Revit.DB.SpatialElementTag instead`（`RoomTag`／`AreaTag`／`SpaceTag` 三個類別）。
+- 根因：`TagExporter` 對 `RoomTag`／`AreaTag`／`SpaceTag` 用 `OfClass(具體類別)`，Revit 拒絕。0.7.9 的 `warnings` 其實已經寫了，但驗證步驟只看數量。
+- 修法（0.7.10）：收集改為 ①`OfClass(IndependentTag)` ②`OfClass(SpatialElementTag)`（例外訊息建議的基底類別；是否可用**未實機驗證**，失敗時不記警告）③`OfCategory(OST_RoomTags／OST_AreaTags／OST_MEPSpaceTags)` 補收；依 id 去重，只留 `IndependentTag`／`SpatialElementTag`。預期 `byCategory` 多 `Room Tags: 14`、`tags` 共 89（**未實機驗證**）。
+
+### 30.2 尺寸 `curve` 沒有 `points`＝輸出缺欄位，不是核對腳本錯
+
+- 證據：`dims.json` 15 條尺寸的 `curve` 全是 `{"kind":"Line"}`（沒有 `points`），`check_annot.py` 因此回傳距離 `None`；不是單位或座標系問題。
+- 根因：線性尺寸的 `Dimension.Curve` 是**無限長直線**（`IsBound＝false`），`DimensionExporter` 只在 `curve.IsBound` 時輸出端點。
+- 修法：`curve` 新增 `isBound`、`pointsKind`。已綁定＝端點（`pointsKind＝endpoints`，同 0.7.9）；未綁定直線＝輸出 `origin`（`Line.Origin`）、`direction`（`Line.Direction`），並以「各段（單段尺寸＝整體）`Origin` 沿 `direction` 的位置 ± 該段長度／2」的最小與最大值算兩端點（`pointsKind＝spanExtent`，純函式 `AnnotationExportMath.SpanExtent`，專案外暫存測試 7 項過）。`stats` 多 `curveSpanExtent`、`curveNoPoints`。
+- 離線驗證：用 `annot079` 現有欄位（段 `origin`、`valueM`、參照法向）模擬同一公式，15 條尺寸兩端點到匯出圖面同元件線的最短距離全為 **0.000 ft**（`check_annot.py` C 項 curve：15／15）。這是公式驗證；外掛實際輸出的 `Line.Origin／Direction` 與 `Segment.Origin` 是否與模擬一致，**待實機**（`verify_0.7.10.md`）。
+- 注意：這個範圍是「尺寸線本體（含各段）」，不含延伸線（witness line）與引線；延伸線仍由參照重算。
+
+### 30.3 尺寸顯示字串 `valueStringDisplay`
+
+- 證據：id 2249020（單段）`valueString＝44' - 4 13/32"`、`valueM＝13.522762`（＝44' - 4.3921"），圖面文字 `44' - 4 3/8"`。4.3921" 取 1/16" 為 4 3/8"、取 1/32" 為 4 13/32"；同一份檔其他 14 筆（含 `3 1/16"`、`15/16"`、`11/16"`）都是 1/16" 的倍數且與圖面一致，所以只有這一筆的 `Dimension.ValueString` 精度與圖面不同。為何這一筆不同**原因未查證**（猜測：圖面文字與 `Dimension.ValueString` 走不同的單位格式；未驗證）。
+- 官方方法（RevitAPI 2024.3.60 XML 文件）：`DimensionType.GetUnitsFormatOptions()`（類型的單位格式覆寫，`UseDefault＝true` 表示用專案單位）＋`DimensionType.GetSpecTypeId()`＋`Document.GetUnits()`＋`UnitFormatUtils.Format(units, spec, value, forEditing=false, FormatValueOptions)`（覆寫時 `FormatValueOptions.SetFormatOptions`）。
+- 修法：每個尺寸與每段新增 `valueStringDisplay`（用上述方法對 `Value`／`Segment.Value` 格式化，失敗＝`null`）；`valueString` 原值保留。`dimensionTypes[].unitsFormat`＝`{specTypeId, useDefault, override{unitTypeId, accuracy, roundingMethod, suppress*…}, projectDefault{…}}` 供除錯。
+- **未驗證**：`valueStringDisplay` 對 2249020 是否＝圖面 `44' - 4 3/8"`。若實機仍不同，貼回該尺寸的 `valueStringDisplay` 與其類型的 `unitsFormat`，再決定是否以 `accuracy` 自行捨入（1/16" 之類）。`check_annot.py` C 項改為優先比 `valueStringDisplay`，沒有該欄位才比 `valueString`。
+
+### 30.4 版本與工具（0.7.10）
+
+版本 0.7.10：`ping.version`、`exporter`（`RevitDrawingExport 0.7.10`）；`run_annot.ps1`／`run_grids.ps1` 只認 0.7.10，`run_probe／run_styles／run_section_override` 接受 0.7.10。`check_annot.py`：curve 缺 points 時印「無 points」；數值字串優先比 `valueStringDisplay`。單元測試 99 項（既有，全過）；R24 建置 0 錯誤。步驟見 `verify_0.7.10.md`。

@@ -2,6 +2,16 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
+## 0.7.10（2026-12-09，未部署、未實機驗證）
+
+0.7.9 主線實測（`verify_0.7.9.md` 最後一節，Snowdon A101 L1）：A 未通過（標籤 75 對 89）、C 未通過（curve 0／15、valueString 14／15）。根因用 `annot079` 三份檔離線查出（schema §30）。
+
+- **標籤漏 14 個＝全是 Room Tag**：`tags.json` 的 `warnings` 已有 `RoomTag／AreaTag／SpaceTag` 的 `ArgumentException`（`OfClass(具體類別)` 不被 Revit 接受，建議改 `SpatialElementTag`）。`TagExporter` 改：`OfClass(IndependentTag)`＋`OfClass(SpatialElementTag)`＋`OfCategory(OST_RoomTags／OST_AreaTags／OST_MEPSpaceTags)` 補收，依 id 去重，只留 `IndependentTag`／`SpatialElementTag`。
+- **尺寸 curve 沒有 points＝輸出缺欄位（不是核對腳本錯）**：線性尺寸的 `Dimension.Curve` 是無限長直線（`IsBound＝false`），0.7.9 只在已綁定時輸出端點。`curve` 新增 `isBound／pointsKind／origin／direction`；未綁定直線以各段 `Origin` 沿線方向的位置 ± 該段長度／2 的最小最大值補 `points`（`pointsKind＝spanExtent`，純函式 `AnnotationExportMath.SpanExtent`）；`stats` 新增 `curveSpanExtent／curveNoPoints`。離線模擬同公式：15 條尺寸兩端點到匯出線距離全 0.000 ft。
+- **尺寸顯示字串**：2249020 的 `Dimension.ValueString`＝`44' - 4 13/32"`，圖面＝`44' - 4 3/8"`（值 4.3921"：1/16" 取 3/8、1/32" 取 13/32；其餘 14 筆都是 1/16" 倍數且一致，**這一筆為何不同原因未查證**）。新增 `valueStringDisplay`（尺寸與各段）：`DimensionType.GetUnitsFormatOptions`（`UseDefault` 用專案單位）＋`GetSpecTypeId`＋`UnitFormatUtils.Format`；`valueString` 保留；類型新增 `unitsFormat` 診斷。是否等於圖面**待實機**。
+- **工具**：`check_annot.py` 優先比 `valueStringDisplay`、curve 缺 points 時印「無 points」；`run_annot／run_grids` 只認 0.7.10，其他 run 腳本接受 0.7.10。
+- 版本 0.7.10；`AnnotationExportMath.SpanExtent` 以專案外暫存測試驗證 7 項；單元測試 99 項（既有，全過）；R24 建置 0 錯誤。步驟見 `docs/verify_0.7.10.md`。
+
 ## 0.7.9（2026-12-09，未部署、未實機驗證）
 
 網頁端 cmp_annot 註記下一步的第 2、3 優先（`notes.md` 8.5）：尺寸、標籤；加 0.7.7＋0.7.8 審查待補（僅文件）。

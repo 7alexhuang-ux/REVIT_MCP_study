@@ -30,7 +30,9 @@ namespace RevitDrawingExport.Export
             var typeSeen = new HashSet<long>();
             var arr = new JArray();
             var byShape = new SortedDictionary<string, int>(StringComparer.Ordinal);
-            int nMulti = 0, nLocked = 0, nRefs = 0, nRefsLink = 0, nNoRef = 0, nOverride = 0;
+            int nMulti = 0, nLocked = 0, nRefs = 0, nRefsLink = 0, nNoRef = 0, nOverride = 0, nCurveSpan = 0, nCurveNoPoints = 0;
+            Units units = null;
+            try { units = doc.GetUnits(); } catch (Exception ex) { warnings.Add("Document.GetUnits 失敗：" + ex.GetType().Name + " " + ex.Message); }
 
             foreach (var d in dims)
             {
@@ -51,28 +53,41 @@ namespace RevitDrawingExport.Export
                         if (typeSeen.Add(dt.Id.Value))
                         {
                             var pmap = ParamMap(dt);
-                            var ti = new JObject { ["typeId"] = dt.Id.Value, ["typeName"] = SafeName(dt), ["styleType"] = Str(st), ["style"] = StyleFrom(doc, dt, pmap), ["typeParams"] = DumpParams(pmap) };
+                            var ti = new JObject { ["typeId"] = dt.Id.Value, ["typeName"] = SafeName(dt), ["styleType"] = Str(st), ["style"] = StyleFrom(doc, dt, pmap), ["typeParams"] = DumpParams(pmap), ["unitsFormat"] = UnitsFormatInfo(doc, units, dt) };
                             typeInfos.Add(ti);
                         }
                     }
 
                     // ---- 尺寸線（Curve）、整體值 ----
+                    // 0.7.10：線性尺寸的 Dimension.Curve 是「無限長直線」（IsBound＝false），0.7.9 因此沒有 points（check_annot C 項 0/15）。
+                    // 改為：已綁定→端點（同 0.7.9）；未綁定直線→輸出 origin／direction，並在讀完各段後用 SpanExtent 補 points（pointsKind＝spanExtent）。
                     var curve = TryRef(() => d.Curve);
+                    JObject cj = null; Line unboundLine = null;
                     if (curve != null)
                     {
-                        var cj = new JObject { ["kind"] = curve.GetType().Name };
+                        cj = new JObject { ["kind"] = curve.GetType().Name };
+                        bool bound = Try(() => curve.IsBound) ?? false;
+                        cj["isBound"] = bound;
                         try
                         {
-                            if (curve.IsBound)
+                            if (bound)
                             {
                                 var pts = curve is Line ? new List<XYZ> { curve.GetEndPoint(0), curve.GetEndPoint(1) } : curve.Tessellate().ToList();
                                 cj["points"] = new JArray(pts.Select(p => Pt(p, frame)).ToArray());
+                                cj["pointsKind"] = "endpoints";
                                 cj["lengthM"] = Round(curve.Length * FtToM);
+                            }
+                            else if (curve is Line)
+                            {
+                                unboundLine = (Line)curve;
+                                cj["origin"] = Pt(unboundLine.Origin, frame);
+                                cj["direction"] = Xy3(unboundLine.Direction);
                             }
                         }
                         catch { }
                         o["curve"] = cj;
                     }
+                    var spans = new List<double[]>();   // 各段（單段尺寸＝整體）的 {Origin x,y,z, 長度 ft}，補 curve.points 用
                     int nSeg = Try(() => d.NumberOfSegments) ?? 0;
                     o["numberOfSegments"] = nSeg;
                     bool multi = nSeg > 1; o["isMultiSegment"] = multi; if (multi) nMulti++;
@@ -80,7 +95,10 @@ namespace RevitDrawingExport.Export
                     var val = Try(() => d.Value ?? double.NaN);
                     o["valueM"] = val.HasValue && !double.IsNaN(val.Value) ? (JToken)Round(val.Value * FtToM) : JValue.CreateNull();
                     o["valueString"] = Str(TryRef(() => d.ValueString));
-                    o["origin"] = Pt(TryRef(() => d.Origin), frame);
+                    o["valueStringDisplay"] = Str(val.HasValue && !double.IsNaN(val.Value) ? DisplayString(doc, units, dt, val.Value) : null);
+                    var dOrigin = TryRef(() => d.Origin);
+                    if (dOrigin != null && val.HasValue && !double.IsNaN(val.Value)) spans.Add(new[] { dOrigin.X, dOrigin.Y, dOrigin.Z, val.Value });
+                    o["origin"] = Pt(dOrigin, frame);
                     o["textPosition"] = Pt(TryRef(() => d.TextPosition), frame);
                     o["leaderEndPosition"] = Pt(TryRef(() => d.LeaderEndPosition), frame);
                     o["hasLeader"] = Bool(Try(() => d.HasLeader));
@@ -123,7 +141,11 @@ namespace RevitDrawingExport.Export
                             var so = new JObject { ["index"] = si };
                             so["valueM"] = Num(Try(() => s.Value.HasValue ? s.Value.Value * FtToM : double.NaN));
                             so["valueString"] = Str(TryRef(() => s.ValueString));
-                            so["origin"] = Pt(TryRef(() => s.Origin), frame);
+                            var sv0 = Try(() => s.Value.HasValue ? s.Value.Value : double.NaN);
+                            so["valueStringDisplay"] = Str(sv0.HasValue && !double.IsNaN(sv0.Value) ? DisplayString(doc, units, dt, sv0.Value) : null);
+                            var sOrigin = TryRef(() => s.Origin);
+                            if (sOrigin != null && sv0.HasValue && !double.IsNaN(sv0.Value)) spans.Add(new[] { sOrigin.X, sOrigin.Y, sOrigin.Z, sv0.Value });
+                            so["origin"] = Pt(sOrigin, frame);
                             so["textPosition"] = Pt(TryRef(() => s.TextPosition), frame);
                             so["leaderEndPosition"] = Pt(TryRef(() => s.LeaderEndPosition), frame);
                             so["isLocked"] = Bool(Try(() => s.IsLocked));
@@ -138,12 +160,33 @@ namespace RevitDrawingExport.Export
                         }
                     }
                     o["segments"] = segs;
+                    if (cj != null && unboundLine != null)
+                    {
+                        try
+                        {
+                            double tMin, tMax;
+                            var org = unboundLine.Origin; var dr = unboundLine.Direction;
+                            if (AnnotationExportMath.SpanExtent(new[] { org.X, org.Y, org.Z }, new[] { dr.X, dr.Y, dr.Z }, spans, out tMin, out tMax))
+                            {
+                                var u = dr.Normalize();
+                                var p0 = org + u * tMin; var p1 = org + u * tMax;
+                                cj["points"] = new JArray(Pt(p0, frame), Pt(p1, frame));
+                                cj["pointsKind"] = "spanExtent";
+                                cj["lengthM"] = Round((tMax - tMin) * FtToM);
+                                nCurveSpan++;
+                            }
+                            else nCurveNoPoints++;
+                        }
+                        catch { nCurveNoPoints++; }
+                    }
                     arr.Add(o);
                 }
                 catch (Exception ex) { warnings.Add("尺寸 " + d.Id.Value + " 讀取失敗：" + ex.GetType().Name + " " + ex.Message); }
             }
 
             notes.Add("尺寸線 curve＝Dimension.Curve（整條尺寸線；端點為尺寸線兩端，不是延伸線端點）。DimensionSegment 沒有自己的曲線／端點屬性：各段位置只有 origin（該段尺寸線中點）與 textPosition；段端點請由參照（references）＋ resolveDimension 重算。");
+            notes.Add("尺寸線 curve（0.7.10）：線性尺寸的 Dimension.Curve 是無限長直線（isBound＝false），沒有端點；points 改由「各段（單段＝整體）Origin 沿線方向的位置 ± 該段長度/2」的最小與最大值算出（pointsKind＝spanExtent，origin／direction 是 Line.Origin／Direction）。已綁定曲線仍是端點（pointsKind＝endpoints）。");
+            notes.Add("valueStringDisplay（0.7.10）：依「尺寸類型的 Units Format 覆寫（DimensionType.GetUnitsFormatOptions；UseDefault 時用專案單位）」用 UnitFormatUtils.Format 重新格式化 Value 得到的字串；valueString 仍是 Dimension.ValueString 原值。兩者不同時以圖面實際文字為準（A101 L1 的 2249020：valueString＝44' - 4 13/32\"，圖面 44' - 4 3/8\"；valueStringDisplay 是否等於圖面**未實機驗證**）。類型的 unitsFormat 欄位列出覆寫是否啟用、單位、accuracy 供除錯。");
             notes.Add("references[]：Dimension.References 順序。fromRefIndex／toRefIndex＝鏈式尺寸「n 段有 n＋1 個參照，第 i 段量第 i 與 i＋1 個參照」的慣例推定（AnnotationExportMath.SegmentRefIndices），參照數不符時為 null；未逐一用 Revit 驗證，網頁端請以兩參照距離與 valueM 交叉比對。");
             notes.Add("參照種類 referenceType＝Reference.ElementReferenceType（Linear／Surface／Instance…）；geometryKind／normal／direction 取自 Element.GetGeometryObjectFromReference（Face 的法向、Line 的方向），取不到為 null。API 沒有直接給「牆中心線／牆面 A／牆面 B」這種語意，網頁端需用法向與被標牆的位置自行判斷（對應 annotations2d 的 RefKind）。");
             notes.Add("Dimension.Value 在多段尺寸與 Spot 類為 null（valueM＝null），請讀 segments[].valueM；Origin／TextPosition／LeaderEndPosition 在不適用的尺寸（多段、Spot Slope 等）API 會丟例外，輸出為 null。");
@@ -170,7 +213,7 @@ namespace RevitDrawingExport.Export
                 ["stats"] = new JObject
                 {
                     ["dimensions"] = arr.Count, ["byShape"] = JObject.FromObject(byShape), ["multiSegment"] = nMulti, ["locked"] = nLocked,
-                    ["references"] = nRefs, ["linkReferences"] = nRefsLink, ["noReference"] = nNoRef, ["textOverrides"] = nOverride, ["dimensionTypes"] = typeInfos.Count,
+                    ["references"] = nRefs, ["linkReferences"] = nRefsLink, ["noReference"] = nNoRef, ["textOverrides"] = nOverride, ["dimensionTypes"] = typeInfos.Count, ["curveSpanExtent"] = nCurveSpan, ["curveNoPoints"] = nCurveNoPoints,
                 },
                 ["notes"] = new JArray(notes.Cast<object>().ToArray()),
                 ["warnings"] = new JArray(warnings.Cast<object>().ToArray()),
@@ -215,6 +258,52 @@ namespace RevitDrawingExport.Export
                 }
                 catch { }
             }
+            return o;
+        }
+
+        /// <summary>依尺寸類型的 Units Format（覆寫優先，否則專案單位）格式化長度值（英呎）；失敗回 null。</summary>
+        private static string DisplayString(Document doc, Units units, DimensionType dt, double valueFt)
+        {
+            try
+            {
+                if (units == null || dt == null) return null;
+                var spec = dt.GetSpecTypeId();
+                var fvo = new FormatValueOptions();
+                var fo = dt.GetUnitsFormatOptions();
+                if (fo != null && !fo.UseDefault) fvo.SetFormatOptions(fo);
+                return UnitFormatUtils.Format(units, spec, valueFt, false, fvo);
+            }
+            catch { return null; }
+        }
+
+        /// <summary>類型的單位格式診斷：覆寫是否啟用、覆寫內容、專案預設內容（accuracy 為顯示單位，英呎＋分數英寸時 1/16" 以 0.0625 之類表示，單位以 unitTypeId 為準）。</summary>
+        private static JObject UnitsFormatInfo(Document doc, Units units, DimensionType dt)
+        {
+            var o = new JObject();
+            try
+            {
+                var spec = dt.GetSpecTypeId();
+                o["specTypeId"] = Str(TryRef(() => spec.TypeId));
+                var fo = dt.GetUnitsFormatOptions();
+                o["useDefault"] = Bool(fo != null ? (bool?)fo.UseDefault : null);
+                if (fo != null && !fo.UseDefault) o["override"] = FormatOptionsJson(fo);
+                var pf = units != null ? units.GetFormatOptions(spec) : null;
+                if (pf != null) o["projectDefault"] = FormatOptionsJson(pf);
+            }
+            catch (Exception ex) { o["error"] = ex.GetType().Name + " " + ex.Message; }
+            return o;
+        }
+
+        private static JObject FormatOptionsJson(FormatOptions fo)
+        {
+            var o = new JObject();
+            o["unitTypeId"] = Str(TryRef(() => fo.GetUnitTypeId().TypeId));
+            o["accuracy"] = Num(Try(() => fo.Accuracy), 8);
+            o["roundingMethod"] = Str(TryRef(() => fo.RoundingMethod.ToString()));
+            o["suppressTrailingZeros"] = Bool(Try(() => fo.SuppressTrailingZeros));
+            o["suppressLeadingZeros"] = Bool(Try(() => fo.SuppressLeadingZeros));
+            o["suppressSpaces"] = Bool(Try(() => fo.SuppressSpaces));
+            o["usePlusPrefix"] = Bool(Try(() => fo.UsePlusPrefix));
             return o;
         }
 

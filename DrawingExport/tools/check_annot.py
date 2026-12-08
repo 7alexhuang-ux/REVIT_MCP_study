@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""check_annot.py（0.7.9）
+"""check_annot.py（0.7.10）
 
 核對 export_tags／export_dimensions 的輸出與 export_view_2d（同一視圖、0.7.7 之後的匯出）是否互相吻合（主線部署 0.7.9 後用）：
   A. 數量：tags.json 的標籤數 ＝ export_view_2d 裡 *Tags 類別的元件數；dims.json 的尺寸數 ＝ OST_Dimensions 元件數（依 id 比對，列出缺的）。
   B. 標籤：tagHead（視圖座標）落在同元件匯出線／文字外框（外擴 --tol-ft）內；text（TagText）＝同元件匯出文字串接（去空白後比對）。
-  C. 尺寸：curve 兩端點到同元件匯出線（折線）的最短距離 <= --tol-ft；valueString／各段 valueString 出現在同元件匯出文字裡。
+  C. 尺寸：curve 兩端點到同元件匯出線（折線）的最短距離 <= --tol-ft（0.7.10 起未綁定直線的 points 由各段範圍算出，pointsKind＝spanExtent；
+     0.7.9 的檔 curve 沒有 points，會標「無 points」）；valueStringDisplay（0.7.10，依尺寸類型單位格式）出現在同元件匯出文字裡，
+     沒有該欄位（0.7.9 檔）或為 null 才用 valueString。
 
 用法：
   python DrawingExport/tools/check_annot.py <tags.json> <dims.json> <export_view_2d.json> [--tol-ft 0.5]
@@ -162,25 +164,29 @@ def main():
             else:
                 miss_d.append((d["id"], d.get("typeName"), round(worst, 3)))
         else:
-            miss_d.append((d["id"], d.get("typeName"), None))
-        vals = []
-        if d.get("valueString"):
-            vals.append(d["valueString"])
-        vals += [s["valueString"] for s in d.get("segments", []) if s.get("valueString")]
+            miss_d.append((d["id"], d.get("typeName"), "無 points（curve=%s）" % (d.get("curve"),)))
+        # 0.7.10：優先用 valueStringDisplay（依尺寸類型單位格式），沒有（0.7.9 檔）或為 null 才用 valueString
+        vals = []   # (預期字串, 來源欄位, 原 valueString)
+        for owner in [d] + list(d.get("segments", [])):
+            disp, raw = owner.get("valueStringDisplay"), owner.get("valueString")
+            if disp:
+                vals.append((disp, "valueStringDisplay", raw))
+            elif raw:
+                vals.append((raw, "valueString", raw))
         got = norm("".join(x.get("s", "") for x in ts))
         if vals:
             nvs += 1
-            if all(norm(v) in got for v in vals):
+            if all(norm(v[0]) in got for v in vals):
                 nv += 1
             else:
-                miss_v.append((d["id"], vals[:4], "".join(x.get("s", "") for x in ts)[:60]))
+                miss_v.append((d["id"], [v for v in vals if norm(v[0]) not in got][:4], "".join(x.get("s", "") for x in ts)[:60]))
     print("\n[C] 尺寸（有對上匯出元件的 %d 個）" % nc)
     print("    curve 端點到匯出線最短距離 <= %.2f ft：%d / %d" % (a.tol_ft, nd, nc))
-    print("    valueString（含各段）出現在匯出文字：%d / %d（有數值字串者）" % (nv, nvs))
+    print("    數值字串（valueStringDisplay，沒有則 valueString；含各段）出現在匯出文字：%d / %d（有數值字串者）" % (nv, nvs))
     for m in miss_d[:8]:
         print("      curve 未命中 id=%s type=%s 最遠端點距離=%s ft" % m)
     for m in miss_v[:8]:
-        print("      數值字串未命中 id=%s 預期=%s 匯出文字=%r" % m)
+        print("      數值字串未命中 id=%s 未命中（預期字串, 來源欄位, 原 valueString）=%s 匯出文字=%r" % m)
     passC = nc > 0 and nd == nc and nv == nvs
     print("    C：%s" % ("通過" if passC else "未通過"))
     ok = ok and passC

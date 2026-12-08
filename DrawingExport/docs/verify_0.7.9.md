@@ -48,3 +48,5 @@ pwsh -NoProfile -File DrawingExport\tools\run_annot.ps1 -Port 8974 -ViewId 13505
 - A 未通過：export_tags 75 個 vs export_view_2d 的 *Tags 元件 89 個，14 個只在圖面（id 1351457～1351466 等，可能是其他標籤類別或 API 沒涵蓋的標籤種類）。尺寸 15／15 對上。
 - B 通過：標籤頭 75/75 落在匯出線／文字框內、文字 75/75 一致。
 - C 未通過：尺寸 curve 端點到匯出線距離 0/15（最遠距離 None，疑似 check 腳本找不到同元件的線或座標單位不符）；valueString 14/15（2249020 預期 44 - 4 13/32 吋，圖面 44 - 4 3/8 吋：顯示進位設定不同）。
+
+- **處理（0.7.10）**：A 未通過＝14 個全是 Room Tag（`OfClass(RoomTag)` 被 Revit 拒絕）；C curve 0／15＝`Dimension.Curve` 為無限長直線、0.7.9 沒輸出 points（不是核對腳本錯）；valueString 差異新增 `valueStringDisplay`。見 `schema.md` §30、`verify_0.7.10.md`。

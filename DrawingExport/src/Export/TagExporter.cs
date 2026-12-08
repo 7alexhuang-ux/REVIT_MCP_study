@@ -23,11 +23,26 @@ namespace RevitDrawingExport.Export
             ViewFrame frame;
             var vinfo = ViewExporter.BuildViewInfo(doc, view, out frame);
 
+            // 0.7.10：RoomTag／AreaTag／SpaceTag 不能用 OfClass(具體類別)（ArgumentException：存在於 API 但不在 Revit 原生物件模型），
+            // 0.7.9 實測因此漏掉全部 14 個 Room Tag。改：①OfClass(IndependentTag) ②OfClass(SpatialElementTag)（例外訊息建議的基底類別）
+            // ③再用三個類別（OST_RoomTags／OST_AreaTags／OST_MEPSpaceTags）補收，依 id 去重，最後只留 IndependentTag／SpatialElementTag。
             var tags = new List<Element>();
-            foreach (var t in new[] { typeof(IndependentTag), typeof(Autodesk.Revit.DB.Architecture.RoomTag), typeof(AreaTag), typeof(Autodesk.Revit.DB.Mechanical.SpaceTag) })
+            var seen = new HashSet<long>();
+            Action<string, Func<IEnumerable<Element>>, bool> collect = (label, get, warnOnFail) =>
             {
-                try { tags.AddRange(new FilteredElementCollector(doc, view.Id).OfClass(t).ToElements()); }
-                catch (Exception ex) { warnings.Add("列舉 " + t.Name + " 失敗：" + ex.GetType().Name + " " + ex.Message); }
+                try
+                {
+                    foreach (var e in get())
+                        if ((e is IndependentTag || e is SpatialElementTag) && seen.Add(e.Id.Value)) tags.Add(e);
+                }
+                catch (Exception ex) { if (warnOnFail) warnings.Add("列舉 " + label + " 失敗：" + ex.GetType().Name + " " + ex.Message); }
+            };
+            collect("IndependentTag", () => new FilteredElementCollector(doc, view.Id).OfClass(typeof(IndependentTag)).ToElements(), true);
+            collect("SpatialElementTag", () => new FilteredElementCollector(doc, view.Id).OfClass(typeof(SpatialElementTag)).ToElements(), false);
+            foreach (var bic in new[] { BuiltInCategory.OST_RoomTags, BuiltInCategory.OST_AreaTags, BuiltInCategory.OST_MEPSpaceTags })
+            {
+                var b = bic;
+                collect(b.ToString(), () => new FilteredElementCollector(doc, view.Id).OfCategory(b).WhereElementIsNotElementType().ToElements(), true);
             }
             tags = tags.OrderBy(e => e.Id.Value).ToList();
 
