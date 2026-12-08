@@ -1,7 +1,7 @@
 # run_annot.ps1 - 0.7.9 export_tags + export_dimensions (+ export_view_2d for cross-check) runner against the RevitDrawingExport service.
 # ASCII only on purpose (Windows PowerShell 5.1 and pwsh 7). Paths inside JSON bodies use forward slashes.
 #
-# Needs: Revit running with add-in 0.7.10 deployed, project open (Snowdon).
+# Needs: Revit running with add-in 0.7.10 or later deployed, project open (Snowdon).
 # Usage:
 #   pwsh -NoProfile -File DrawingExport\tools\run_annot.ps1 -ViewId 1350581 -OutDir C:/Temp/drawing2d/annot079
 #   Options: -ViewId 1350581 (A101 L1)  -DryRun  -Port 8973 (default)
@@ -51,7 +51,7 @@ if (-not $DryRun) {
     & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile" -o $pingResp
     $ping = Read-Utf8Json $pingResp
     Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
-    if ($ping.Data.version -ne "0.7.10") { throw "service version is not 0.7.10 (deploy failed?)" }
+    if ($ping.Data.version -notin @("0.7.10","0.7.11")) { throw "service version is not 0.7.10+ (deploy failed?)" }
 }
 
 $t = Send-Cmd "tags" "export_tags" @{ viewId = $ViewId; outPath = "$OutDir/tags.json" }

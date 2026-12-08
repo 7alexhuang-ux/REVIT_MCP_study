@@ -1,7 +1,7 @@
 # run_grids.ps1 - 0.7.9 export_grids + export_view_2d (annotation-symbol coordinate fix) runner against the RevitDrawingExport service.
 # ASCII only on purpose (Windows PowerShell 5.1 and pwsh 7). Paths inside JSON bodies use forward slashes.
 #
-# Needs: Revit running with add-in 0.7.10 deployed, project open (Snowdon).
+# Needs: Revit running with add-in 0.7.10 or later deployed, project open (Snowdon).
 # Usage:
 #   pwsh -NoProfile -File DrawingExport\tools\run_grids.ps1 -ViewId 1350581 -OutDir C:/Temp/drawing2d/grid077
 #   Options: -ViewId 1350581 (A101 L1)  -IncludeHidden  -DryRun  -Port 8973 (default)
@@ -51,7 +51,7 @@ if (-not $DryRun) {
     & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile" -o $pingResp
     $ping = Read-Utf8Json $pingResp
     Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
-    if ($ping.Data.version -ne "0.7.10") { throw "service version is not 0.7.10 (deploy failed?)" }
+    if ($ping.Data.version -notin @("0.7.10","0.7.11")) { throw "service version is not 0.7.10+ (deploy failed?)" }
 }
 
 $gp = @{ viewId = $ViewId; outPath = "$OutDir/grids.json" }

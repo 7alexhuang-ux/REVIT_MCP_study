@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.7.10";
+        public const string Version = "0.7.11";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -76,6 +76,7 @@ namespace RevitDrawingExport.Server
                     case "export_grids": resp.Data = ExportGrids(app, p); break;
                     case "export_tags": resp.Data = ExportTags(app, p); break;
                     case "export_dimensions": resp.Data = ExportDimensions(app, p); break;
+                    case "export_view_markers": resp.Data = ExportViewMarkers(app, p); break;
                     case "probe_line_weights":
                         {
                             resp.Data = ProbeLineWeights(app, p);
@@ -97,7 +98,7 @@ namespace RevitDrawingExport.Server
                         resp.Error = "export_sheet_2d 尚未實作（D4）。請用 list_sheets 取視埠，逐一 export_view_2d。";
                         return resp;
                     default:
-                        resp.Error = "未知指令：" + req.CommandName + "（可用：ping, list_sheets, export_view_2d, export_styles, export_grids, export_tags, export_dimensions, probe_line_weights, inspect_elements, export_family_symbols, probe_plan_regions）";
+                        resp.Error = "未知指令：" + req.CommandName + "（可用：ping, list_sheets, export_view_2d, export_styles, export_grids, export_tags, export_dimensions, export_view_markers, probe_line_weights, inspect_elements, export_family_symbols, probe_plan_regions）";
                         return resp;
                 }
                 resp.Success = true;
@@ -436,7 +437,19 @@ namespace RevitDrawingExport.Server
             return WriteAnnotationResult(p, result);
         }
 
-        /// <summary>export_tags／export_dimensions 共用：沒給 outPath 回完整 JSON；有給就寫檔（UTF-8 無 BOM）並回傳摘要。</summary>
+        /// <summary>0.7.11 唯讀：視圖標記（剖面線、立面標記、詳圖／放大平面框）。必填 viewId（或 viewUniqueId）；選用 outPath（絕對路徑 .json，有給就寫檔、回傳摘要）。</summary>
+        private static object ExportViewMarkers(UIApplication app, JObject p)
+        {
+            var doc = RequireDoc(app);
+            var view = ResolveView(doc, p);
+            var sw = Stopwatch.StartNew();
+            var result = ViewMarkerExporter.Export(doc, view);
+            sw.Stop();
+            result["elapsedMs"] = sw.ElapsedMilliseconds;
+            return WriteAnnotationResult(p, result);
+        }
+
+        /// <summary>export_tags／export_dimensions／export_view_markers 共用：沒給 outPath 回完整 JSON；有給就寫檔（UTF-8 無 BOM）並回傳摘要。</summary>
         private static object WriteAnnotationResult(JObject p, JObject result)
         {
             string outPath = (string)p["outPath"];

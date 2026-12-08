@@ -2,6 +2,16 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
+## 0.7.11（2026-12-09，未部署、未實機驗證）
+
+網頁端 cmp_annot 第 9 節（Views 類別：剖面線、立面標記、詳圖框）的外掛待辦。A101 L1 的 Views 類別約 2750 ft 線，34% 剖面線本體、66% 標頭符號；網頁只能由視圖定義推 1 條剖面線，長度與斷開是猜的，立面標記圓心不是視圖 origin 的函數。
+
+- **新增 `export_view_markers`（唯讀、不開交易）**：一張平面視圖內的視圖標記元件——`OST_Viewers`（剖面／詳圖／立面箭頭／callout 的 Viewer）與 `ElevationMarker`（立面標記圓，四個方向各自的視圖與箭頭 Viewer）。每筆：id／uniqueId／類別／類型、對應視圖（id／uid／名稱／ViewType／比例／origin／right／viewDir，callout 另有 `GetCalloutParentId` 父視圖）、編號文字（`VIEWER_DETAIL_NUMBER`／`VIEWER_SHEET_NUMBER`，退回 `VIEWPORT_*`）、元件參數與類型參數（Section Tag、Broken Section Display Style、Tail、Callout Tag…）、在本視圖的實際幾何（`Element.get_Geometry(Options{View})`，遞迴展開，每條曲線附 GraphicsStyle 類別／子類別、筆號、顏色、線型；Arc 附圓心與半徑）、`bbox`。座標每點／每線 `{xy 世界公尺, uv 視圖公尺}`，同 `export_grids`。Viewer→視圖沒有直接 API，用各視圖的 `GetDependentElements(OST_Viewers)` 反查，後備 viewer id＋1（標 inferred）。
+- **後備幾何 `derived`（不是 Revit 實際畫的線）**：剖面／詳圖＝`CropBox` 範圍在原點線上的兩端點；callout＝`CropBox` 四角與裁剪形狀；立面＝`ViewDirection` 取反＝看的方向（`lookDirXY`／`lookAngleDeg`）。純函式 `Core/ViewMarkerMath`（單元測試 6 項）。
+- **最大風險（未驗證）**：Viewer／ElevationMarker 的 `get_Geometry(View)` 是否真的回傳剖面線、標頭圓、箭頭、callout 框，API 文件沒有保證；取不到時 `geometry.count＝0`，看 `derived`＋`bbox`。RevitAPI 2024.3.60 XML 文件查不到網頁端期待的 `IsViewerVisible`；箭頭是否顯示以 Viewer 是否在本視圖可見清單近似。清單見 schema §31.5。
+- **工具**：`tools/run_markers.ps1`（`-Port 8974`）、`tools/check_markers.py`（A 數量／B 幾何頂點到匯出同元件線 ≤0.5 ft／C derived／D 編號文字；`--selftest` 用 `export_plan.json` 合成輸入，離線 41 個元件 2096 個頂點 A、B、D 全過，只驗腳本邏輯）。`run_annot／run_grids` 版本檢查接受 0.7.10 與 0.7.11，`run_probe／run_styles／run_section_override` 接受 0.7.11。
+- 版本 0.7.11；單元測試 105 項（99＋新增 6）全過；R24 建置 0 錯誤。規格 `docs/schema.md` §31，步驟 `docs/verify_0.7.11.md`。
+
 ## 0.7.10（2026-12-09，未部署、未實機驗證）
 
 0.7.9 主線實測（`verify_0.7.9.md` 最後一節，Snowdon A101 L1）：A 未通過（標籤 75 對 89）、C 未通過（curve 0／15、valueString 14／15）。根因用 `annot079` 三份檔離線查出（schema §30）。

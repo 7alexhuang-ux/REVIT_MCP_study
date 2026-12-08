@@ -977,3 +977,72 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 ### 30.4 版本與工具（0.7.10）
 
 版本 0.7.10：`ping.version`、`exporter`（`RevitDrawingExport 0.7.10`）；`run_annot.ps1`／`run_grids.ps1` 只認 0.7.10，`run_probe／run_styles／run_section_override` 接受 0.7.10。`check_annot.py`：curve 缺 points 時印「無 points」；數值字串優先比 `valueStringDisplay`。單元測試 99 項（既有，全過）；R24 建置 0 錯誤。步驟見 `verify_0.7.10.md`。
+
+## 31. 0.7.11：`export_view_markers`（唯讀，2026-12-09）
+
+### 31.1 為什麼要做
+
+網頁端 cmp_annot（`notes.md` 第 9 節）：A101 L1 的 Views 類別（剖面線、立面標記、詳圖框）約 2750 ft 線，34% 是剖面線本體、66% 是標頭符號（圓＋箭頭＋編號）；網頁只能從視圖定義推出 1 條剖面線的位置，長度與斷開方式是猜的，13 條 Building Section 只有 1 張有視圖定義。立面標記圓心不是視圖 origin 的函數（南立面離 origin 側向 34 ft、深向 9 ft）。要外掛直接匯出標記元件本身。欄位需求見網頁端 `annotations2d/SCHEMA.md` 第 8 節。
+
+### 31.2 指令
+
+`export_view_markers`，Parameters：`viewId`（或 `viewUniqueId`；必填）、選用 `outPath`（絕對路徑 .json；有給就寫檔並回傳 `{outPath, bytes, stats, view, notes, warnings, elapsedMs}`）。唯讀、不開 Transaction。
+
+輸出頂層：`schema`＝`drawing2d-view-markers`、`version`＝2（網頁端預留的 v1 是 `views[]` 版，本版改為 `markers[]`，網頁端需改吃）、`units`＝`m`、`source{kind:"plugin-export_view_markers", exporter, document, note}`、`view{id, uniqueId, name, viewType, scale, origin}`、`markers[]`、`types[]`、`stats`、`notes`、`warnings`。
+
+**座標慣例**同 `export_grids`／`export_tags`：點與曲線輸出世界 XY（`xy`，公尺）與視圖座標（`uv`，u 向右、v 向上，相對視圖原點，公尺；÷0.3048＝英呎＝`export_view_2d` 的 `p`）。曲線用 flat 陣列 `[x0,y0,x1,y1,…]`；單點用 `{xy:[x,y], uv:[u,v]}`。
+
+### 31.3 怎麼收（API 對照 RevitAPI 2024.3.60 XML 文件）
+
+| 項目 | 用什麼 |
+|---|---|
+| 剖面線／詳圖／立面箭頭／callout 的標記元件 | `FilteredElementCollector(doc, view.Id).OfCategory(OST_Viewers)`（Revit 類別名 Views；export_view_2d 的 `bic＝OST_Viewers`） |
+| 立面標記（圓） | `FilteredElementCollector(doc, view.Id).OfClass(ElevationMarker)`（類別名 Elevations；`bic＝OST_Elev`） |
+| 其他可能類別 | `OST_Callouts`／`OST_CalloutHeads`／`OST_CalloutBoundary`／`OST_ReferenceViewer`（用 `Enum.TryParse` 嘗試，有元件才輸出，`kind＝other`，`stats.extraCategory:*`） |
+| Viewer → 它指的視圖 | **API 沒有 Viewer.GetView**。用 doc 內剖面／立面／詳圖／callout 視圖各自的 `Element.GetDependentElements(ElementCategoryFilter(OST_Viewers))` 反查（`view.linkSource＝GetDependentElements`）；對不上才退回「viewer id＋1＝視圖 id」（`idPlusOne(inferred)`，本專案觀察到、非 API 保證，`stats.viewLinkInferred` 計數） |
+| 立面標記四個方向 | `ElevationMarker.MaximumViewCount`、`GetViewId(i)`（有視圖＝`enabled`） |
+| callout 與父視圖 | `View.IsCallout`、`View.GetCalloutParentId()` |
+| 編號文字 | 元件參數 `VIEWER_DETAIL_NUMBER`、`VIEWER_SHEET_NUMBER`；沒有時退回視圖的 `VIEWPORT_DETAIL_NUMBER`、`VIEWPORT_SHEET_NUMBER` |
+| 在本視圖的實際幾何 | `Element.get_Geometry(new Options{View=本視圖, ComputeReferences=false, IncludeNonVisibleObjects=false})`，遞迴展開 `GeometryInstance.GetInstanceGeometry()`，收 `Curve`（直線端點、其他離散化 `Tessellate()`）與 `PolyLine`；`Solid`／`Face` 只計數（`geometry.ignored`） |
+| 線樣式 | `GeometryObject.GraphicsStyleId` → `GraphicsStyle` → `GraphicsStyleCategory`：類別／子類別名、`Category.GetLineWeight(type)`（筆號）、`LineColor`、`GetLinePatternId(type)`（名稱；`<=0`＝`Solid`） |
+| 剖面標頭、斷開顯示等 | 元件類型與視圖的 `ViewFamilyType` 的類型參數（`types[].typeParams` 全部；`types[].known` 取 `SECTION_ATTR_HEAD_TAG／TAIL_TAG／TAIL_LENGTH／TAIL_WIDTH`、`SECTION_BROKEN_DISPLAY_STYLE`、`SECTION_TAG`、`CALLOUT_ATTR_HEAD_TAG`、`CALLOUT_TAG`、`CALLOUT_CORNER_SHEET_RADIUS`、`ELEV_SHAPE`、`ELEV_SYMBOL_ID`、`ELEV_ARROW_FILLED`、`ELEV_ARROW_ANGLE`，值＝`{ft, mm, display}` 或 `{id, name}`；沒有該參數就省略） |
+
+### 31.4 `markers[]` 欄位
+
+每筆（頂層記錄與立面標記 `slots[].viewer`）都是同一種結構：
+
+| 欄位 | 內容 |
+|---|---|
+| `id／uniqueId／category／bic／typeId／typeName／familyName` | 標記元件摘要（同 export_tags 的元件摘要） |
+| `kind` | `section`／`detail`／`callout`／`elevationMarker`／`elevationViewer`（沒有被任何立面標記收走的立面箭頭 Viewer）／`other`／`unknown`（Viewer 對不到視圖）。`callout` 以 `IsCallout` 優先（callout 視圖本身的 `ViewType` 是平面或剖面） |
+| `view{id, uniqueId, name, viewType, scale, isCallout, typeId, typeName, origin, right, viewDir, linkSource, parentViewId, parentViewName, parentIsHostView}` | 對應的剖面／立面／callout 視圖；`parentView*` 只有 callout |
+| `detailNumber／sheetNumber` | 編號文字（標頭裡的字，如 `1`／`A201`）；查不到為 `null`。`parentViewName`（`SECTION_PARENT_VIEW_NAME`）有才輸出 |
+| `params` | 元件全部參數（同 export_grids 的 `DumpParams`） |
+| `bbox{min,max}` | `Element.get_BoundingBox(本視圖)`（同 export_tags，座標系未驗證） |
+| `geometry{count, curves[], ignored?, error?}` | 見下 |
+| `derived{…}` | 由視圖定義推出的後備幾何，見下 |
+
+`geometry.curves[]`：`kind`（`Line`／`Arc`／`PolyLine`／其他曲線類名）、`xy`、`uv`（flat 陣列）、`arc{center{xy,uv}, radiusM, isCircle}`（僅 Arc）、`style{graphicsStyleId, name, styleType, category, subCategory, pen, color, linePattern}`（沒有樣式＝`null`）。
+
+`derived`（**不是 Revit 實際畫的線**）：`cropBox{originM, basisX, basisY, basisZ, minM, maxM, active}`（視圖 `CropBox` 原樣）；剖面／詳圖＝`sectionLine{xy,uv}`（`CropBox.Min.X～Max.X` 在原點線上的兩端點，純函式 `ViewMarkerMath.SectionLineFromCrop`）；callout＝`cropPolygon`（`CropBox` 四角，`ViewMarkerMath.RectCorners`）與 `cropShape.loops[]`（`GetCropRegionShapeManager().GetCropShape()` 曲線起點經 `CropBox.Transform` 轉世界；**座標系未實機驗證**）。網頁端實測剖面線實際比 crop 範圍兩端外伸 2.6／9.0 ft，所以 `sectionLine` 只是下限。
+
+立面標記（`kind＝elevationMarker`）另有：`center{xy,uv}`（`Location(LocationPoint)`；沒有就用 `bbox` 中心，`centerSource＝bboxCenter(approx)`）、`isReference`、`maximumViewCount`、`currentViewCount`、`slots[]`＝`{index, enabled, view, viewDir, lookDirXY, lookAngleDeg, lookDirUv, viewerId, viewer}`。`lookDirXY`＝該立面視圖 `ViewDirection` 取反（`ViewDirection` 指向觀看者，看的方向相反；純函式 `ViewMarkerMath.LookDirectionXY`），`lookAngleDeg` 0＝+X、逆時針。`viewer`＝該方向箭頭 Viewer 的完整記錄（有幾何）；`viewerId＝null`＝這個方向的 Viewer 不在本視圖可見清單。
+
+`stats`：`markers`、各 `kind` 數、`geometryCurves`、`recordsWithGeometry`／`recordsWithoutGeometry`、`viewLinkInferred`、`viewerWithoutView`、`extraCategory:*`。
+
+### 31.5 查不到／未驗證（誠實清單）
+
+| 項目 | 狀況 |
+|---|---|
+| **Viewer／ElevationMarker 的 `get_Geometry(View)` 是否回傳剖面線、標頭圓、箭頭、callout 框** | **未驗證，最大風險**。API 文件沒保證；取不到時 `geometry.count＝0`，網頁端退回 `derived` 與 `bbox`。主線實測看 `stats.recordsWithoutGeometry`（`verify_0.7.11.md` 步驟 3） |
+| 標頭裡的文字 | 不是幾何（`get_Geometry` 不含文字）；只能由參數得到 `detailNumber`／`sheetNumber` |
+| 剖面線「斷開」的位置與長度 | API 沒有直接屬性；若 `geometry` 有兩段本體線就是實際斷開；沒有則只剩 `types[].known.brokenSectionDisplayStyle`（Broken Section Display Style）與 `sectionTailLength` 供推算 |
+| Viewer→視圖對照 | 沒有直接 API，用 `GetDependentElements` 反查（**未實機驗證**能否對到 `OST_Viewers`）；退回 `idPlusOne` 是觀察不是保證 |
+| 立面箭頭「是否在本視圖顯示」 | 沒有直接屬性；以 Viewer 是否在本視圖可見清單近似（未驗證）。網頁端 SCHEMA 第 8 節期待的 `IsViewerVisible` 在 RevitAPI 2024.3.60 XML 文件**查不到** |
+| `bbox` 座標系、callout `cropShape` 座標系 | 未實機驗證 |
+| 連結模型內的標記 | 不收 |
+| 圓半徑 | Viewer 若沒有幾何就沒有；有 `Arc` 才有 `arc.radiusM`；立面圓另可用 `export_family_symbols`（`ELEV_SYMBOL_ID` 指的標記族群）取 |
+
+### 31.6 版本與工具（0.7.11）
+
+版本 0.7.11：`ping.version`、`exporter`（`RevitDrawingExport 0.7.11`）。新增 `tools/run_markers.ps1`（`-Port 8974`；只認 0.7.11）、`tools/check_markers.py`（A 數量、B 幾何頂點到匯出同元件線 ≤0.5 ft 的比例、C derived 對照、D 編號文字；`--selftest <export_view_2d.json>` 離線用匯出檔合成輸入驗腳本邏輯）。`run_annot／run_grids` 版本檢查接受 0.7.10 與 0.7.11，`run_probe／run_styles／run_section_override` 接受 0.7.11。單元測試 105 項（新增 `ViewMarkerMathTests` 6 項，其餘既有全過）；R24 建置 0 錯誤。步驟見 `verify_0.7.11.md`。
