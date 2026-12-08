@@ -1170,7 +1170,7 @@ Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurv
 
 ## 33. 0.7.14：0.7.13 審查次要項（footprint 類別、標籤共識順序、探針隱藏擋路元件、命名與文件）（2026-12-09）
 
-起因：外掛 0.7.13 審查（`review_0713`）。程式可接受、無必修；本版處理審查列的次要項。**本版全部尚未實機驗證**（離線只驗證純函式與檢查腳本邏輯；實機步驟見 `verify_0.7.14.md`）。
+起因：外掛 0.7.13 審查（`review_0713`）。程式可接受、無必修；本版處理審查列的次要項。**2026-12-09 07:23 已在 Snowdon（8974）實機驗證 33.1／33.2／33.3**（原始輸出見 `verify_0.7.14.md` 實測欄；實測值已併入下列各節）；33.5 的旋轉／flip／垂直標籤**仍未實測**。
 
 ### 33.1 `footprintCategories`：沒有曲線的實例只對指定類別取實體輪廓（`export_family_symbols`）
 
@@ -1193,22 +1193,29 @@ Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurv
 | `[]`（空陣列） | 關閉 |
 | 不給 | 沿用 `footprintForNoCurves` |
 
-相容：`footprintForNoCurves:true` 且沒給 `footprintCategories`＝全部類別（行為同 0.7.13）；`footprintForNoCurves:false` 一律關閉（優先於 `footprintCategories`）。**預設仍關閉**（兩者都不給＝行為同 0.7.12）。輸出：`stats.coverage.footprintCategories`（正規前的輸入字串陣列，已排序；`null`＝全部或關閉）、`footprintCategoriesAll`、`footprintForNoCurvesInstances`、`footprintForNoCurvesEnabled`；`options.footprintCategories`。比對函式 `Core/FootprintCategoryMath`（`Normalize／Matches／Describe`，單元測試 `Release0714Tests`）。
+相容：`footprintForNoCurves:true` 且沒給 `footprintCategories`＝全部類別（行為同 0.7.13）；`footprintForNoCurves:false` 一律關閉（優先於 `footprintCategories`）。**預設仍關閉**（兩者都不給＝行為同 0.7.12）。**優先序（由高到低）**：`footprintForNoCurves:false`（一律關閉）＞ `footprintCategories`（空陣列＝關閉、`"all"`＝全部、非空陣列＝指定類別並自動啟用）＞ 單獨的 `footprintForNoCurves:true`（全部類別）＞ 預設（關閉）。因此 **`footprintForNoCurves:true` 加 `footprintCategories:[]` ＝關閉**（空陣列在布林值 true 之下仍是關閉）。輸出：`stats.coverage.footprintCategories`（正規前的輸入字串陣列，已排序；`null`＝全部或關閉）、`footprintCategoriesAll`、`footprintForNoCurvesInstances`、`footprintForNoCurvesEnabled`；`options.footprintCategories`。比對函式 `Core/FootprintCategoryMath`（`Normalize／Matches／Describe`，單元測試 `Release0714Tests`）。
 
-**建議**：先只開 `["Furniture","Specialty Equipment"]`（審查數據：Furniture 實例 8→18、品質不變）。`tools/check_footprint_categories.py` 核對「只動指定類別」；對 0.7.13 離線資料跑會報 Casework（範圍外、反而變好）與 5 個新增類別為範圍外變動、ALL recall 下降——這是預期（那份是全類別開啟的輸出）。
+**實機驗證（07:23，L2，外掛 0.7.14）**：預設 `footprintForNoCurvesInstances＝0`；`OST_Furniture,OST_SpecialityEquipment` ＝ 19 個實例（used 267→281、types 68→74），`check_footprint_categories.py` 全部通過——Furniture 實例 8→18、recall 100→100、extra 0→0；Specialty Equipment 17→21、recall 85.6→86.1、extra 1.0→3.5；其餘類別全不變；ALL recall 55.8→58.7、extra 3.1→3.2。全類別（`all`／舊布林值）兩者都是 386 個實例、ALL recall 10.8／extra 24.7（與審查數據相同）。Casework 沒有實測。**0.7.15**：未知類別名（拼錯或被命令列拆壞的 `Equipment"`）現在直接報錯（`ArgumentException`，列出不認得的名稱），不再靜默沒有類別符合——07:21 第一次執行 `categories＝"Specialty,Furniture` 被接受、只有 Furniture 生效（15 個實例）就是這個缺口。
+
+**建議**：先只開 `["Furniture","Specialty Equipment"]`（審查數據：Furniture 實例 8→18、品質不變；實機同）。`tools/check_footprint_categories.py` 核對「只動指定類別」；對 0.7.13 離線資料跑會報 Casework（範圍外、反而變好）與 5 個新增類別為範圍外變動、ALL recall 下降——這是預期（那份是全類別開啟的輸出）。
 
 ### 33.2 `export_tag_symbols`：共識過濾改在分群之前
 
 **問題（0.7.13，離線 `tagsym0713_l2/tag_symbols.json` 重現）**：全部實例都有引線的類型（Wall Tag 1225328，26 個實例）`leaderMode＝consensus`，但流程是「先 `SymbolMath.Cluster` 分群，再只對第 0 群取共識線」。分群用的線含引線，每個實例的引線都不同，結果 `variants` 碎成 11 群（實例數 8、5、3、2、2、1、1、1、1、1、1；各群線數 4／6／8／11），第 0 群以外的群完全沒濾引線。
 
-**修正**：`TagSymbolMath.ConsensusFilter(sets, tol, minFrac, out refUsed)`：在全部參考實例上選一個參考實例（試前 30 個，取「被保留的共識線最多」者，同數取最前面），用 `ConsensusLineIndexes` 得到共識線，再對**每個實例**只留與共識線吻合（`PolyMatch`）的線，然後用過濾後的線分群。符號線與 `variants[].lines` 都不含引線。實例數 < 3 不濾（同 0.7.13）。`noLeaderInstances` 與 `unfiltered` 模式行為不變。新輸出：`symbols[typeId].consensusReferenceTagId`、`linesBeforeConsensus[]`（各參考實例過濾前的線數）。`check_tag_symbols.py` 增 E 項：共識類型的 `variants` 數超過 `max(2, 參考實例/5)` 視為過濾沒生效；對 0.7.13 離線資料報 FAIL（11 > 6），預期 0.7.14 實機輸出通過（variants ≈ 1）。
+**修正**：`TagSymbolMath.ConsensusFilter(sets, tol, minFrac, out refUsed)`：在全部參考實例上選一個參考實例（試前 30 個，取「被保留的共識線最多」者，同數取最前面），用 `ConsensusLineIndexes` 得到共識線，再對**每個實例**只留與共識線吻合（`PolyMatch`）的線，然後用過濾後的線分群。符號線與 `variants[].lines` 都不含引線。實例數 < 3 不濾（同 0.7.13）。`noLeaderInstances` 與 `unfiltered` 模式行為不變。
+
+**共識也會濾掉「出現比例 < `consensusFrac`（預設 0.6）」的線，包括可見性差異線**：若某個類型（consensus 模式）的實例因 Yes/No 可見性參數畫出不同的線（例如只有 40% 實例有的裝飾線），這些線會被當成引線一起濾掉，該類型的 `variants` 也就不會再因它們分群——**不同可見性的實例被併成同一個符號**。要保留可見性差異請調高 `consensusFrac`（降低濾掉的線）或改走 `noLeaderInstances`（同型有沒有引線的實例）。
+
+**實機驗證（07:23）**：L2 Wall Tag（1225328，26 實例，consensus）`variants＝1`（各群實例 [26]、線數 [4]；過濾前參考實例線數 [6,6,6,6,6,8,8,6]，`consensusReferenceTagId＝2246528`），0.7.13 是 11 群；L1 Wall Tag（38 實例）`variants＝1`（過濾前 [6,6,8,6,6,6,6,10]、參考 2227005）；Planting Tags Boxed 2288901（4 實例）`variants＝1`（過濾前 [19,19,7,10]、參考 2289996）。符號線取自答案圖面，貼回 L2 276／276、L1 356／356（100.0%）。**先過濾再分群的順序在 Revit API 層（`TagSymbolExporter`）**，單元測試只蓋純函式 `ConsensusFilter`；順序有沒有寫對，只有部署後 `check_tag_symbols.py` 的 E 項看得出來（上列實測 E 項 OK）。新輸出：`symbols[typeId].consensusReferenceTagId`、`linesBeforeConsensus[]`（各參考實例過濾前的線數）。`check_tag_symbols.py` 增 E 項：共識類型的 `variants` 數超過 `max(2, 參考實例/5)` 視為過濾沒生效；對 0.7.13 離線資料報 FAIL（11 > 6），預期 0.7.14 實機輸出通過（variants ≈ 1）。
 
 ### 33.3 `probe_plan_regions`：`firstHitOwners` 改名、`hideBlockers` 選項
 
-- **改名**：`regions.<id>.reason.topBlockers` → **`firstHitOwners`**。原名稱會讓人以為是「擋住最多格點的元件」，實際是占用判斷依序比對外框時**第一個命中的元件**的歸屬次數（`break` 在第一個命中，其他同時重疊的元件不計）。舊欄位 `topBlockers` 內容相同、保留一版並加 `topBlockers_deprecated` 說明，**0.7.15 移除**；`note` 的主因文字改為「第一個命中最多：…」。
+- **改名**：`regions.<id>.reason.topBlockers` → **`firstHitOwners`**。原名稱會讓人以為是「擋住最多格點的元件」，實際是占用判斷依序比對外框時**第一個命中的元件**的歸屬次數（`break` 在第一個命中，其他同時重疊的元件不計）。舊欄位 `topBlockers` 內容相同、保留一版並加 `topBlockers_deprecated` 說明，**0.7.15 已移除**（輸出只剩 `firstHitOwners`）；`note` 的主因文字改為「第一個命中最多：…」。
 - **新選項 `hideBlockers`**（Parameters；預設 false）：據點（對照組與各區域）一批放不滿 `batchPerSite` 個探針時，不再被視圖內既有元件外框擋住：放寬占用判斷（沒有占用外框）重新選點，找出與每個選中點的探針（長 `probeLenFt`＋0.6 ft 邊界）重疊的**全部**元件（`ProbeMath.BoxesHit`，不只第一個），在 TransactionGroup 內的一個 Transaction 以 `View.HideElements` 暫時隱藏（已隱藏者與 `Element.CanBeHidden` 為 false 者略過，整批失敗改逐一），再照原流程量測，結束 `TransactionGroup.RollBack`——**文件不留任何修改**。放寬後點數沒有比原來多的據點（例如區域本身太小）維持原樣。
-- **輸出**：頂層 `hideBlockers{enabled, sitesRelaxed[{kind, regionId, pointsBefore, pointsAfter, hiddenElements, owners[]}], requestedElements, hiddenElements, alreadyHidden, cannotBeHidden, hideFailed, restoredAfterRollback, stillHiddenAfterRollback, note}`；`options.hideBlockers`；被放寬據點的 `reason.hideBlockers`（人話：隱藏了哪些元件）與 `reason.reasonBeforeHide`（放寬前的原因統計）、`note`＝「空地不足，已暫時隱藏 N 個擋路元件後量測」。`restoredAfterRollback`＝RollBack 之後逐一對 `Element.IsHidden(view)` 核對，仍隱藏者數量在 `stillHiddenAfterRollback`（並寫 `warnings`）。`modelElementCount.unchanged`、`rolledBack` 仍是文件未改的判準。
-- **預期（離線 `probe0713_l2.json` 推論，未實測）**：1350650（28 格點、占用 18、離邊界不足 10）與 1607271（128 格點、占用 124、離邊界 4）放寬後各有候選點；擋路元件是樓梯 881948、746421（外框為軸向，斜樓梯外框遠大於實際）。**未證實**：隱藏樓梯後該區域的剖切面／下緣量得到正確值；`View.HideElements` 在這些視圖（有視圖樣板時）是否被允許；hide 交易在 `ProbeFailuresPreprocessor` 之下的行為。探針是 DirectShape 長方體，不依賴被隱藏元件的幾何，理論上隱藏只會移除「探針線與既有元件線重疊」的干擾。
+- **輸出**：頂層 `hideBlockers{enabled, sitesRelaxed[{kind, regionId, pointsBefore, pointsAfter, hiddenElements, owners[]}], requestedElements, hiddenElements, alreadyHidden, cannotBeHidden, hideFailed, restoredAfterRollback, stillHiddenAfterRollback, note}`；`options.hideBlockers`；被放寬據點的 `reason.hideBlockers`（人話：隱藏了哪些元件）與 `reason.reasonBeforeHide`（放寬前的原因統計）、`note`＝「空地不足，已暫時隱藏 N 個擋路元件後量測」。**`note` 寫「第一個命中最多」的句子只在主因是被既有元件外框占住時出現**（空地不足、區域太小、離邊界不足等主因不會有）。`restoredAfterRollback`＝RollBack 之後逐一對 `Element.IsHidden(view)` 核對，仍隱藏者數量在 `stillHiddenAfterRollback`（並寫 `warnings`）。`modelElementCount.unchanged`、`rolledBack` 仍是文件未改的判準。
+- **實機結果（07:23，L2，外掛 0.7.14，56.8 秒）**：文件未改（元件數 34509→34509、`rolledBack`）；要求隱藏 47、實隱藏 36、`cannotBeHidden＝11`、`hideFailed＝0`、`restoredAfterRollback＝true`、`stillHiddenAfterRollback＝0`；原本量得到的 1350641、2408688 前後相同；**1607271 量到了**（cut [16.0521,16.0833]、bottom [15.8333,15.8646]、`confidence＝high`、隱藏 14 個）；**1350650 仍量不到**（隱藏 33 個後 12 點×64 切片全 none，原因見 §34）；對照組 `controlMatch＝true`。`check_probe_hide.py` 全部通過。
+- **預期（離線 `probe0713_l2.json` 推論，實機已驗證如上）**：1350650（28 格點、占用 18、離邊界不足 10）與 1607271（128 格點、占用 124、離邊界 4）放寬後各有候選點；擋路元件是樓梯 881948、746421（外框為軸向，斜樓梯外框遠大於實際）。**未證實**：隱藏樓梯後該區域的剖切面／下緣量得到正確值；`View.HideElements` 在這些視圖（有視圖樣板時）是否被允許；hide 交易在 `ProbeFailuresPreprocessor` 之下的行為。探針是 DirectShape 長方體，不依賴被隱藏元件的幾何，理論上隱藏只會移除「探針線與既有元件線重疊」的干擾。
 - `tools/run_probe.ps1 -HideBlockers`、`tools/check_probe_hide.py`（before／after 比對：文件未改、已還原、原本量得到的區域值不變、原本量不到的區域是否量到、controlMatch；`--selftest` 合成 after 驗證判斷邏輯）。
 
 ### 33.4 `lineStyle.pen` 與 `drawn[].pen` 的意義差別（`export_detail_lines`；`export_family_symbols`／`export_tag_symbols` 同）
@@ -1230,4 +1237,27 @@ Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurv
 
 ### 33.6 版本與工具（0.7.14）
 
-版本 0.7.14：`ping.version`、`exporter`（`RevitDrawingExport 0.7.14`）。新純函式：`Core/FootprintCategoryMath`（`Normalize／Matches／Describe`）、`TagSymbolMath.ConsensusFilter`、`ProbeMath.ProbeHitsBox／BoxesHit`；單元測試 `Release0714Tests` 17 項（共 129 項，全過）。工具：`run_probe.ps1 -HideBlockers`、`run_family_symbols.ps1 -FootprintCategories`、`check_footprint_categories.py`、`check_probe_hide.py`、`check_tag_symbols.py` E 項（皆含離線 `--selftest` 或可對 0.7.13 離線資料跑）；其餘 run 腳本接受 0.7.14。R24 建置 0 錯誤。步驟 `docs/verify_0.7.14.md`。
+版本 0.7.14（2026-12-09 07:23 實機驗證，見上）：`ping.version`、`exporter`（`RevitDrawingExport 0.7.14`）。新純函式：`Core/FootprintCategoryMath`（`Normalize／Matches／Describe`）、`TagSymbolMath.ConsensusFilter`、`ProbeMath.ProbeHitsBox／BoxesHit`；單元測試 `Release0714Tests` 17 項（共 129 項，全過）。工具：`run_probe.ps1 -HideBlockers`、`run_family_symbols.ps1 -FootprintCategories`、`check_footprint_categories.py`、`check_probe_hide.py`、`check_tag_symbols.py` E 項（皆含離線 `--selftest` 或可對 0.7.13 離線資料跑）；其餘 run 腳本接受 0.7.14。R24 建置 0 錯誤。步驟 `docs/verify_0.7.14.md`。
+
+## 34. 0.7.15：0.7.14 實機結果收尾（參數引號、探針量不到的原因、`topBlockers` 移除）（2026-12-09）
+
+起因：0.7.14 在 Snowdon（8974）實機（07:21–07:23）與審查（`review_0714`）。**本版新增的 `widenScanFt`、`reason.unmeasured`、未知類別名報錯尚未實機驗證**；實機步驟見 `verify_0.7.15.md`。
+
+### 34.1 `probe_plan_regions`：區域「放了探針卻全部不顯示」（1350650）
+
+**0.7.14 實機資料**（`probe0714_l2_hide.json`，view 1350631＝L2，GenLevel 標高 8.0833 ft，預設掃描範圍＝標高 −2～+14＝6.0833～22.0833 ft）：1350650 隱藏 33 個擋路元件後選了 12 個點，`sites[].probes` 64 個粗掃切片（步距 0.25 ft）**全部 `status＝none`、`lines＝0`、`fills＝0`、`error＝null`**，沒有精修切片；`failures` 全空、`probesLostToFailures＝0`、`unmeasuredProbes＝0`、`warnings＝[]`。同一批 1607271 有 48 個 `proj`＋32 個 `none`（cut 16.0677、bottom 15.8333；視圖範圍只有 0.25 ft 厚）。
+
+**這份資料能推論的**：探針有放、量測沒出錯（不是 `error`／`unknown`），但掃描範圍內任何高度、12 個點都看不到探針。Plan Region 可以有自己的 View Range（這個專案另外 3 個區域的 cut 分別是 7.58、15.08、16.07 ft，與視圖的 12.08 差很大），所以 **最可能（未證實）是 1350650 的剖切面／下緣整個落在 6.08～22.08 ft 之外**；其次是探針被更高的實心元件遮住、或選到的點落在區域顯示範圍外。資料不足以區分，需要擴大掃描範圍重量才能判定。
+
+**0.7.15 的處置**：
+- 區域據點「有放探針、所有切片都 `none`」時，`regions.<id>.reason` 加 **`unmeasured`**（人話：量過的範圍、可能原因、怎麼重量）與 **`scanFtMeasured`**（`[最低 z0, 最高 z1]`），`note` 加「有放探針但所有高度切片都不顯示（見 reason.unmeasured）」。對照組不加。
+- 新選項 **`widenScanFt`**（英呎，預設 0＝關閉＝行為同 0.7.14，範圍 0–200）：粗掃後，若區域據點全部 `none`，在原掃描範圍上下各補 `widenScanFt` 英呎的切片（同步距）再量一輪（只量這些據點；在同一個 TransactionGroup 內、仍受 `maxProbes`／`maxSeconds` 限制），然後照原流程精修。擴大後 `reason.unmeasured` 會註明擴到哪裡（擴大後的範圍）；仍全部不顯示表示①（範圍外）的機率降低，優先查「被遮住」與「點不在顯示範圍」。
+- 命令列：`run_probe.ps1 -RegionIds "1350650" -WidenScanFt 20 -HideBlockers`（`-ZMinFt`／`-ZMaxFt` 手動指定絕對高程範圍亦可，指令參數 `zMinFt／zMaxFt／regionIds` 原本就有）。
+- `check_probe_hide.py` D 項：仍量不到的區域，若 `sites[].probes` 全 none，印出量過的範圍與重量指令。
+
+### 34.2 其他
+
+- **`reason.topBlockers`／`topBlockers_deprecated` 已移除**（0.7.14 預告）；只剩 `firstHitOwners`。
+- **`footprintCategories` 未知類別名直接報錯**（見 §33.1）：`FootprintCategoryMath.Unknown`（對 `BuiltInCategory` 列舉名正規化比對，不做部分比對）；顯示名只認英文（本機化的顯示名請改用 `OST_` 名）。
+- **`run_*.ps1` 全部 `PositionalBinding=$false`**：`pwsh -File` 呼叫時，命令列把引號內有空白的值拆開（`Furniture,"Specialty Equipment"` → `Furniture,Specialty` 與 `Equipment"`），多出的字串過去默默落進位置參數 `-FsSymbols`；現在會直接報「找不到接受位置參數的…」。`run_family_symbols.ps1` 的 `-Categories`／`-FootprintCategories`／`-SolidFootprintCategories` 以 `;`（或 `,`）分隔，項目含引號字元就報錯；`-FsSymbols` 檔案不存在就報錯。其他 run 腳本沒有陣列參數。
+- 版本 0.7.15；單元測試 132 項（新增 `Release0715Tests` 3 項）；R24 建置 0 錯誤。

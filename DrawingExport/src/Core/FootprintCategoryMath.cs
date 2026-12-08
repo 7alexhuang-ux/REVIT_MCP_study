@@ -42,6 +42,20 @@ namespace RevitDrawingExport.Core
             return false;
         }
 
+        /// <summary>
+        /// 0.7.15：找出 allowed 中「不是任何已知類別名」的項目（正規化後比對 known）。讓拼錯或被命令列拆壞的名稱（例如 <c>Equipment"</c>）直接報錯，
+        /// 而不是靜默沒有任何類別符合。known 通常是 BuiltInCategory 列舉名；顯示名與內建名只差 OST_／空白／大小寫／Speciality 拼法也會通過。
+        /// </summary>
+        public static List<string> Unknown(ICollection<string> allowed, IEnumerable<string> known)
+        {
+            var res = new List<string>();
+            if (allowed == null) return res;
+            var set = new HashSet<string>();
+            foreach (var k in known) set.Add(Normalize(k));
+            foreach (var a in allowed) { if (!set.Contains(Normalize(a))) res.Add(a); }
+            return res;
+        }
+
         /// <summary>輸出用：把類別集合正規化排序（null＝全部）。</summary>
         public static string[] Describe(ICollection<string> allowed)
         {

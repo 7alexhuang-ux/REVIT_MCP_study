@@ -82,6 +82,16 @@ def check(before, after, tol=0.02, out=print):
         else:
             out("   %-9s 仍量不到：note=%s" % (rid, a.get("note")))
             out("             reason=%s" % json.dumps(a.get("reason"), ensure_ascii=False)[:400])
+            # 0.7.15：據點的高度切片全部不顯示時，說明量過的範圍（0.7.14 輸出沒有 reason.unmeasured，由 sites[].probes 推；0.7.15 起外掛會寫 reason.unmeasured）
+            for s in after.get("sites", []):
+                if str(s.get("regionId")) != str(rid) or not s.get("probes"):
+                    continue
+                pr = [p for p in s["probes"] if not p.get("fine")]
+                if pr and all(p.get("status") == "none" for p in s["probes"]):
+                    lo, hi = min(p["z0"] for p in pr), max(p["z1"] for p in pr)
+                    um = (a.get("reason") or {}).get("unmeasured")
+                    out("             %d 點 × %d 個高度切片（%.2f～%.2f ft）全部不顯示，沒有 error——剖切面／下緣很可能在此範圍外；reason.unmeasured=%s" % (s.get("points", 0), len(pr), lo, hi, "有" if um else "（無，外掛 < 0.7.15）"))
+                    out("             → 重量：run_probe.ps1 -RegionIds \"%s\" -WidenScanFt 20 -HideBlockers" % rid)
     out("E. 對照組 controlMatch：before=%s after=%s" % (before.get("controlMatch"), after.get("controlMatch")))
     if after.get("controlMatch") is not True:
         out("   FAIL：對照組不符，探針法不可靠"); ok = False

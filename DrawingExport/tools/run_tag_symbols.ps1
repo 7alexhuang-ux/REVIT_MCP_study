@@ -11,7 +11,7 @@
 #   tags        : export_tags for the view        -> tags.json
 #   export_plan : export_view_2d for the same view -> export_plan.json
 # Then runs tools/check_tag_symbols.py tag_symbols.json export_plan.json --tags tags.json.
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [long]$ViewId = 1350631,
     [string]$OutDir = "C:/Temp/drawing2d/tagsym0713",
@@ -51,7 +51,7 @@ if (-not $DryRun) {
     & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile" -o $pingResp
     $ping = Read-Utf8Json $pingResp
     Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
-    if ($ping.Data.version -notin @("0.7.13","0.7.14")) { throw "service version is not 0.7.13+ (deploy failed?)" }
+    if ($ping.Data.version -notin @("0.7.13","0.7.14","0.7.15")) { throw "service version is not 0.7.13+ (deploy failed?)" }
 }
 
 $s = Send-Cmd "tag_symbols" "export_tag_symbols" @{ viewId = $ViewId; outPath = "$OutDir/tag_symbols.json" }

@@ -10,7 +10,7 @@
 #   detail_lines : export_detail_lines for the view -> detail_lines.json
 #   export_plan  : export_view_2d for the same view -> export_plan.json
 # Then runs tools/check_detail_lines.py detail_lines.json export_plan.json.
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [long]$ViewId = 1350631,
     [string]$OutDir = "C:/Temp/drawing2d/detail0713",
@@ -50,7 +50,7 @@ if (-not $DryRun) {
     & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile" -o $pingResp
     $ping = Read-Utf8Json $pingResp
     Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
-    if ($ping.Data.version -notin @("0.7.13","0.7.14")) { throw "service version is not 0.7.13+ (deploy failed?)" }
+    if ($ping.Data.version -notin @("0.7.13","0.7.14","0.7.15")) { throw "service version is not 0.7.13+ (deploy failed?)" }
 }
 
 $dp = @{ viewId = $ViewId; outPath = "$OutDir/detail_lines.json" }

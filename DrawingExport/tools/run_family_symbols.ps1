@@ -16,13 +16,14 @@
 #        inside Plan Regions are filtered with the region's cut plane / bottom instead of the main view's.
 # 0.7.13: -FootprintForNoCurves = instances that have NO curves at all (furniture, lighting, equipment, columns... solid-only families) also get the solid footprint,
 #         whatever their category (add-in default off). Compare stats.coverage (printed below) with and without it.
-# 0.7.14: -FootprintCategories Furniture,"Specialty Equipment" = only those categories get the no-curves footprint (BuiltInCategory or display names, case-insensitive;
+# 0.7.14: -FootprintCategories "Furniture;Specialty Equipment" = only those categories get the no-curves footprint (BuiltInCategory or display names, case-insensitive;
 #         "all" = every category = old -FootprintForNoCurves). Review of 0.7.13: all categories made ALL recall 55.8 -> 10.8 / extra 3.1 -> 24.7, so name the categories.
+#         0.7.15: separator is ';' (or ','); do NOT write Furniture,"Specialty Equipment" under "pwsh -File" (the shell splits it). OST_Furniture,OST_SpecialityEquipment is always safe.
 #         Then: python DrawingExport/tools\check_footprint_categories.py <base_cmp.json> <fp_cmp.json> --categories Furniture "Specialty Equipment"
 # Equivalent raw curl (one line each):
 #   curl.exe -s -X POST http://127.0.0.1:8973/ -H "Content-Type: application/json" -d "{\"CommandName\":\"ping\",\"Parameters\":{},\"RequestId\":\"1\"}"
 #   curl.exe -s -X POST http://127.0.0.1:8973/ -H "Content-Type: application/json" --data-binary "@body_symbols.json"
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(Mandatory = $true)][long]$ViewId,
     [Parameter(Mandatory = $true)][string]$OutDir,
@@ -42,8 +43,27 @@ param(
     [switch]$DryRun
 )
 $ErrorActionPreference = "Stop"
-# pwsh -File passes -FootprintCategories Furniture,"Specialty Equipment" as ONE string; split on commas so both call styles work
-$FootprintCategories = @($FootprintCategories | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+# 0.7.15: list parameters (-Categories, -FootprintCategories, -SolidFootprintCategories) take ONE string, items separated by ';' (or ','):
+#   -FootprintCategories "Furniture;Specialty Equipment"      or      -FootprintCategories OST_Furniture,OST_SpecialityEquipment   (no spaces = no quoting trouble)
+# NEVER write  -FootprintCategories Furniture,"Specialty Equipment"  when calling "pwsh -File ...": the process command line loses the inner quotes and the
+# value is split into 'Furniture,Specialty' and 'Equipment"' (0.7.14 live run; the stray token used to land in -FsSymbols). PositionalBinding is now off, so a stray
+# token fails with "A positional parameter cannot be found", every list item is checked for leftover quote characters, and the add-in rejects unknown category names.
+function Split-NameList([string[]]$values, [string]$what) {
+    $out = @()
+    foreach ($v in $values) {
+        foreach ($piece in ($v -split "[;,]")) {
+            $t = $piece.Trim()
+            if (-not $t) { continue }
+            if ($t -match "[""']") { throw ("$what item contains a quote character: " + $t + " (the shell split a quoted name; use ';' as separator, e.g. -$what ""Furniture;Specialty Equipment"" or OST_ names without spaces)") }
+            $out += $t
+        }
+    }
+    return @($out)
+}
+$Categories = Split-NameList $Categories "Categories"
+$FootprintCategories = Split-NameList $FootprintCategories "FootprintCategories"
+$SolidFootprintCategories = Split-NameList $SolidFootprintCategories "SolidFootprintCategories"
+if ($FsSymbols -and -not (Test-Path -LiteralPath $FsSymbols)) { throw ("-FsSymbols file not found: " + $FsSymbols + " (a stray command-line token lands here when a quoted list argument is split by the shell)") }
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $url = "http://127.0.0.1:$Port/"
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null

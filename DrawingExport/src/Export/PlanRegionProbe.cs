@@ -39,6 +39,11 @@ namespace RevitDrawingExport.Export
         /// 用 View.HideElements 暫時隱藏與探針重疊的元件再量；整個 TransactionGroup 結束時 RollBack，文件不留任何修改（結果的 hideBlockers 記錄隱藏數與還原核對）。預設 false。
         /// </summary>
         public bool HideBlockers;
+        /// <summary>
+        /// 0.7.15：&gt; 0 時，區域據點的粗掃全部「不顯示」（所有高度切片 lines＝0、fills＝0）就把掃描範圍往上下各擴 WidenScanFt 英呎再量一輪（只對那些據點）。
+        /// 0.7.14 實機：1350650 隱藏 33 個擋路元件後 12 點×64 個高度切片（標高−2～+14）全部不顯示——該區域的剖切面／下緣很可能落在掃描範圍外。預設 0（不擴，行為同 0.7.14）。
+        /// </summary>
+        public double WidenScanFt;
     }
 
     /// <summary>
@@ -77,6 +82,8 @@ namespace RevitDrawingExport.Export
             /// <summary>0.7.14：hideBlockers 時要暫時隱藏的元件 id（與本據點探針重疊者）與其標籤「類別#id」。</summary>
             public HashSet<long> HideIds = new HashSet<long>();
             public List<string> HideLabels = new List<string>();
+            /// <summary>0.7.15：widenScanFt 擴大後的掃描範圍（絕對高程 ft，[lo, hi]）；沒擴＝null。</summary>
+            public double[] WidenedToFt;
         }
 
         private sealed class Probe
@@ -335,6 +342,9 @@ namespace RevitDrawingExport.Export
                     // ---- 粗掃 ----
                     MeasureInBatches(c, sites);
 
+                    // ---- 0.7.15 widenScanFt：粗掃全部不顯示的區域據點，掃描範圍往上下擴再量 ----
+                    if (opt.WidenScanFt > 0 && c.TimeOk()) WidenUnmeasured(c, sites, zMin, zMax);
+
                     // ---- 精修 ----
                     if (!opt.CoarseOnly && c.TimeOk())
                     {
@@ -401,6 +411,7 @@ namespace RevitDrawingExport.Export
             {
                 var d = Derive(s.Probes, opt);
                 if (s.Kind == "control") control = d;
+                else DiagnoseNoShow(s, opt);
                 siteOut.Add(SiteJson(s, d, true));
             }
             double ctrlCut = control != null ? control.CutMid : double.NaN;
@@ -1017,9 +1028,7 @@ namespace RevitDrawingExport.Export
                     // 0.7.14：改名。這是「格點被判定占用時，依序比對外框的第一個命中元件」的歸屬次數（找到第一個命中就停止，其他同時重疊的元件不計），
                     // 不是「擋住最多格點的元件」；要全部重疊者看 hideBlockers。
                     ["firstHitOwners"] = blockers.OrderByDescending(kv => kv.Value).Take(5).ToDictionary(kv => kv.Key, kv => kv.Value),
-                    // 舊欄位 topBlockers（0.7.13）內容同 firstHitOwners，標 deprecated，保留一版（0.7.15 移除）
-                    ["topBlockers"] = blockers.OrderByDescending(kv => kv.Value).Take(5).ToDictionary(kv => kv.Key, kv => kv.Value),
-                    ["topBlockers_deprecated"] = "0.7.14 起改名 firstHitOwners（語意＝第一個命中的元件歸屬）；本欄位 0.7.15 移除",
+                    // 0.7.15：舊欄位 topBlockers／topBlockers_deprecated 已移除（0.7.14 改名時預告）
                     ["occupancyBoxes"] = occ.Boxes.Count,
                 };
                 s.Reason = rs;
@@ -1057,6 +1066,58 @@ namespace RevitDrawingExport.Export
             public bool AboveCutShown;
             public string Confidence = "none";
             public double Resolution = double.NaN;
+        }
+
+        // ================================================================ 0.7.15 量不到的原因（所有高度切片都不顯示）
+        /// <summary>據點是否「放過探針、但沒有任何一個高度切片顯示」：有放（status＝none）、沒有任何顯示、沒有 error／unknown。</summary>
+        private static bool AllNone(Site s)
+        {
+            if (s.Points.Count == 0 || s.Probes.Count == 0) return false;
+            return s.Probes.All(p => p.Status == "none");
+        }
+
+        /// <summary>
+        /// 粗掃全部不顯示的區域據點：在原範圍上下各補 widenFt 英呎的高度切片（未放＝unknown），再量一次。
+        /// 補量後仍全部不顯示的據點由 <see cref="DiagnoseNoShow"/> 說明。
+        /// </summary>
+        private static void WidenUnmeasured(Ctx c, List<Site> sites, double zMin, double zMax)
+        {
+            double w = c.Opt.WidenScanFt, step = c.Opt.StepFt;
+            var widened = new List<Site>();
+            foreach (var s in sites)
+            {
+                if (s.Kind != "region" || !AllNone(s)) continue;
+                int n = (int)Math.Ceiling(w / step - Eps);
+                double lo = zMin - n * step, hi = zMax + n * step;
+                for (double z = lo; z < zMin - Eps; z += step) s.Probes.Add(new Probe { Z0 = z, Z1 = z + step });
+                for (double z = zMax; z < hi - Eps; z += step) s.Probes.Add(new Probe { Z0 = z, Z1 = z + step });
+                s.WidenedToFt = new[] { lo, hi };
+                widened.Add(s);
+            }
+            if (widened.Count == 0) return;
+            c.Log.Add("widenScanFt：" + widened.Count + " 個區域據點粗掃全部不顯示，掃描範圍擴到各 ±" + w.ToString("0.#", CultureInfo.InvariantCulture) + " ft 再量（區域 " + string.Join("、", widened.Select(x => x.RegionId.ToString(CultureInfo.InvariantCulture))) + "）");
+            MeasureInBatches(c, widened);
+        }
+
+        /// <summary>
+        /// 區域據點有放探針、所有高度切片都「不顯示」：把原因寫進 reason.unmeasured 與 note。0.7.14 實機 1350650 的情形
+        /// （隱藏 33 個擋路元件後 12 點×64 切片、標高−2～+14 全 none，沒有 error、failures 全空）。
+        /// </summary>
+        private static void DiagnoseNoShow(Site s, ProbeOptions opt)
+        {
+            if (s.Kind != "region" || !AllNone(s)) return;
+            var coarse = s.Probes.Where(p => !p.Fine).ToList();
+            double lo = coarse.Min(p => p.Z0), hi = coarse.Max(p => p.Z1);
+            string rng = lo.ToString("0.##", CultureInfo.InvariantCulture) + "～" + hi.ToString("0.##", CultureInfo.InvariantCulture);
+            string text = "已放探針（" + s.Points.Count + " 點 × " + coarse.Count + " 個高度切片，絕對高程 " + rng + " ft），全部不顯示任何線或填色（lines＝0、fills＝0，無 error）。"
+                + "探針放置與量測本身沒出錯（每個切片都是 none，不是 error／unknown），所以可能是：①此區域的剖切面／下緣整個落在掃描範圍外（剖切面 < " + lo.ToString("0.##", CultureInfo.InvariantCulture)
+                + " 或下緣 > " + hi.ToString("0.##", CultureInfo.InvariantCulture) + "）→ 用 widenScanFt（自動擴）或 zMinFt／zMaxFt＋regionIds 擴大重量；"
+                + "②探針被視圖內更高的實心元件遮住（隱藏線）；③選到的點其實落在區域顯示範圍之外。①可由擴大後是否出現顯示切片判定。";
+            if (s.WidenedToFt != null) text += " 已擴大到 " + s.WidenedToFt[0].ToString("0.##", CultureInfo.InvariantCulture) + "～" + s.WidenedToFt[1].ToString("0.##", CultureInfo.InvariantCulture) + " ft 仍全部不顯示→①的機率降低，優先查②③。";
+            if (s.Reason == null) s.Reason = new Dictionary<string, object>();
+            s.Reason["unmeasured"] = text;
+            s.Reason["scanFtMeasured"] = new[] { Math.Round(lo, 4), Math.Round(hi, 4) };
+            s.Note = (string.IsNullOrEmpty(s.Note) ? "" : s.Note + "；") + "有放探針但所有高度切片都不顯示（見 reason.unmeasured）";
         }
 
         private static int Rank(string st) { return st == "none" ? 0 : st == "error" ? -1 : st == "unknown" ? -2 : st == "cut" ? 2 : 1; }

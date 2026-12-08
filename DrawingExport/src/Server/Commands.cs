@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.7.14";
+        public const string Version = "0.7.15";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -296,6 +296,9 @@ namespace RevitDrawingExport.Server
                 {
                     var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var x in fa) { var sx = x.Value<string>(); if (!string.IsNullOrWhiteSpace(sx)) set.Add(sx.Trim()); }
+                    // 0.7.15：未知類別名直接報錯（0.7.14 實機：命令列把 "Specialty Equipment" 拆壞成 'Equipment"'，靜默沒有任何類別符合）
+                    var unknown = Core.FootprintCategoryMath.Unknown(set, Enum.GetNames(typeof(Autodesk.Revit.DB.BuiltInCategory)));
+                    if (unknown.Count > 0) throw new ArgumentException("footprintCategories 有不認得的類別名：" + string.Join("、", unknown.Select(u => "'" + u + "'")) + "；請用 BuiltInCategory 名（OST_Furniture、OST_SpecialityEquipment）或英文顯示名（Furniture、Specialty Equipment），不分大小寫");
                     if (set.Count > 0) { opt.FootprintNoCurveCategories = set; opt.FootprintForNoCurves = true; }
                     else opt.FootprintForNoCurves = false;
                 }
@@ -332,7 +335,9 @@ namespace RevitDrawingExport.Server
             if (p.TryGetValue("maxProbes", out t) && t.Type != JTokenType.Null) po.MaxProbes = t.Value<int>();
             if (p.TryGetValue("batchPerSite", out t) && t.Type != JTokenType.Null) po.BatchPerSite = t.Value<int>();
             if (p.TryGetValue("hideBlockers", out t) && t.Type != JTokenType.Null) po.HideBlockers = t.Value<bool>();
-            if (po.StepFt < 0.02 || po.FineStepFt < 0.005) throw new ArgumentException("stepFt／fineStepFt 太小（最小 0.02／0.005 英呎）");
+            if (p.TryGetValue("widenScanFt", out t) && t.Type != JTokenType.Null) po.WidenScanFt = t.Value<double>();
+            if (po.WidenScanFt < 0 || po.WidenScanFt > 200) throw new ArgumentException("widenScanFt 必須在 0–200 英呎之間（0＝不擴）");
+            if (po.StepFt < 0.02|| po.FineStepFt < 0.005) throw new ArgumentException("stepFt／fineStepFt 太小（最小 0.02／0.005 英呎）");
             if (po.MaxSeconds < 10 || po.MaxSeconds > 3600) throw new ArgumentException("maxSeconds 必須在 10–3600 之間");
             if (po.MaxProbes < 10) throw new ArgumentException("maxProbes 太小（最小 10）");
             if (po.BatchPerSite < 1 || po.BatchPerSite > 100) throw new ArgumentException("batchPerSite 必須在 1–100 之間");

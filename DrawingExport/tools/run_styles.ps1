@@ -11,7 +11,7 @@
 #   export_plan   : export_view_2d for the plan view  -> export_plan.json  (to compare wmm with the table)
 #   probe         : probe_line_weights, scales = plan scale + 50,100,200, pens 1-16 -> probe.json (temp view, RolledBack)
 # Then runs tools/check_line_widths.py export_plan.json probe.json.
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [long]$PlanViewId = 1350581,
     [long]$SectionViewId = 677684,
@@ -43,7 +43,7 @@ if (-not $DryRun) {
     [System.IO.File]::WriteAllText($pingFile, '{"CommandName":"ping","Parameters":{},"RequestId":"ping"}', $utf8)
     $ping = (& curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile") | ConvertFrom-Json
     Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
-    if ($ping.Data.version -notin @("0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11","0.7.12","0.7.13","0.7.14")) { throw "service version is not 0.7.6+ (deploy failed?)" }
+    if ($ping.Data.version -notin @("0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11","0.7.12","0.7.13","0.7.14","0.7.15")) { throw "service version is not 0.7.6+ (deploy failed?)" }
 }
 
 $sp = Send-Cmd "styles_plan" "export_styles" @{ viewId = $PlanViewId; outPath = "$OutDir/styles_plan.json" }
