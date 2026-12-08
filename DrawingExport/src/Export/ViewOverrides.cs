@@ -382,26 +382,57 @@ namespace RevitDrawingExport.Export
                 && a.DetailLevel == b.DetailLevel;
         }
 
-        private sealed class VgCounters { public int Compared, HiddenDiff, OverrideDiff, Repaired, Failed, FilterMissing, FilterDiff; }
+        private sealed class VgCounters { public int Compared, NotHideable, Unreadable, HiddenDiff, OverrideDiff, Repaired, Failed, Locked, FilterMissing, FilterDiff; }
 
-        /// <summary>0.7.4：來源與暫存剖面逐類別（含子類別）比對 Hide／圖形覆寫、逐過濾器比對可見性與覆寫；不一致就把來源值寫進暫存視圖。結果記進 notes。</summary>
+        /// <summary>視圖樣板是否「控制」某個樣板參數（沒有樣板、讀不到都回 false）。</summary>
+        private static bool TemplateControls(Document doc, View v, BuiltInParameter bip)
+        {
+            try
+            {
+                var tid = v.ViewTemplateId;
+                if (tid == null || tid.Value <= 0) return false;
+                var tpl = doc.GetElement(tid) as View;
+                if (tpl == null) return false;
+                return !tpl.GetNonControlledTemplateParameterIds().Contains(new ElementId(bip));
+            }
+            catch { return false; }
+        }
+
+        private static long TplId(View v) { try { var t = v.ViewTemplateId; return (t != null && t.Value > 0) ? t.Value : -1; } catch { return -1; } }
+
+        /// <summary>
+        /// 0.7.4：來源與暫存剖面逐類別（含子類別）比對 Hide／圖形覆寫、逐過濾器比對可見性與覆寫；不一致就把來源值寫進暫存視圖。結果記進 notes。
+        /// 0.7.5：0.7.4 實機（sec074 五案）「categories=0」——來源視圖掛樣板時 <c>CanCategoryBeHidden</c> 對樣板控制的類別回 false（推測，未取得官方文件佐證），
+        /// 0.7.4 把它當前置條件，結果一個類別都沒核對。0.7.5 不再用它當閘門：照樣讀來源與暫存的「有效值」比對（讀不到才計 unreadable）；
+        /// 暫存視圖掛了同一樣板且樣板控制該區 V/G 時，類別設定由樣板決定、無法也不需要寫入，只比對、不寫（差異記 templateLocked）。
+        /// </summary>
         private static void RepairVisibilityGraphics(Document doc, View src, View dst, List<string> log, SectionOverrideRec rep)
         {
             var n = new VgCounters();
+            long sTpl = TplId(src), dTpl = TplId(dst);
+            bool sameTpl = sTpl > 0 && sTpl == dTpl;
+            bool lockModel = sameTpl && TemplateControls(doc, dst, BuiltInParameter.VIS_GRAPHICS_MODEL);
+            bool lockAnno = sameTpl && TemplateControls(doc, dst, BuiltInParameter.VIS_GRAPHICS_ANNOTATION);
+            bool lockFilters = sameTpl && TemplateControls(doc, dst, BuiltInParameter.VIS_GRAPHICS_FILTERS);
+            log.Add("section.vgTemplate src=" + sTpl + " dst=" + dTpl + " sameTemplate=" + sameTpl + " controlsModel=" + lockModel + " controlsAnnotation=" + lockAnno + " controlsFilters=" + lockFilters);
             foreach (Category c in doc.Settings.Categories)
             {
                 try
                 {
                     if (c.CategoryType != CategoryType.Model && c.CategoryType != CategoryType.Annotation) continue;
-                    RepairCategory(src, dst, c, n);
-                    foreach (Category sc in c.SubCategories) RepairCategory(src, dst, sc, n);
+                    bool locked = c.CategoryType == CategoryType.Model ? lockModel : lockAnno;
+                    RepairCategory(src, dst, c, n, locked);
+                    foreach (Category sc in c.SubCategories) RepairCategory(src, dst, sc, n, locked);
                 }
                 catch { }
             }
+            int srcFilters = -1, dstFiltersBefore = -1, dstFiltersAfter = -1;
             try
             {
                 var dstFilters = new HashSet<long>(dst.GetFilters().Select(x => x.Value));
-                foreach (var fid in src.GetFilters())
+                var srcIds = src.GetFilters();
+                srcFilters = srcIds.Count; dstFiltersBefore = dstFilters.Count;
+                foreach (var fid in srcIds)
                 {
                     try
                     {
@@ -415,38 +446,51 @@ namespace RevitDrawingExport.Export
                         else if (dst.GetFilterVisibility(fid) != vs || !SameOverrides(os, dst.GetFilterOverrides(fid)))
                         {
                             n.FilterDiff++;
-                            dst.SetFilterVisibility(fid, vs); dst.SetFilterOverrides(fid, os); n.Repaired++;
+                            if (lockFilters) n.Locked++;
+                            else { dst.SetFilterVisibility(fid, vs); dst.SetFilterOverrides(fid, os); n.Repaired++; }
                         }
                     }
                     catch { n.Failed++; }
                 }
+                dstFiltersAfter = dst.GetFilters().Count;
             }
             catch { }
-            log.Add("section.vgCheck categories=" + n.Compared + " hiddenDiff=" + n.HiddenDiff + " overrideDiff=" + n.OverrideDiff + " filterMissing=" + n.FilterMissing + " filterDiff=" + n.FilterDiff + " repaired=" + n.Repaired + " failed=" + n.Failed);
+            log.Add("section.vgCheck categories=" + n.Compared + " notHideable=" + n.NotHideable + " unreadable=" + n.Unreadable + " hiddenDiff=" + n.HiddenDiff + " overrideDiff=" + n.OverrideDiff
+                + " templateLocked=" + n.Locked + " filterMissing=" + n.FilterMissing + " filterDiff=" + n.FilterDiff + " repaired=" + n.Repaired + " failed=" + n.Failed);
+            log.Add("section.vgFilters src=" + srcFilters + " dstBefore=" + dstFiltersBefore + " dstAfter=" + dstFiltersAfter
+                + "（新建剖面沒有來源視圖自己的過濾器：過濾器是視圖設定，ApplyViewTemplateParameters 不會從非樣板視圖複製，缺的由 AddFilter 補上；dstAfter 應等於 src）");
+            if (n.Compared == 0)
+                rep.Notes.Add("V/G 核對：一個類別都沒有比對成功（unreadable=" + n.Unreadable + "、notHideable=" + n.NotHideable + "），請看 overrideLog 的 section.vgCheck／section.vgTemplate");
             if (n.HiddenDiff + n.OverrideDiff + n.FilterMissing + n.FilterDiff > 0)
-                rep.Notes.Add("V/G 核對：類別 " + n.Compared + " 個，Hide 不一致 " + n.HiddenDiff + "、覆寫不一致 " + n.OverrideDiff + "、缺過濾器 " + n.FilterMissing + "、過濾器設定不一致 " + n.FilterDiff + "；已補 " + n.Repaired + "、失敗 " + n.Failed);
+                rep.Notes.Add("V/G 核對：類別 " + n.Compared + " 個，Hide 不一致 " + n.HiddenDiff + "、覆寫不一致 " + n.OverrideDiff + "、缺過濾器 " + n.FilterMissing + "、過濾器設定不一致 " + n.FilterDiff + "；已補 " + n.Repaired + "、由樣板鎖定未寫入 " + n.Locked + "、失敗 " + n.Failed);
         }
 
-        private static void RepairCategory(View src, View dst, Category c, VgCounters n)
+        private static void RepairCategory(View src, View dst, Category c, VgCounters n, bool locked)
         {
-            if (!src.CanCategoryBeHidden(c.Id)) return;
-            n.Compared++;
+            bool canHide = false;
+            try { canHide = src.CanCategoryBeHidden(c.Id); } catch { }
+            if (!canHide) n.NotHideable++;   // 0.7.5：只計數，不再當閘門（見 RepairVisibilityGraphics 說明）
             try
             {
                 bool hs = src.GetCategoryHidden(c.Id);
-                if (hs != dst.GetCategoryHidden(c.Id))
+                bool hd = dst.GetCategoryHidden(c.Id);
+                var os = src.GetCategoryOverrides(c.Id);
+                var od = dst.GetCategoryOverrides(c.Id);
+                n.Compared++;
+                if (hs != hd)
                 {
                     n.HiddenDiff++;
-                    try { dst.SetCategoryHidden(c.Id, hs); n.Repaired++; } catch { n.Failed++; }
+                    if (locked) n.Locked++;
+                    else { try { dst.SetCategoryHidden(c.Id, hs); n.Repaired++; } catch { n.Failed++; } }
                 }
-                var os = src.GetCategoryOverrides(c.Id);
-                if (!SameOverrides(os, dst.GetCategoryOverrides(c.Id)))
+                if (!SameOverrides(os, od))
                 {
                     n.OverrideDiff++;
-                    try { dst.SetCategoryOverrides(c.Id, os); n.Repaired++; } catch { n.Failed++; }
+                    if (locked) n.Locked++;
+                    else { try { dst.SetCategoryOverrides(c.Id, os); n.Repaired++; } catch { n.Failed++; } }
                 }
             }
-            catch { }
+            catch { n.Unreadable++; }
         }
 
         private static void CopyHiddenElements(Document doc, View src, View dst, List<string> log, SectionOverrideRec rep)

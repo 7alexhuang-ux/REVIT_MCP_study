@@ -2,7 +2,20 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
-## 0.7.4（2026-12-09，未部署、未實機驗證）
+## 0.7.5（2026-12-09，未部署、未實機驗證）
+
+0.7.4 實機（主線 02:50 部署，sec074 五案）：`originOk／dirOk／farOk` 全 true；`id` 線數相對 plain +0.7%；門符號 98.4／0.2。遺留：`section.vgCheck categories=0`、`filterMissing=16`、暫存視圖 RollBack 失敗只記 log（schema.md §25）。
+
+- **暫存視圖 RollBack 保護**（`ViewExporter.Export`）：`TransactionGroup.RollBack` 失敗重試一次（200 ms），匯出前後數模型元件數；失敗或元件數不同＝`rolledBack=false`（回應 `rolledBack`、JSON `view.rolledBack`／`view.sectionOverride.rolledBack`）、`warnings` 說明、指令回 `Success=false`（Data 仍附結果）。輸出 JSON 改在 RollBack 之後才寫。
+- **V/G 核對**：0.7.4 以 `CanCategoryBeHidden` 為前置條件，來源掛樣板時每個類別都被跳過（`categories=0`＝沒比，**推測**樣板控制 V/G 時該 API 回 false）。0.7.5 不再當閘門，直接讀兩邊有效值比對；新增 `section.vgTemplate`（兩邊樣板是否相同、樣板是否控制 V/G Model／Annotation／Filters）；暫存視圖掛同一樣板且樣板控制該區時只比對、不寫（`templateLocked`）。`vgCheck` 增 `notHideable／unreadable／templateLocked`。
+- **過濾器缺 16 個**：判斷為正常現象——過濾器是視圖自己的設定、樣板不控制（`AddFilter` 全部成功），新建剖面本來就沒有，由補洞補上（確實有效）；新增 `section.vgFilters src／dstBefore／dstAfter` 供實機確認。
+- **排除暫存剖面線**：`DrawingExportContext` 對臨時視圖自身的 element id 回 `Skip`，數量 `view.tempViewSelfSkipped`。恆等覆寫（`id`）與 `plain` **仍非逐線相同**（來源剖面線 5274／46956 對應 `id` 案的 5275／47271）；比對用 ±2% 容差。未實機驗證。
+- 版本 0.7.5；`run_probe.ps1` 版本檢查改 0.7.5、`run_section_override.ps1` 接受 0.7.5；`docs/verify_0.7.5.md`；單元測試 90 項（改動都在 Revit 依賴層）。
+
+## 0.7.4（2026-12-09，已部署；實機驗證見下）
+
+實機驗證（主線 02:50 部署）：sec074 五案（id／shiftP／shiftM／flip／far）`originOk／dirOk／farOk` 全 true，`id` 線數相對 plain +0.7%；門符號 98.4／0.2。V/G 逐類別核對實際從未執行（`categories=0`），由 0.7.5 處理。以下為 0.7.4 當時的變更說明。
+
 
 0.7.3 實機（Revit 2024 Snowdon，視圖 677684，主線 02:30）：門符號 98.4／0.2、全部 72.0／2.8；探針 `unchanged=true`、`controlMatch=true`；**剖面覆寫連 `id`（不覆寫）都反向（dirDot −1）、近面落在遠裁面（shiftFt −49.93）**，`id` 的 polylines 27899 vs plain 46956（schema.md §24）。
 

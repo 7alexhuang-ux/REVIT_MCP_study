@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.7.4";
+        public const string Version = "0.7.5";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -40,7 +40,21 @@ namespace RevitDrawingExport.Server
                 {
                     case "ping": resp.Data = Ping(app); break;
                     case "list_sheets": resp.Data = ListSheets(app); break;
-                    case "export_view_2d": resp.Data = ExportView2D(app, p); break;
+                    case "export_view_2d":
+                        {
+                            resp.Data = ExportView2D(app, p);
+                            // 0.7.5：暫存視圖沒確實 RollBack（或元件數變了）＝文件可能殘留，指令回 Success=false，Data 仍附完整結果供診斷
+                            var ej = JObject.FromObject(resp.Data);
+                            resp.Data = ej;
+                            JToken rb;
+                            if (ej.TryGetValue("rolledBack", out rb) && rb.Type == JTokenType.Boolean && !rb.Value<bool>())
+                            {
+                                resp.Success = false;
+                                resp.Error = "export_view_2d：暫存視圖未確認復原（RollBack 失敗或模型元件數改變），文件可能殘留暫存視圖；詳見 data.warnings";
+                                return resp;
+                            }
+                            break;
+                        }
                     case "inspect_elements": resp.Data = InspectElements(app, p); break;
                     case "export_family_symbols": resp.Data = ExportFamilySymbols(app, p); break;
                     case "probe_plan_regions":
@@ -328,7 +342,7 @@ namespace RevitDrawingExport.Server
             if (so == null) return null;
             return new
             {
-                mode = so.Mode, viewFamilyTypeUsed = so.ViewFamilyTypeUsed, typeFallback = so.TypeFallback, requested = so.RequestedJson,
+                mode = so.Mode, rolledBack = so.RolledBack, viewFamilyTypeUsed = so.ViewFamilyTypeUsed, typeFallback = so.TypeFallback, requested = so.RequestedJson,
                 originMatches = so.OriginMatches, viewDirMatches = so.ViewDirMatches, farClipMatches = so.FarClipMatches,
                 originDeltaMm = Nn(so.OriginRequestedDeltaMm), viewDirDot = Nn(so.ViewDirDot), shiftAlongSourceViewDirFt = Nn(so.ShiftAlongSourceViewDirFt),
                 farClipDepthFt = Nn(so.FarClipDepthFt), farClipDepthRequestedFt = Nn(so.FarClipDepthRequestedFt),
@@ -405,6 +419,8 @@ namespace RevitDrawingExport.Server
                 errorSamples = s.ErrorSamples,
                 warnings = s.Warnings,
                 usedTempView = data.View.UsedTempView,
+                rolledBack = data.View.RolledBack,
+                tempViewSelfSkipped = data.View.TempViewSelfSkipped,
                 overrideLog = data.View.OverrideLog,
                 viewRange = data.View.ViewRange,
                 sectionBox = data.View.Section,

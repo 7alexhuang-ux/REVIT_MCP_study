@@ -644,3 +644,47 @@ canopy: {
 ### 24.5 版本與工具
 
 版本 0.7.4：`ping.version`、`exporter`；`tools/run_probe.ps1` 檢查 0.7.4。單元測試 90 項（0.7.3 的 65 項＋`SectionInputCanopyTests` 25 項）。**以上全部尚未實機驗證**；驗證步驟見 `verify_0.7.4.md`。
+
+## 25. 0.7.5：暫存視圖 RollBack 保護、V/G 核對不再被樣板擋住、排除暫存剖面線（2026-12-09）
+
+### 25.1 0.7.4 實機結果（主線 02:50 部署，視圖 677684，`C:\Temp\drawing2d\sec074\`）
+
+- 五案（id／shiftP／shiftM／flip／far）`originOk／dirOk／farOk` 全 true；`id` 線數相對 plain **+0.7%**（方向修正生效，屬性複製沒有明顯缺口）。
+- 門符號 98.4／0.2。
+- 兩個遺留問題：`overrideLog` 的 `section.vgCheck categories=0 hiddenDiff=0 overrideDiff=0 filterMissing=16 repaired=16`（類別一個都沒核對；過濾器缺 16 個）；暫存視圖 `tg.RollBack()` 失敗時只寫 log。
+
+### 25.2 暫存視圖 RollBack 保護（`export_view_2d` 有覆寫時）
+
+比照 `probe_plan_regions`（§19.x／§23）：`TransactionGroup.RollBack` 丟例外時間隔 200 ms 重試一次；匯出前後各數一次模型元件數。兩次都失敗、或元件數不同，視為暫存視圖可能殘留在使用者文件：
+
+- 回應 `Data.rolledBack`、輸出 JSON `view.rolledBack`、`view.sectionOverride.rolledBack`＝`false`；`warnings` 說明原因（RollBack 失敗／元件數 before、after）。
+- 指令回 `Success=false`、`Error="export_view_2d：暫存視圖未確認復原…"`，`Data` 仍附完整結果供診斷。
+- 全部成功＝`rolledBack=true`；沒有覆寫（不建暫存視圖）時為 `null`／不輸出。
+- 輸出 JSON 改為 **RollBack 之後才寫檔**（為了把 `rolledBack` 寫進去）；匯出本身丟例外時行為不變（`finally` 嘗試 RollBack，例外往外傳，沒有輸出檔）。
+
+### 25.3 V/G 核對：為什麼 0.7.4 是 `categories=0`
+
+0.7.4 的 `RepairCategory` 以 `src.CanCategoryBeHidden(cat)` 為前置條件，不成立就整類跳過。實機 `categories=0` ＝每個類別都回 false。來源視圖 677684 掛視圖樣板 1963720；**推測**（無官方文件佐證、不能動 Revit 驗證）是樣板控制 V/G 時此 API 回 false，所以 0.7.4 的逐類別核對**從未執行**，`hiddenDiff=0／overrideDiff=0` 是「沒比」不是「一致」。
+
+0.7.5 修正：
+
+- 不再用 `CanCategoryBeHidden` 當閘門（只計 `notHideable`）：直接讀來源與暫存的 `GetCategoryHidden`／`GetCategoryOverrides` 有效值比對，讀不到才計 `unreadable`。
+- 新增 `section.vgTemplate src=… dst=… sameTemplate=… controlsModel=… controlsAnnotation=… controlsFilters=…`：暫存剖面掛的樣板與來源是否同一個，以及樣板是否控制「V/G Overrides Model／Annotation／Filters」（`GetNonControlledTemplateParameterIds`）。暫存視圖掛了同一樣板且樣板控制該區時，類別設定由樣板決定、無法也不需要寫入：只比對，差異記 `templateLocked`、不寫。沒有樣板或樣板不控制時，不一致照 0.7.4 補寫。
+- `section.vgCheck` 增加 `notHideable／unreadable／templateLocked`；`categories` 現在應 > 0。若仍是 0，`sectionOverride.notes` 會明說。
+
+### 25.4 過濾器為什麼缺 16 個
+
+`filterMissing=16 repaired=16 failed=0`：`AddFilter` 全部成功，代表樣板**不控制**過濾器（若控制，`AddFilter` 會丟例外）。過濾器是各視圖自己的設定；新建的剖面沒有，`ApplyViewTemplateParameters(src)` 又不會從「非樣板視圖」複製過濾器，所以缺的 16 個是正常現象，由 0.7.4 的補洞補上——這個補洞**確實有效**（不是核對失靈）。0.7.5 多記 `section.vgFilters src=N dstBefore=0 dstAfter=N`（補完後讀回數量，應等於 src）供實機確認；`DrawingExportContext` 讀的是暫存視圖（`_view.GetFilters()`），補洞發生在建立 context 之前，順序正確。
+
+**未驗證**：以上因果（樣板讓 `CanCategoryBeHidden` 回 false、過濾器不在樣板控制內）都是由 0.7.4 實機數字推得，尚未用 0.7.5 實機確認；請看 0.7.5 的 `section.vgTemplate`／`section.vgCheck`。
+
+### 25.5 排除暫存剖面線
+
+`CustomExporter` 會把臨時視圖本身（暫存剖面的剖面線，`cat=Views`、type＝`Building Section`）當成視圖內的元素輸出。0.7.5 在 `DrawingExportContext.OnElementBegin2D` 對「臨時視圖自己的 element id」回 `Skip`（不 push、`OnElementEnd2D` 也不 pop）；數量記在 `view.tempViewSelfSkipped`（`> 0` 才輸出）。**限制與注意**：
+
+- 只排除「暫存視圖自己」。來源視圖在其他視圖（含來源視圖）裡的剖面線不受影響，所以 `id`（覆寫為恆等）與 `plain` **仍不是逐線相同**：已知差異例如來源剖面線的 element id（5274／46956）在 `id` 案對應到另一個 id（5275／47271），是 Revit 對暫存視圖重建的幾何，非重複輸出。比對線數請以 ±2% 容差，不要要求逐 id 相同。
+- 此排除只有離線推論（element id 由 `view.Id` 比對），Revit 是否真的以暫存視圖 id 回呼該元素**未實機驗證**；`tempViewSelfSkipped` 為 0 時代表沒有這個回呼（或 id 不同），不影響其他行為。
+
+### 25.6 版本與工具
+
+版本 0.7.5：`ping.version`、`exporter`；`tools/run_probe.ps1` 檢查 0.7.5。單元測試 90 項（本版改動都在 Revit 依賴層，無新增純函式測試）。**以上全部尚未實機驗證**；驗證步驟見 `verify_0.7.5.md`。

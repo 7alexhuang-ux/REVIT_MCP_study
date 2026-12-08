@@ -60,6 +60,10 @@ namespace RevitDrawingExport.Export
 
             var log = new List<string>();
             SectionOverrideRec sor = null;
+            DrawingData result = null;
+            bool rolledBack = false;
+            var rbWarnings = new List<string>();
+            int elemBefore = CountModelElements(doc);
             using (var tg = new TransactionGroup(doc, "RevitDrawingExport 臨時視圖"))
             {
                 tg.Start();
@@ -100,13 +104,52 @@ namespace RevitDrawingExport.Export
                         if (sor != null) ViewOverrides.FinishSectionReport(sor, temp, spec.Section);
                         t.Commit();
                     }
-                    return ExportCore(doc, temp, view, opt, outPath, log, out bytes, null, sor);
+                    // 0.7.5：檔案改到 RollBack 之後才寫（才能把 rolledBack 結果寫進去），這裡 outPath 傳 null
+                    long b0;
+                    result = ExportCore(doc, temp, view, opt, null, log, out b0, beforeWrite, sor);
                 }
                 finally
                 {
-                    try { tg.RollBack(); } catch (Exception ex) { Log.Error("臨時視圖 RollBack 失敗", ex); }
+                    // 0.7.5：比照 PlanRegionProbe——RollBack 丟例外時重試一次；兩次都失敗＝暫存視圖可能留在使用者文件
+                    for (int attempt = 1; attempt <= 2 && !rolledBack; attempt++)
+                    {
+                        try { tg.RollBack(); rolledBack = true; if (attempt > 1) rbWarnings.Add("臨時視圖 RollBack 第 " + attempt + " 次才成功"); }
+                        catch (Exception ex)
+                        {
+                            Log.Error("臨時視圖 RollBack 失敗（第 " + attempt + " 次）", ex);
+                            rbWarnings.Add("臨時視圖 RollBack 失敗（第 " + attempt + " 次）：" + ex.Message);
+                            if (attempt == 1) { try { System.Threading.Thread.Sleep(200); } catch { } }
+                        }
+                    }
                 }
             }
+            // result 為 null＝上面丟了例外（已在 finally 嘗試 RollBack、例外繼續往外傳，不會走到這裡）
+            int elemAfter = CountModelElements(doc);
+            bool ok = rolledBack && elemBefore == elemAfter;
+            foreach (var w in rbWarnings) result.Stats.Warnings.Add(w);
+            if (!ok)
+                result.Stats.Warnings.Add((!rolledBack ? "臨時視圖 RollBack 失敗（已重試一次），文件可能殘留暫存視圖，請關閉不存檔或手動復原；" : "")
+                    + (elemBefore != elemAfter ? "模型元件數改變（before=" + elemBefore + "，after=" + elemAfter + "），暫存視圖可能殘留；" : ""));
+            result.View.RolledBack = ok;
+            if (sor != null) sor.RolledBack = ok;
+            bytes = WriteJsonFile(result, outPath);
+            return result;
+        }
+
+        private static int CountModelElements(Document doc)
+        {
+            try { return new FilteredElementCollector(doc).WhereElementIsNotElementType().GetElementCount(); } catch { return -1; }
+        }
+
+        private static long WriteJsonFile(DrawingData data, string outPath)
+        {
+            if (string.IsNullOrEmpty(outPath)) return 0;
+            var dir = Path.GetDirectoryName(outPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            using (var fs = new FileStream(outPath, FileMode.Create, FileAccess.Write))
+            using (var sw = new StreamWriter(fs, new UTF8Encoding(false)))
+                DrawingJsonWriter.Write(data, sw);
+            return new FileInfo(outPath).Length;
         }
 
         /// <summary>0.7.0：直接匯出 view（不複製、不寫檔），回傳資料；探針流程在自己的 TransactionGroup 內呼叫。</summary>
@@ -131,6 +174,8 @@ namespace RevitDrawingExport.Export
                 info.Id = source.Id.Value; info.UniqueId = source.UniqueId; info.Name = source.Name;
             }
             var ctx = new DrawingExportContext(doc, view, info, frame, opt);
+            // 0.7.5：臨時視圖自身的元素（暫存剖面線，cat=Views）不是來源視圖看得到的東西，匯出時排除；來源視圖自己的剖面線不受影響
+            if (!ReferenceEquals(view, source)) ctx.SkipSelfElementId = view.Id.Value;
             using (var ce = new CustomExporter(doc, ctx))
             {
                 ce.IncludeGeometricObjects = opt.IncludeGeometricObjects;
@@ -142,6 +187,7 @@ namespace RevitDrawingExport.Export
                     ce.Export2DForceDisplayStyle = ds;
                 ce.Export(view);
             }
+            if (ctx.SkippedSelfCount > 0) info.TempViewSelfSkipped = ctx.SkippedSelfCount;
             // Plan Region 屬於來源視圖（臨時複製視圖不一定帶 plan region），一律從來源視圖讀
             if (source is ViewPlan) PlanRegionReader.Read(doc, source, frame, ctx.Data, null);
             // 0.4.0：相依視圖（dependent view）的 Plan Region 屬於「主視圖」，來源視圖的收集器讀不到，另從主視圖讀
@@ -178,16 +224,7 @@ namespace RevitDrawingExport.Export
                 try { beforeWrite(ctx.Data); }
                 catch (Exception ex) { ctx.Data.Stats.Warnings.Add("匯出後處理失敗：" + ex.GetType().Name + " " + ex.Message); }
             }
-            bytes = 0;
-            if (!string.IsNullOrEmpty(outPath))
-            {
-                var dir = Path.GetDirectoryName(outPath);
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                using (var fs = new FileStream(outPath, FileMode.Create, FileAccess.Write))
-                using (var sw = new StreamWriter(fs, new UTF8Encoding(false)))
-                    DrawingJsonWriter.Write(ctx.Data, sw);
-                bytes = new FileInfo(outPath).Length;
-            }
+            bytes = WriteJsonFile(ctx.Data, outPath);
             return ctx.Data;
         }
     }

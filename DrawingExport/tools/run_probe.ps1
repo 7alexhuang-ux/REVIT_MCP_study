@@ -1,7 +1,7 @@
-# run_probe.ps1 - run probe_plan_regions (0.7.4) against the RevitDrawingExport service.
+# run_probe.ps1 - run probe_plan_regions (0.7.5) against the RevitDrawingExport service.
 # ASCII only on purpose (Windows PowerShell 5.1 and pwsh 7). Paths inside the JSON body use forward slashes.
 #
-# Needs: Revit running with add-in >= 0.7.4 deployed and the project open (Snowdon, view 1350581 = A101 L1).
+# Needs: Revit running with add-in >= 0.7.5 deployed and the project open (Snowdon, view 1350581 = A101 L1).
 # Usage:
 #   pwsh -NoProfile -File DrawingExport\tools\run_probe.ps1 -ViewId 1350581 -OutPath C:/Temp/drawing2d/probe_l1.json
 #   Options: -ProbeKind auto|directshape|wall  -MaxSeconds 300  -MaxProbes 1000  -BatchPerSite 12  -CoarseOnly  -DryRun
@@ -39,7 +39,7 @@ $pingFile = Join-Path $bodyDir "body_ping.json"
 [System.IO.File]::WriteAllText($pingFile, '{"CommandName":"ping","Parameters":{},"RequestId":"ping"}', (New-Object System.Text.UTF8Encoding($false)))
 $ping = (& curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile") | ConvertFrom-Json
 Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
-if ($ping.Data.version -ne "0.7.4") { throw "service version is not 0.7.4 (deploy failed?)" }
+if ($ping.Data.version -ne "0.7.5") { throw "service version is not 0.7.5 (deploy failed?)" }
 
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 $resp = & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$bodyFile" --max-time ([int]($MaxSeconds + 300))

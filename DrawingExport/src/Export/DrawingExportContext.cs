@@ -40,6 +40,10 @@ namespace RevitDrawingExport.Export
 
         public DrawingData Data { get; }
 
+        /// <summary>0.7.5：要排除的元素 id（臨時視圖本身，其剖面線會被 CustomExporter 當成視圖內元素輸出）；-1＝不排除。</summary>
+        public long SkipSelfElementId = -1;
+        public int SkippedSelfCount;
+
         private readonly View _view;
         private readonly List<ElementId> _passFilters = new List<ElementId>();
         private readonly Dictionary<long, bool> _catHalftone = new Dictionary<long, bool>();
@@ -530,6 +534,11 @@ namespace RevitDrawingExport.Export
         public RenderNodeAction OnElementBegin2D(ElementNode node)
         {
             Count("OnElementBegin2D");
+            if (SkipSelfElementId > 0 && node.ElementId.Value == SkipSelfElementId && (node.LinkInstanceId == null || node.LinkInstanceId.Value <= 0))
+            {
+                SkippedSelfCount++;
+                return RenderNodeAction.Skip;   // 不 push；OnElementEnd2D 對這個 id 也不 pop
+            }
             try { _elemStack.Push(ResolveElement(node)); }
             catch (Exception ex) { Fail("OnElementBegin2D", ex); _elemStack.Push(-1); }
             return RenderNodeAction.Proceed;
@@ -537,6 +546,7 @@ namespace RevitDrawingExport.Export
 
         public void OnElementEnd2D(ElementNode node)
         {
+            if (SkipSelfElementId > 0 && node.ElementId.Value == SkipSelfElementId && (node.LinkInstanceId == null || node.LinkInstanceId.Value <= 0)) return;
             if (_elemStack.Count > 0) _elemStack.Pop();
         }
 

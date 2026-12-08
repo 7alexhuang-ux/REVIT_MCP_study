@@ -46,6 +46,10 @@ namespace RevitDrawingExport.Core
         public SectionOverrideRec SectionOverride;
         /// <summary>true＝匯出的是臨時複製視圖（已套覆寫，匯出後 RollBack）。</summary>
         public bool UsedTempView;
+        /// <summary>0.7.5：臨時視圖是否已確實 RollBack（含重試）且模型元件數不變；null＝未用臨時視圖或尚未判定。false＝文件可能殘留暫存視圖，呼叫端應視為失敗。</summary>
+        public bool? RolledBack;
+        /// <summary>0.7.5：臨時視圖自身的元素（暫存剖面線）被排除的次數；來源視圖自己的剖面線不受影響。</summary>
+        public int TempViewSelfSkipped;
         /// <summary>覆寫參數與實際套用結果的文字紀錄（含失敗項）。</summary>
         public List<string> OverrideLog = new List<string>();
         public long SourceViewId = -1;
@@ -108,6 +112,7 @@ namespace RevitDrawingExport.Core
         public double ShiftAlongSourceViewDirFt = double.NaN; // 實際近面中心相對來源近面中心，沿來源 viewDir 的位移（英呎）
         public double FarClipDepthFt = double.NaN;           // 實際遠裁深度（近面到遠面距離，英呎）
         public double FarClipDepthRequestedFt = double.NaN;  // 要求的 farClipOffsetMm（英呎），未要求為 NaN
+        public bool? RolledBack;             // 0.7.5：暫存剖面是否已確實 RollBack（含重試一次）且元件數不變；false＝文件可能殘留，呼叫端應視為失敗
         public int TemplateApplied;          // 1＝已複製來源視圖的屬性（詳細程度／V-G 覆寫／樣板設定／相位）
         public int HiddenElementsCopied;     // 複製到暫存視圖的「在視圖中隱藏」元件數
         public int HiddenElementsScanned;
@@ -373,7 +378,7 @@ namespace RevitDrawingExport.Core
         public List<PlanRegionRec> PlanRegions = new List<PlanRegionRec>();
         public List<LinkRec> Links = new List<LinkRec>();
         public ExportStats Stats = new ExportStats();
-        public string Exporter = "RevitDrawingExport 0.7.4";
+        public string Exporter = "RevitDrawingExport 0.7.5";
         public string RevitVersion;
         public string ExportedAtUtc;
     }
@@ -413,6 +418,8 @@ namespace RevitDrawingExport.Core
                 if (v.UnderlayBaseLevelId >= 0) { Prop(w, "underlayBaseLevelId", v.UnderlayBaseLevelId); Prop(w, "underlayBaseLevelName", v.UnderlayBaseLevelName); }
                 if (v.UnderlayTopLevelId >= 0) { Prop(w, "underlayTopLevelId", v.UnderlayTopLevelId); Prop(w, "underlayTopLevelName", v.UnderlayTopLevelName); }
                 Prop(w, "usedTempView", v.UsedTempView);
+                if (v.RolledBack.HasValue) Prop(w, "rolledBack", v.RolledBack.Value);
+                if (v.TempViewSelfSkipped > 0) Prop(w, "tempViewSelfSkipped", v.TempViewSelfSkipped);
                 if (v.OverrideLog.Count > 0)
                 {
                     w.WritePropertyName("overrideLog"); w.WriteStartArray();
@@ -425,6 +432,7 @@ namespace RevitDrawingExport.Core
                     w.WritePropertyName("sectionOverride"); w.WriteStartObject();
                     Prop(w, "mode", so.Mode); Prop(w, "viewFamilyTypeUsed", so.ViewFamilyTypeUsed); Prop(w, "typeFallback", so.TypeFallback);
                     Prop(w, "requested", so.RequestedJson);
+                    if (so.RolledBack.HasValue) Prop(w, "rolledBack", so.RolledBack.Value);
                     Prop(w, "originMatches", so.OriginMatches); Prop(w, "viewDirMatches", so.ViewDirMatches); Prop(w, "farClipMatches", so.FarClipMatches);
                     w.WritePropertyName("originDeltaMm"); WriteNumN(w, so.OriginRequestedDeltaMm, 3);
                     w.WritePropertyName("viewDirDot"); WriteNumN(w, so.ViewDirDot, 6);
