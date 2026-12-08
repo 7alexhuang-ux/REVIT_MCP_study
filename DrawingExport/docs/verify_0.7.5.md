@@ -30,3 +30,5 @@ pwsh -NoProfile -File DrawingExport\tools\run_section_override.ps1 -ViewId 67768
 ## 3. 其他
 
 門符號、探針、單元測試：見 `verify_0.7.3.md` 第 2～4 節。
+
+- 0.7.5 實測（主線 03:01）：sec075 五案全對、rolledBack=true、vgCheck categories=779（templateLocked 48）；但 tempViewSelfSkipped 欄位不存在、id 仍 5275／47271——暫存剖面自身元素過濾未生效（低）。
