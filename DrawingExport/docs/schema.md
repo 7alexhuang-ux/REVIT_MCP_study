@@ -508,3 +508,79 @@ API 直接讀的結果（每次探針回傳 `apiTrial`；2024.3 RevitAPI.xml 查
 
 - 版本 0.7.2：`ping.version`、`exporter`。`tools/run_probe.ps1` 檢查 0.7.2、印出 `failures` 兩條路徑計數與各區域 `cutFt／bottomFt／bestGuess`；`tools/run_family_symbols.ps1` 新增 `-NoSolidFootprints`、`-SolidFootprintCategories`、`-ProbeJson`（讀探針輸出→ `planRegionRanges`），`-SolidFootprints` 維持「全類別」。
 - **以上全部尚未實機驗證**（薄片落在剖切面的推論、區域範圍的套用、失敗事件是否收得到訊息、`bestGuess` 取整）。
+
+## 23. 0.7.3：剖面覆寫改用 CreateSection、門框薄片補回、探針收尾保護（2026-12-09）
+
+### 23.1 0.7.2 實機結果（Revit 2024 Snowdon A101 L1，2026-12-09 02:02）
+
+- 探針（`probe_l1_v072.json`）：`controlMatch=true`，四個區域 `confidence=high`，`failures.preprocessorCalls=21`、`byMessage` 空、`probesLostToFailures=0`。
+- 符號（`sym072`，帶 `-ProbeJson`）：全部 68.9／2.9、門 76.3／0.3（目標 ≥ 90）、衛浴 94.4／1.4。
+- 網頁端 D2b 參數矩陣：`export_view_2d` 的 `section.originMm`／`section.viewDir` 在 Section 視圖（Longitudinal Section，view 677684）**不生效**——回傳的 `sectionBox.origin／viewDir` 與元件數都與原視圖相同（`farClipOffsetMm` 則生效，因為它走 `VIEWER_BOUND_OFFSET_FAR` 參數）。
+
+### 23.2 剖面覆寫無效的原因與 0.7.3 作法
+
+`ApplySection`（0.4～0.7.2）複製視圖後改 `View.CropBox.Transform`。官方說明（`View.CropBox` 備註）：「the Transform of the input BoundingBoxXYZ is ignored. Only Max and Min members of the input BoundingBoxXYZ are used」——Revit 只吃 Min／Max（改的是裁切範圍與遠裁面），**Transform（原點、方向）永遠忽略**。這是 API 設計，不是 bug。
+
+0.7.3 改用 `ViewSection.CreateSection(doc, viewFamilyTypeId, BoundingBoxXYZ)`：新建一個暫存剖面，`BoundingBoxXYZ.Transform`（原點與 BasisX/Y/Z）與 Min／Max 都由我們指定；整個流程仍在 `TransactionGroup` 內，匯出後 `RollBack`（暫存視圖與剖面記號都不留）。
+
+流程（`ViewExporter.Export` → `ViewOverrides.CreateSectionTemp`）：
+
+1. 讀來源視圖的 `CropBox`（Transform＋Min／Max）。約定（與 `ReadSection` 相同，實機 677684 驗證：`right=(1,0,0)`、`up=(0,0,1)`、`viewDir=(0,−1,0)`，right × up = viewDir）：BasisX＝畫面右、BasisY＝畫面上、BasisZ＝`ViewDirection`（朝向觀看者）；局部 Z 往觀看者為正，遠裁面在 `Min.Z`（負值）、近面在 `Max.Z`（通常 0）。
+2. `SectionMath.Plan`（純函式，有單元測試）依 `section` 參數算新的 Transform 與 Min／Max：
+   - `originMm`：新的 `Transform.Origin`（絕對座標，公釐）。沿視向平移＝原 origin ± k·viewDir。**局部 Min／Max 不變**，所以裁切框與遠裁深度跟著原點一起移動。
+   - `viewDir`：新的 BasisZ（不必單位長）。`up` 沿用原值，`right = up × dir`（右手系），`up = dir × right`。方向有變時，裁切框的**世界橫向位置保留**（原本框中心在世界的位置不動，重算局部中心；反向時左右鏡射），`Reoriented=true`。
+   - `widthMm`／`heightMm`：裁切框寬高（置中於目前中心）。
+   - `farClipOffsetMm`：遠裁深度（從原點平面往遠處，`Min.Z = −深度`）。
+3. 建 `BoundingBoxXYZ`（`MinEnabled／MaxEnabled` 全 true），類型用來源視圖的 `ViewFamilyType`；來源不是 Section 家族（立面、詳圖）時改用第一個 Section 類型（`sectionOverride.typeFallback=true`，不是同一種視圖，結果僅供參考）。`CreateSection` 結果：裁切啟用、遠裁啟用。
+4. 複製來源視圖屬性（各步驟獨立 try，失敗記進 `sectionOverride.notes`）：視圖樣板（掛同一個樣板）→ `ApplyViewTemplateParameters(來源視圖)`（一次套用 V/G 覆寫、詳細程度、可見性設定等不受樣板控制的參數）→ `DetailLevel／DisplayStyle／Scale` → `VIEW_PHASE／VIEW_PHASE_FILTER` → 「在視圖中隱藏」的元件（掃描全文件 `Element.IsHidden(來源視圖)`，時間上限 30 秒，類別整個隱藏者略過，`HideElements`）。
+5. 遠裁模式：沿用來源的 `VIEWER_BOUND_FAR_CLIPPING`（0＝No clip、1＝Clip with line、2＝Clip without line；`BackClippingParam` 列舉）；來源是 No clip 而要求了 `farClipOffsetMm` 時改為 Clip with line（記在 `notes`）；`farClipMode` 參數可明確指定。
+6. `Regenerate` 後讀回暫存視圖的 `CropBox`，與要求值比對（`FinishSectionReport`）。
+
+**不會複製**：屬於來源視圖的註解（尺寸、文字、標記、詳圖線——與 0.7.2 的 `Duplicate` 路徑相同，`Duplicate` 預設也不含）、暫時隱藏／隔離狀態、視圖專屬的剖面線顯示。**未驗證**：`ApplyViewTemplateParameters` 對「非樣板」的來源視圖是否真的套用 V/G 覆寫（官方說明寫「It does not have to be a valid template」）；所以驗收以**元件數／線數與原視圖在「不覆寫」時比對**為準（verify_0.7.3.md 第 2 節的基準測試）。
+
+### 23.3 回傳（`export_view_2d` 回應與輸出 JSON 的 `view.sectionOverride`）
+
+```
+sectionOverride: {
+  mode: "createSection", viewFamilyTypeUsed, typeFallback,
+  requested: "<section 參數原文>",
+  originMatches, viewDirMatches, farClipMatches,            // 與要求值吻合（容差：近面位置 0.5 mm、viewDir 內積 ≥ 0.99999、遠裁 0.5 mm）
+  originDeltaMm,                 // 實際近面與「預期近面」沿預期視向的距離（預期＝要求的 originMm 或來源 origin，加上來源 Max.Z）
+  viewDirDot,                    // 實際 viewDir 與預期 viewDir 的內積（1＝同向、−1＝反向）
+  shiftAlongSourceViewDirFt,     // 實際近面中心相對來源近面中心，沿來源 viewDir 的位移（英呎）；要求平移 ±10 ft 時應為 ±10
+  farClipDepthFt, farClipDepthRequestedFt,
+  templateApplied, hiddenElementsCopied, hiddenElementsScanned, hiddenScanTimedOut,
+  source: {sectionBox}, applied: {sectionBox},  // 來源與暫存視圖讀回的 CropBox（origin/right/up/viewDir/min/max/farClip）
+  notes: [...]
+}
+```
+`view.sectionBox`（既有欄位）＝暫存視圖讀回的剖面框。`overrideLog` 多 `section.plan …`（算出的原點／視向／Min.Z／Max.Z，英呎）、`section.CreateSection 成功 id=…`、`section.viewTemplate=…`、`section.hiddenElements=複製數/總數`。
+
+### 23.4 門符號再補：剖切面以上的薄片是「跨剖切面柱體」的頂面（門框）
+
+0.7.2 實機門 recall 76.3%。逐實例重算（`sym072`，`diag_symbols.py --only-v0` 同口徑；34 個門）：
+
+| 項目 | 數量 | 說明 |
+|---|---|---|
+| 缺線總長 | 113.0 ft／478.0 ft（23.6%） | 其中**兩點直線 ≈ 80 ft**、5 點以上折線 31.8 ft（全在 1506352：22／23／13 點的折線，各 2 條） |
+| `skip=aboveCut` 的薄片 | 25 片（Doors），全是門 | 片高於實例原點 7.17–8.33 ft、實例原點低於剖切面 3.75–4.0 ft（Plan Region 內的門以區域的剖切面計，同樣成立）。8 邊片＝門框兩側的小矩形；12／8／2 邊片（1506352）；1337960 的 4 邊片＝8.0 × 0.25 ft 長條 |
+| 缺線的形狀 | 全是這些薄片外框的邊 | 例如 742829：Revit 的門框 0.17 × 0.48 ft 兩個小矩形（局部座標 x=±1.75…±1.92、y=−0.02…0.46）正是 z＝2.417 的 8 邊片；門扇矩形（x=1.6…1.75）是已收下的 z＝−5.833 的 4 邊片；開啟弧在 Revit 是 5 點折線，已在 `--arc-tol-mm 25` 豁免內 |
+
+**原因（推論，離線資料佐證，未用 Revit 內部資料證實）**：薄片是垂直柱體（門框、門扇）的頂面或底面。底在剖切面以下、頂面在剖切面以上的柱體，Revit 畫的是**柱體在剖切面的切面輪廓**，等於頂面輪廓；0.7.2 的 z 判斷把「片在剖切面以上」整片丟掉，所以門框消失。門扇片剛好在剖切面以下（片＝底面），才有收下。
+
+**0.7.3 規則**（`ProbeMath.SheetSpansCut`）：薄片（z 厚度 ≤ 0.01 ft）在剖切面以上時，若**實例原點 ≤ 剖切面（+0.02 ft）且片比原點高不超過 12 ft**，視為跨剖切面柱體的頂面，**收下**（`solidDiag` 該行多 `spanCut=origin<z>`）；厚實體不適用。A101 L1 的衛浴只有厚實體被 `aboveCut`／`belowBottom` 篩掉（5＋4 個），不受影響。
+
+**預期（離線估算，未實測）**：若所有兩點直線缺口補回，門缺線 113.0 → 約 31.8 ft（全是 1506352 的 22／23／13 點折線），門 recall 約 **93%**。**上限與不確定處**：①1506352 的 7.2／7.8 ft 22／23 點折線與 0.9 ft 13 點折線（各 2 條，其中 2 條有線型 36884）不在符號曲線也不在薄片裡，原因未確認——該門型沒有弧線符號，可能是 Revit 把弧／樣條展成多點折線，也可能是別的幾何；②薄片外框是否與 Revit 線在 10 mm 內一致，要實跑才知道；③若有「頂在剖切面以上但底也在剖切面以上」的門（例如門檻抬高或上方的氣窗），規則會誤收——A101 L1 沒有這種實例，其他專案請看 `extra`。
+
+### 23.5 探針收尾保護（0.7.2 審查建議）
+
+- `tg.RollBack()` 丟例外時**重試一次**（間隔 200 ms）；仍失敗＝探針元件可能留在文件裡。
+- 回傳 `ok`＝「模型元件數沒變（`modelElementCount.unchanged`）且 `rolledBack`」，否則 `ok=false`、`error` 說明；`probe_plan_regions` 指令此時回 `Success=false`（`Error` 帶原因，`Data` 仍附完整結果供診斷）；`export_view_2d` 的 `probePlanRegions` 則在 `warnings` 加一行。
+
+### 23.6 純函式與單元測試
+
+抽到 `src/Core/ProbeMath.cs`（`Snap`、`ControlMatch`、`PointInLoops`／`FindRegionIndex`、`ClassifyZ`、`SheetSpansCut`）與 `src/Core/SectionMath.cs`（`Plan`），`PlanRegionProbe`／`SymbolExporter` 改呼叫它們（行為不變，`FindRegion`／`Snap`／controlMatch／薄片 z 判斷的邏輯逐字搬移）。`DrawingExport.Tests/ProbeMathTests.cs` 30 項（含 0.7.2 實機的區間與 bestGuess、反向與平移的右手系檢查）；全部 65 項通過。
+
+### 23.7 版本與工具
+
+版本 0.7.3：`ping.version`、`exporter`；`tools/run_probe.ps1` 檢查 0.7.3。**以上全部尚未實機驗證**（`CreateSection` 在 Longitudinal Section 的行為、屬性複製是否讓元件數與原視圖一致、門框薄片的線是否與 Revit 吻合）。

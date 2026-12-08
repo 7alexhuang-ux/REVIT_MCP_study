@@ -2,6 +2,17 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
+## 0.7.3（2026-12-09，未部署、未實機驗證）
+
+0.7.2 實機（Revit 2024 Snowdon A101 L1，2026-12-09 02:02）：探針 `controlMatch=true`、四區 `confidence=high`、`probesLostToFailures=0`；符號全部 68.9／2.9、門 76.3／0.3（目標 ≥ 90）、衛浴 94.4／1.4。D2b 參數矩陣發現 `section.originMm`／`viewDir` 在 Section 視圖不生效（schema.md §23）。
+
+- **剖面覆寫改用 `ViewSection.CreateSection`**：`View.CropBox` 的 Transform 永遠被忽略（官方說明），所以 0.4～0.7.2 的 `originMm`／`viewDir` 無效。0.7.3 在 `TransactionGroup` 內以指定的 `BoundingBoxXYZ`（Transform＋Min／Max）建暫存剖面，複製來源視圖的樣板、詳細程度、V/G 覆寫、相位、在視圖中隱藏的元件、遠裁模式，匯出後 RollBack。位置（沿視向平移）、方向（反向）、`widthMm`／`heightMm`、`farClipOffsetMm` 都可覆寫；來源不是 Section 家族（立面、詳圖）時改用第一個 Section 類型並標 `typeFallback`。幾何抽成純函式 `Core/SectionMath.Plan`。
+- **回傳實際值**：`export_view_2d` 回應與輸出 JSON 的 `view.sectionOverride`（`originMatches／viewDirMatches／farClipMatches`、`shiftAlongSourceViewDirFt`、`viewDirDot`、`farClipDepthFt`、`source`／`applied` 剖面框、`notes`）；`view.sectionBox` 為暫存視圖讀回值。
+- **門再補（薄片在剖切面以上）**：A101 L1 的 25 片 `skip=aboveCut` 薄片是門框／門扇外框（垂直柱體的頂面；片高於實例原點 7.17–8.33 ft、原點低於剖切面 3.75–4.0 ft），Revit 畫的是柱體在剖切面的切面輪廓。薄片在剖切面以上、實例原點 ≤ 剖切面、片比原點高 ≤ 12 ft 時改為收下（`ProbeMath.SheetSpansCut`，`solidDiag` 加 `spanCut=`）。離線估算門缺線 113 → 約 32 ft（約 93%，**未實測**）；剩下的是 1506352 的 22／23／13 點折線，原因未確認。
+- **探針收尾保護**：`RollBack` 丟例外時重試一次；`modelElementCount` 有變或 RollBack 沒成功時 `ok=false`＋`error`，`probe_plan_regions` 指令回 `Success=false`。
+- **純函式與單元測試**：`Core/ProbeMath.cs`（`Snap`、`ControlMatch`、`PointInLoops`／`FindRegionIndex`、`ClassifyZ`、`SheetSpansCut`）、`Core/SectionMath.cs`；`DrawingExport.Tests/ProbeMathTests.cs`（30 項），總計 65 通過。`PlanRegionProbe`／`SymbolExporter` 改呼叫純函式，行為不變。
+- `tools/run_section_override.ps1`（剖面覆寫測試矩陣：plain／id／shiftP／shiftM／flip／far）、`docs/verify_0.7.3.md`；`run_probe.ps1` 版本檢查改 0.7.3。
+
 ## 0.7.2（2026-12-09，未部署、未實機驗證）
 
 0.7.1 實機（Revit 2024 Snowdon A101 L1）的結果與修正（schema.md §22）：

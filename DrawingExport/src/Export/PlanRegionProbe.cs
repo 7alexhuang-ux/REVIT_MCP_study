@@ -317,7 +317,17 @@ namespace RevitDrawingExport.Export
                 }
                 finally
                 {
-                    try { tg.RollBack(); rolledBack = true; } catch (Exception ex) { Log.Error("探針 RollBack 失敗", ex); warnings.Add("RollBack 失敗：" + ex.Message); }
+                    // 0.7.3：RollBack 丟例外時重試一次（0.7.2 審查建議）；兩次都失敗＝探針元件可能留在文件裡，下面 ok=false 並回報
+                    for (int attempt = 1; attempt <= 2 && !rolledBack; attempt++)
+                    {
+                        try { tg.RollBack(); rolledBack = true; if (attempt > 1) warnings.Add("RollBack 第 " + attempt + " 次才成功"); }
+                        catch (Exception ex)
+                        {
+                            Log.Error("探針 RollBack 失敗（第 " + attempt + " 次）", ex);
+                            warnings.Add("RollBack 失敗（第 " + attempt + " 次）：" + ex.Message);
+                            if (attempt == 1) { try { System.Threading.Thread.Sleep(200); } catch { } }
+                        }
+                    }
                 }
             }
             }
@@ -348,7 +358,7 @@ namespace RevitDrawingExport.Export
             }
             double ctrlCut = control != null ? control.CutMid : double.NaN;
             // 0.7.2：對照組的剖切面區間必須含視圖的剖切面（容差 0.02 ft）；DirectShape 沒有 cut 狀態時區間由「最高有顯示探針」推得（見 Derive）
-            bool controlMatch = control != null && !double.IsNaN(control.CutLo) && !double.IsNaN(expCut) && expCut >= control.CutLo - 0.02 && expCut <= control.CutHi + 0.02;
+            bool controlMatch = control != null && ProbeMath.ControlMatch(expCut, control.CutLo, control.CutHi);
             double lowestExpected = double.IsNaN(expBottom) ? expDepth : double.IsNaN(expDepth) ? expBottom : Math.Max(expBottom, expDepth);
             foreach (var s in sites)
             {
@@ -374,9 +384,17 @@ namespace RevitDrawingExport.Export
             }
             int unmeasured = sites.Sum(s => s.Probes.Count(p => p.Status == "unknown"));
             sw.Stop();
+            // 0.7.3：模型元件數有變、或 RollBack 沒成功＝探針可能殘留在使用者文件中，不能回報 ok
+            bool docUnchanged = elemBefore == elemAfter;
+            bool probeOk = docUnchanged && rolledBack;
+            string probeError = probeOk ? null
+                : (!rolledBack ? "探針 RollBack 失敗（已重試一次），文件可能殘留探針元件，請關閉不存檔或手動復原；" : "")
+                  + (!docUnchanged ? "模型元件數改變（before=" + elemBefore + "，after=" + elemAfter + "），探針可能殘留；" : "");
+            if (probeError != null) warnings.Add(probeError);
             return new
             {
-                ok = true,
+                ok = probeOk,
+                error = probeError,
                 view = new { id = view.Id.Value, name = view.Name, genLevel = gen.Name, genLevelElevFt = gen.Elevation },
                 scanFt = new { min = zMin, max = zMax, stepFt = opt.StepFt, fineStepFt = opt.CoarseOnly ? (double?)null : opt.FineStepFt },
                 expectedViewRangeFt = new { top = Rd(expTop), cut = Rd(expCut), bottom = Rd(expBottom), viewDepth = Rd(expDepth), lowestExpected = Rd(lowestExpected) },
@@ -938,24 +956,8 @@ namespace RevitDrawingExport.Export
             return d;
         }
 
-        private static readonly double[] SnapGrids = { 1.0, 0.5, 0.25, 1.0 / 12, 1.0 / 24, 1.0 / 96 };
-
-        /// <summary>區間內「最整」的值：依序試 1 ft、1/2 ft、1/4 ft、1 吋、1/2 吋、1/8 吋的倍數，第一個落在區間內者；都沒有取中點。</summary>
-        private static double Snap(double lo, double hi, out string grid)
-        {
-            grid = null;
-            if (double.IsNaN(lo) || double.IsNaN(hi)) return double.NaN;
-            string[] names = { "1ft", "1/2ft", "1/4ft", "1in", "1/2in", "1/8in" };
-            for (int i = 0; i < SnapGrids.Length; i++)
-            {
-                double g = SnapGrids[i];
-                double k = Math.Ceiling((lo - 1e-9) / g);
-                double v = k * g;
-                if (v <= hi + 1e-9) { grid = names[i]; return v; }
-            }
-            grid = "midpoint";
-            return (lo + hi) / 2;
-        }
+        // 0.7.3：Snap 抽到 Core/ProbeMath（純函式，有單元測試）
+        private static double Snap(double lo, double hi, out string grid) { return ProbeMath.Snap(lo, hi, out grid); }
 
         private static object BestGuess(Derived d)
         {

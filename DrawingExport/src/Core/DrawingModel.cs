@@ -42,6 +42,8 @@ namespace RevitDrawingExport.Core
         public ViewRangeRec ViewRange;
         /// <summary>剖面／立面的實際剖面框；非剖面為 null。</summary>
         public SectionBoxRec Section;
+        /// <summary>0.7.3：剖面覆寫（section 參數）的實際套用報告：用什麼方式、要求值、實際讀回值、差異；沒有剖面覆寫為 null。</summary>
+        public SectionOverrideRec SectionOverride;
         /// <summary>true＝匯出的是臨時複製視圖（已套覆寫，匯出後 RollBack）。</summary>
         public bool UsedTempView;
         /// <summary>覆寫參數與實際套用結果的文字紀錄（含失敗項）。</summary>
@@ -87,6 +89,31 @@ namespace RevitDrawingExport.Core
         public string FarClipMode;      // none｜clip｜clipNoLine｜unknown
         public double FarClipOffsetFt;
         public bool HasFarClip;
+    }
+
+    /// <summary>
+    /// 0.7.3：剖面覆寫報告。0.7.2 以前改 CropBox.Transform（Revit 忽略）；0.7.3 改用 ViewSection.CreateSection 建暫存剖面（匯出後 RollBack）。
+    /// 長度單位英呎（Ft）與公釐（Mm）並列；來源值（Source）與實際值（Applied）都是暫存視圖讀回的 CropBox，呼叫端自行核對。
+    /// </summary>
+    public sealed class SectionOverrideRec
+    {
+        public string Mode;                  // createSection
+        public string ViewFamilyTypeUsed;    // 暫存剖面用的 ViewFamilyType 名稱
+        public bool TypeFallback;            // true＝來源視圖的類型不是 Section 家族（例如立面、詳圖），改用第一個 Section 類型
+        public string RequestedJson;         // 呼叫端傳入的 section 物件（原樣）
+        public SectionBoxRec Source;         // 來源視圖的剖面框
+        public SectionBoxRec Applied;        // 暫存視圖實際讀回的剖面框
+        public double OriginRequestedDeltaMm = double.NaN;   // 實際 origin 與「預期 origin」的距離（預期＝originMm 或來源 origin）
+        public double ViewDirDot = double.NaN;               // 實際 viewDir 與預期 viewDir 的內積（1＝同向，−1＝反向）
+        public double ShiftAlongSourceViewDirFt = double.NaN; // 實際近面中心相對來源近面中心，沿來源 viewDir 的位移（英呎）
+        public double FarClipDepthFt = double.NaN;           // 實際遠裁深度（近面到遠面距離，英呎）
+        public double FarClipDepthRequestedFt = double.NaN;  // 要求的 farClipOffsetMm（英呎），未要求為 NaN
+        public int TemplateApplied;          // 1＝已複製來源視圖的屬性（詳細程度／V-G 覆寫／樣板設定／相位）
+        public int HiddenElementsCopied;     // 複製到暫存視圖的「在視圖中隱藏」元件數
+        public int HiddenElementsScanned;
+        public bool HiddenScanTimedOut;
+        public bool OriginMatches, ViewDirMatches, FarClipMatches;   // 與要求值的吻合（容差：origin 0.5 mm、viewDir 內積 ≥ 0.99999、遠裁 0.5 mm）
+        public List<string> Notes = new List<string>();
     }
 
     public sealed class ElementRec
@@ -344,7 +371,7 @@ namespace RevitDrawingExport.Core
         public List<PlanRegionRec> PlanRegions = new List<PlanRegionRec>();
         public List<LinkRec> Links = new List<LinkRec>();
         public ExportStats Stats = new ExportStats();
-        public string Exporter = "RevitDrawingExport 0.7.2";
+        public string Exporter = "RevitDrawingExport 0.7.3";
         public string RevitVersion;
         public string ExportedAtUtc;
     }
@@ -390,6 +417,24 @@ namespace RevitDrawingExport.Core
                     foreach (var s in v.OverrideLog) w.WriteValue(s);
                     w.WriteEndArray();
                 }
+                if (v.SectionOverride != null)
+                {
+                    var so = v.SectionOverride;
+                    w.WritePropertyName("sectionOverride"); w.WriteStartObject();
+                    Prop(w, "mode", so.Mode); Prop(w, "viewFamilyTypeUsed", so.ViewFamilyTypeUsed); Prop(w, "typeFallback", so.TypeFallback);
+                    Prop(w, "requested", so.RequestedJson);
+                    Prop(w, "originMatches", so.OriginMatches); Prop(w, "viewDirMatches", so.ViewDirMatches); Prop(w, "farClipMatches", so.FarClipMatches);
+                    w.WritePropertyName("originDeltaMm"); WriteNumN(w, so.OriginRequestedDeltaMm, 3);
+                    w.WritePropertyName("viewDirDot"); WriteNumN(w, so.ViewDirDot, 6);
+                    w.WritePropertyName("shiftAlongSourceViewDirFt"); WriteNumN(w, so.ShiftAlongSourceViewDirFt, 6);
+                    w.WritePropertyName("farClipDepthFt"); WriteNumN(w, so.FarClipDepthFt, 6);
+                    w.WritePropertyName("farClipDepthRequestedFt"); WriteNumN(w, so.FarClipDepthRequestedFt, 6);
+                    Prop(w, "templateApplied", so.TemplateApplied != 0); Prop(w, "hiddenElementsCopied", so.HiddenElementsCopied);
+                    Prop(w, "hiddenElementsScanned", so.HiddenElementsScanned); Prop(w, "hiddenScanTimedOut", so.HiddenScanTimedOut);
+                    WriteSectionBox(w, "source", so.Source); WriteSectionBox(w, "applied", so.Applied);
+                    w.WritePropertyName("notes"); w.WriteStartArray(); foreach (var n in so.Notes) w.WriteValue(n); w.WriteEndArray();
+                    w.WriteEndObject();
+                }
                 if (v.ViewRange != null)
                 {
                     var vr = v.ViewRange;
@@ -408,17 +453,7 @@ namespace RevitDrawingExport.Core
                     }
                     w.WriteEndObject();
                 }
-                if (v.Section != null)
-                {
-                    var s = v.Section;
-                    w.WritePropertyName("sectionBox"); w.WriteStartObject();
-                    PropVec(w, "origin", s.Origin); PropVec(w, "right", s.Right); PropVec(w, "up", s.Up); PropVec(w, "viewDir", s.ViewDir);
-                    w.WritePropertyName("min"); w.WriteStartArray(); WriteNum(w, s.MinX, 6); WriteNum(w, s.MinY, 6); WriteNum(w, s.MinZ, 6); w.WriteEndArray();
-                    w.WritePropertyName("max"); w.WriteStartArray(); WriteNum(w, s.MaxX, 6); WriteNum(w, s.MaxY, 6); WriteNum(w, s.MaxZ, 6); w.WriteEndArray();
-                    Prop(w, "farClipMode", s.FarClipMode);
-                    if (s.HasFarClip) { w.WritePropertyName("farClipOffsetFt"); WriteNum(w, s.FarClipOffsetFt, 6); }
-                    w.WriteEndObject();
-                }
+                if (v.Section != null) WriteSectionBox(w, "sectionBox", v.Section);
                 w.WriteEndObject();
 
                 // patterns
@@ -723,6 +758,23 @@ namespace RevitDrawingExport.Core
         {
             if (double.IsNaN(x) || double.IsInfinity(x)) { w.WriteValue(0); return; }
             w.WriteValue(Math.Round(x, digits));
+        }
+        private static void WriteNumN(JsonWriter w, double x, int digits = 5)
+        {
+            if (double.IsNaN(x) || double.IsInfinity(x)) { w.WriteNull(); return; }
+            w.WriteValue(Math.Round(x, digits));
+        }
+        private static void WriteSectionBox(JsonWriter w, string name, SectionBoxRec s)
+        {
+            w.WritePropertyName(name);
+            if (s == null) { w.WriteNull(); return; }
+            w.WriteStartObject();
+            PropVec(w, "origin", s.Origin); PropVec(w, "right", s.Right); PropVec(w, "up", s.Up); PropVec(w, "viewDir", s.ViewDir);
+            w.WritePropertyName("min"); w.WriteStartArray(); WriteNum(w, s.MinX, 6); WriteNum(w, s.MinY, 6); WriteNum(w, s.MinZ, 6); w.WriteEndArray();
+            w.WritePropertyName("max"); w.WriteStartArray(); WriteNum(w, s.MaxX, 6); WriteNum(w, s.MaxY, 6); WriteNum(w, s.MaxZ, 6); w.WriteEndArray();
+            Prop(w, "farClipMode", s.FarClipMode);
+            if (s.HasFarClip) { w.WritePropertyName("farClipOffsetFt"); WriteNum(w, s.FarClipOffsetFt, 6); }
+            w.WriteEndObject();
         }
         private static void Prop(JsonWriter w, string n, string v) { w.WritePropertyName(n); if (v == null) w.WriteNull(); else w.WriteValue(v); }
         private static void Prop(JsonWriter w, string n, long v) { w.WritePropertyName(n); w.WriteValue(v); }

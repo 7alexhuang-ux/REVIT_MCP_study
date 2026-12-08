@@ -59,6 +59,7 @@ namespace RevitDrawingExport.Export
             if (spec == null || !spec.Any) return ExportCore(doc, view, view, opt, outPath, new List<string>(), out bytes, beforeWrite);
 
             var log = new List<string>();
+            SectionOverrideRec sor = null;
             using (var tg = new TransactionGroup(doc, "RevitDrawingExport 臨時視圖"))
             {
                 tg.Start();
@@ -68,27 +69,38 @@ namespace RevitDrawingExport.Export
                     using (var t = new Transaction(doc, "RevitDrawingExport 複製視圖並套用覆寫"))
                     {
                         t.Start();
-                        if (!view.CanViewBeDuplicated(ViewDuplicateOption.Duplicate))
-                            throw new InvalidOperationException("此視圖不能複製，無法套用覆寫");
-                        var nid = view.Duplicate(ViewDuplicateOption.Duplicate);
-                        temp = doc.GetElement(nid) as View;
-                        if (temp == null) throw new InvalidOperationException("複製視圖失敗");
-                        // 視圖樣板會鎖住 View Range 等參數：複製後脫離樣板（脫離時視圖保留樣板當下的設定，視覺不變）
-                        try
+                        if (spec.Section != null)
                         {
-                            if (temp.ViewTemplateId != null && temp.ViewTemplateId.Value > 0)
-                            {
-                                log.Add("脫離視圖樣板（id " + temp.ViewTemplateId.Value + "）以便覆寫；視圖保留樣板設定");
-                                temp.ViewTemplateId = ElementId.InvalidElementId;
-                            }
+                            // 0.7.3：剖面覆寫改用 ViewSection.CreateSection 建暫存剖面（改 CropBox.Transform 無效，見 ViewOverrides）
+                            if (spec.ViewRange != null) log.Add("viewRange 不適用剖面視圖，已略過");
+                            sor = new SectionOverrideRec();
+                            temp = ViewOverrides.CreateSectionTemp(doc, view, spec.Section, log, sor);
                         }
-                        catch (Exception ex) { log.Add("脫離視圖樣板失敗：" + ex.Message); }
-                        ViewOverrides.Apply(doc, temp, spec, log);
+                        else
+                        {
+                            if (!view.CanViewBeDuplicated(ViewDuplicateOption.Duplicate))
+                                throw new InvalidOperationException("此視圖不能複製，無法套用覆寫");
+                            var nid = view.Duplicate(ViewDuplicateOption.Duplicate);
+                            temp = doc.GetElement(nid) as View;
+                            if (temp == null) throw new InvalidOperationException("複製視圖失敗");
+                            // 視圖樣板會鎖住 View Range 等參數：複製後脫離樣板（脫離時視圖保留樣板當下的設定，視覺不變）
+                            try
+                            {
+                                if (temp.ViewTemplateId != null && temp.ViewTemplateId.Value > 0)
+                                {
+                                    log.Add("脫離視圖樣板（id " + temp.ViewTemplateId.Value + "）以便覆寫；視圖保留樣板設定");
+                                    temp.ViewTemplateId = ElementId.InvalidElementId;
+                                }
+                            }
+                            catch (Exception ex) { log.Add("脫離視圖樣板失敗：" + ex.Message); }
+                            ViewOverrides.Apply(doc, temp, spec, log);
+                        }
                         // 0.5.0：Regenerate 必須在交易內（0.4 在交易外呼叫，實機丟「Modification of the document is forbidden」，覆寫路徑全失敗）
                         doc.Regenerate();
+                        if (sor != null) ViewOverrides.FinishSectionReport(sor, temp, spec.Section);
                         t.Commit();
                     }
-                    return ExportCore(doc, temp, view, opt, outPath, log, out bytes);
+                    return ExportCore(doc, temp, view, opt, outPath, log, out bytes, null, sor);
                 }
                 finally
                 {
@@ -104,13 +116,14 @@ namespace RevitDrawingExport.Export
             return ExportCore(doc, view, view, opt, null, new List<string>(), out b);
         }
 
-        private static DrawingData ExportCore(Document doc, View view, View source, ExportOptionsEx opt, string outPath, List<string> log, out long bytes, Action<DrawingData> beforeWrite = null)
+        private static DrawingData ExportCore(Document doc, View view, View source, ExportOptionsEx opt, string outPath, List<string> log, out long bytes, Action<DrawingData> beforeWrite = null, SectionOverrideRec sectionOverride = null)
         {
             ViewFrame frame;
             var info = BuildViewInfo(doc, view, out frame);
             info.ViewRange = ViewOverrides.ReadViewRange(doc, view);
             info.Section = ViewOverrides.ReadSection(view);
             info.OverrideLog = log;
+            info.SectionOverride = sectionOverride;
             if (!ReferenceEquals(view, source))
             {
                 info.UsedTempView = true;

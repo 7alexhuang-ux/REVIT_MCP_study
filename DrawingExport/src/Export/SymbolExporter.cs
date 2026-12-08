@@ -133,19 +133,7 @@ namespace RevitDrawingExport.Export
         {
             if (rs == null) return null;
             foreach (var r in rs)
-            {
-                bool c = false;
-                foreach (var l in r.Loops)
-                {
-                    int n = l.Length / 2;
-                    for (int i = 0, j = n - 1; i < n; j = i++)
-                    {
-                        double xi = l[2 * i], yi = l[2 * i + 1], xj = l[2 * j], yj = l[2 * j + 1];
-                        if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
-                    }
-                }
-                if (c) return r;
-            }
+                if (ProbeMath.PointInLoops(r.Loops, x, y)) return r;   // 0.7.3：偶奇規則抽到 ProbeMath（有單元測試）
             return null;
         }
 
@@ -737,8 +725,6 @@ namespace RevitDrawingExport.Export
         /// 限制：Revit 畫的是「切面輪廓＋剖切面以下的投影外緣」，非柱狀（越往上越寬）的實體輪廓會與 Revit 不同；實體被遮擋、
         /// 族群「平面不顯示」（FamilyElementVisibility）的實體 API 讀不到，可能多出線——所以預設關，用 compare_symbols.py 按類別驗證。
         /// </summary>
-        private const double SheetThicknessFt = 0.01, SheetZTolFt = 0.02;
-
         private static void AddSolidFootprints(Document d, View hostView, List<SolidRec> solids, Transform toModel, Transform linkXf, Transform inv,
             double fsx, double fsy, bool isHost, SymbolExportOptions opt, Dictionary<string, StyleRec> styleCache, Dictionary<long, object> patterns,
             InstRec r, double[] zRange)
@@ -762,12 +748,17 @@ namespace RevitDrawingExport.Export
                     // 0.7.2：薄片（z 厚度 ≤ 0.01 ft 的單面「實體」，門的切面輪廓片就是這種）的 z 判斷改成含邊界（容差 0.02 ft）。
                     // 0.7.1 的 A101 L1 門：每個門有 1 片被 z 篩掉，推論是片剛好落在剖切面（本地 z＝剖切高度，例如門在 −5.9167、剖切面 −1.9167 ⇒ 片在 −1.9167，原條件 zlo >= cutZ 剛好砍掉）；
                     // 在 Plan Region 內的門則是因為用了主視圖的範圍。厚實體維持原本的嚴格判斷（剛好貼在剖切面上或下緣上的體積不畫）。
-                    bool sheet = (zhi - zlo) <= SheetThicknessFt;
-                    bool aboveCut = sheet ? zlo > cutZ + SheetZTolFt : zlo >= cutZ - 1e-6;
-                    bool belowBottom = sheet ? zhi < botZ - SheetZTolFt : zhi <= botZ + 1e-6;
+                    bool sheet, aboveCut, belowBottom;
+                    ProbeMath.ClassifyZ(zlo, zhi, cutZ, botZ, out sheet, out aboveCut, out belowBottom);   // 0.7.3：抽到 ProbeMath（有單元測試）
                     string zInfo = "z=" + zlo.ToString("0.###", CultureInfo.InvariantCulture) + (sheet ? "(sheet)" : ".." + zhi.ToString("0.###", CultureInfo.InvariantCulture))
                         + " cut=" + (double.IsInfinity(cutZ) ? "-" : cutZ.ToString("0.###", CultureInfo.InvariantCulture)) + " bot=" + (double.IsInfinity(botZ) ? "-" : botZ.ToString("0.###", CultureInfo.InvariantCulture))
                         + (r.RegionId > 0 ? " region=" + r.RegionId : "");
+                    // 0.7.3：剖切面以上的薄片若是「底在剖切面以下的垂直柱體」的頂面（門框、門扇片），Revit 畫的是柱體在剖切面的切面輪廓＝頂面輪廓，不能篩掉
+                    if (aboveCut && !belowBottom && ProbeMath.SheetSpansCut(sheet, zlo, r.ZOrigin, cutZ))
+                    {
+                        aboveCut = false;
+                        zInfo += " spanCut=origin" + r.ZOrigin.ToString("0.###", CultureInfo.InvariantCulture);
+                    }
                     if (aboveCut || belowBottom)
                     {
                         r.SolidsSkippedByZ++;

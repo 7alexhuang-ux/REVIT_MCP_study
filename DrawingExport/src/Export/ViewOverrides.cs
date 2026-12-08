@@ -132,7 +132,7 @@ namespace RevitDrawingExport.Export
         public static void Apply(Document doc, View v, ViewOverrideSpec spec, List<string> log)
         {
             if (spec.ViewRange != null) ApplyViewRange(doc, v, spec.ViewRange, log);
-            if (spec.Section != null) ApplySection(v, spec.Section, log);
+            if (spec.Section != null) throw new InvalidOperationException("section 覆寫由 CreateSectionTemp 處理（0.7.3），不經 Apply");
         }
 
         private static Level FindLevel(Document doc, JToken tok)
@@ -193,62 +193,196 @@ namespace RevitDrawingExport.Export
             return new XYZ(a[0].Value<double>() * scale, a[1].Value<double>() * scale, a[2].Value<double>() * scale);
         }
 
-        private static void ApplySection(View v, JObject spec, List<string> log)
+        private static Vec3? VecOpt(JObject spec, string key, double scale)
         {
-            if (!(v is ViewSection)) throw new ArgumentException("section 只適用剖面／立面視圖（ViewSection），此視圖是 " + v.ViewType);
-            var cb = v.CropBox;
-            var t = cb.Transform;
             JToken x;
-            if (spec.TryGetValue("originMm", out x) && x.Type == JTokenType.Array)
+            if (!spec.TryGetValue(key, out x) || x.Type != JTokenType.Array) return null;
+            var a = (JArray)x;
+            if (a.Count != 3) throw new ArgumentException("section." + key + " 需 3 個數字");
+            return new Vec3(a[0].Value<double>() * scale, a[1].Value<double>() * scale, a[2].Value<double>() * scale);
+        }
+
+        private static double? NumOpt(JObject spec, string key, double scale)
+        {
+            JToken x;
+            if (!spec.TryGetValue(key, out x) || x.Type == JTokenType.Null) return null;
+            return x.Value<double>() * scale;
+        }
+
+        // ---------- 0.7.3：剖面覆寫 ----------
+        // 0.7.2 以前：複製視圖後改 CropBox.Transform。官方文件：「the Transform of the input BoundingBoxXYZ is ignored. Only Max and Min members are used」
+        // （View.CropBox 說明），實機（D2b 參數矩陣）也證實 originMm／viewDir 不生效。
+        // 0.7.3：改用 ViewSection.CreateSection(doc, 類型, BoundingBoxXYZ) 建暫存剖面（Transform 與 Min/Max 都由我們給定），
+        // 再把來源視圖的屬性（詳細程度、V/G 覆寫、樣板、相位、在視圖中隱藏的元件）複製過去；整個 TransactionGroup 匯出後 RollBack。
+
+        /// <summary>在交易內呼叫：依 spec 建暫存剖面並複製來源視圖屬性。回傳暫存視圖（尚未 Regenerate）。</summary>
+        public static ViewSection CreateSectionTemp(Document doc, View source, JObject spec, List<string> log, SectionOverrideRec rep)
+        {
+            var src = source as ViewSection;
+            if (src == null) throw new ArgumentException("section 只適用剖面／立面視圖（ViewSection），此視圖是 " + source.ViewType);
+            rep.Mode = "createSection";
+            rep.RequestedJson = spec.ToString(Newtonsoft.Json.Formatting.None);
+            rep.Source = ReadSection(src);
+            var cb0 = src.CropBox;
+            if (cb0 == null) throw new InvalidOperationException("來源剖面視圖沒有 CropBox，無法建立暫存剖面");
+            var t0 = cb0.Transform;
+
+            var plan = SectionMath.Plan(
+                new Vec3(t0.Origin.X, t0.Origin.Y, t0.Origin.Z), new Vec3(t0.BasisX.X, t0.BasisX.Y, t0.BasisX.Z),
+                new Vec3(t0.BasisY.X, t0.BasisY.Y, t0.BasisY.Z), new Vec3(t0.BasisZ.X, t0.BasisZ.Y, t0.BasisZ.Z),
+                cb0.Min.X, cb0.Min.Y, cb0.Min.Z, cb0.Max.X, cb0.Max.Y, cb0.Max.Z,
+                VecOpt(spec, "originMm", 1.0 / MmPerFt), VecOpt(spec, "viewDir", 1.0),
+                NumOpt(spec, "widthMm", 1.0 / MmPerFt), NumOpt(spec, "heightMm", 1.0 / MmPerFt), NumOpt(spec, "farClipOffsetMm", 1.0 / MmPerFt));
+            foreach (var n in plan.Notes) rep.Notes.Add(n);
+            double? farReq = NumOpt(spec, "farClipOffsetMm", 1.0 / MmPerFt);
+            if (farReq.HasValue) rep.FarClipDepthRequestedFt = farReq.Value;
+
+            var t1 = Transform.Identity;
+            t1.Origin = new XYZ(plan.Origin.X, plan.Origin.Y, plan.Origin.Z);
+            t1.BasisX = new XYZ(plan.Right.X, plan.Right.Y, plan.Right.Z);
+            t1.BasisY = new XYZ(plan.Up.X, plan.Up.Y, plan.Up.Z);
+            t1.BasisZ = new XYZ(plan.ViewDir.X, plan.ViewDir.Y, plan.ViewDir.Z);
+            var box = new BoundingBoxXYZ { Transform = t1, Min = new XYZ(plan.MinX, plan.MinY, plan.MinZ), Max = new XYZ(plan.MaxX, plan.MaxY, plan.MaxZ) };
+            for (int i = 0; i < 3; i++) { box.set_MinEnabled(i, true); box.set_MaxEnabled(i, true); }
+            log.Add("section.plan origin(ft)=" + F(plan.Origin) + " viewDir=" + F(plan.ViewDir) + " minZ=" + plan.MinZ.ToString("0.####", CultureInfo.InvariantCulture)
+                + " maxZ=" + plan.MaxZ.ToString("0.####", CultureInfo.InvariantCulture) + (plan.Reoriented ? " reoriented" : ""));
+
+            // 類型：優先用來源視圖的類型；不是 Section 家族（立面、詳圖…）就改用第一個 Section 類型
+            ElementId typeId = src.GetTypeId();
+            var vft = doc.GetElement(typeId) as ViewFamilyType;
+            if (vft == null || vft.ViewFamily != ViewFamily.Section)
             {
-                t.Origin = Vec(x, 1.0 / MmPerFt);
-                log.Add("section.originMm");
+                vft = new FilteredElementCollector(doc).OfClass(typeof(ViewFamilyType)).Cast<ViewFamilyType>()
+                    .Where(x => x.ViewFamily == ViewFamily.Section).OrderBy(x => x.Name, StringComparer.Ordinal).FirstOrDefault();
+                if (vft == null) throw new InvalidOperationException("專案裡沒有 Section 類型的 ViewFamilyType，無法建立暫存剖面");
+                rep.TypeFallback = true;
+                rep.Notes.Add("來源視圖類型不是 Section 家族（" + src.ViewType + "），暫存剖面改用類型「" + vft.Name + "」");
             }
-            if (spec.TryGetValue("viewDir", out x) && x.Type == JTokenType.Array)
+            rep.ViewFamilyTypeUsed = vft.Name;
+
+            var temp = ViewSection.CreateSection(doc, vft.Id, box);
+            log.Add("section.CreateSection 成功 id=" + temp.Id.Value + " type=" + vft.Name);
+
+            CopyViewProperties(doc, src, temp, log, rep);
+
+            // 遠裁：CreateSection 後預設啟用遠裁；沿用來源模式（0＝No clip、1＝Clip with line、2＝Clip without line）。
+            // 若要求了遠裁深度而來源是 No clip，改成 Clip with line（否則深度沒有意義）。
+            try
             {
-                var dir = Vec(x, 1.0);
-                if (dir.GetLength() < 1e-9) throw new ArgumentException("section.viewDir 長度為 0");
-                dir = dir.Normalize();
-                var up = t.BasisY;
-                // 右手座標：right × up = viewDir；水平剖面時 up 維持原值
-                var right = up.CrossProduct(dir);
-                if (right.GetLength() < 1e-9) throw new ArgumentException("section.viewDir 不可與向上方向平行");
-                right = right.Normalize();
-                up = dir.CrossProduct(right).Normalize();
-                t.BasisX = right; t.BasisY = up; t.BasisZ = dir;
-                log.Add("section.viewDir");
+                var ps = src.get_Parameter(BuiltInParameter.VIEWER_BOUND_FAR_CLIPPING);
+                var pt = temp.get_Parameter(BuiltInParameter.VIEWER_BOUND_FAR_CLIPPING);
+                int mode = ps != null ? ps.AsInteger() : 1;
+                JToken fm;
+                if (spec.TryGetValue("farClipMode", out fm) && fm.Type != JTokenType.Null) mode = fm.Value<int>();
+                else if (farReq.HasValue && mode == 0) { mode = 1; rep.Notes.Add("來源剖面為 No clip，要求了遠裁深度，暫存剖面改為 Clip with line"); }
+                if (pt != null && !pt.IsReadOnly && pt.AsInteger() != mode) { pt.Set(mode); log.Add("section.farClipMode=" + mode); }
+                else if (pt != null && pt.IsReadOnly) rep.Notes.Add("暫存剖面的 Far Clipping 參數唯讀，未複製模式");
             }
-            cb.Transform = t;
-            var min = cb.Min; var max = cb.Max;
-            if (spec.TryGetValue("widthMm", out x) && x.Type != JTokenType.Null)
+            catch (Exception ex) { rep.Notes.Add("複製 Far Clipping 模式失敗：" + ex.GetType().Name + " " + ex.Message); }
+            return temp;
+        }
+
+        private static string F(Vec3 v)
+        {
+            return "[" + v.X.ToString("0.####", CultureInfo.InvariantCulture) + "," + v.Y.ToString("0.####", CultureInfo.InvariantCulture) + "," + v.Z.ToString("0.####", CultureInfo.InvariantCulture) + "]";
+        }
+
+        /// <summary>把來源視圖的顯示屬性複製到暫存剖面（各步驟獨立 try，失敗記進 rep.Notes，不中斷）。</summary>
+        private static void CopyViewProperties(Document doc, View src, View dst, List<string> log, SectionOverrideRec rep)
+        {
+            // 1) 視圖樣板：先掛同一個樣板，再把「不受樣板控制」的參數（含 V/G 覆寫、詳細程度、可見性設定）整批套用
+            try
             {
-                double w = x.Value<double>() / MmPerFt, c = (min.X + max.X) / 2;
-                min = new XYZ(c - w / 2, min.Y, min.Z); max = new XYZ(c + w / 2, max.Y, max.Z);
-                log.Add("section.widthMm");
+                ElementId tpl = src.ViewTemplateId;
+                if (tpl != null && tpl.Value > 0 && dst.IsValidViewTemplate(tpl)) { dst.ViewTemplateId = tpl; log.Add("section.viewTemplate=" + tpl.Value); }
             }
-            if (spec.TryGetValue("heightMm", out x) && x.Type != JTokenType.Null)
+            catch (Exception ex) { rep.Notes.Add("掛視圖樣板失敗：" + ex.GetType().Name + " " + ex.Message); }
+            try { dst.ApplyViewTemplateParameters(src); rep.TemplateApplied = 1; }
+            catch (Exception ex) { rep.Notes.Add("ApplyViewTemplateParameters 失敗：" + ex.GetType().Name + " " + ex.Message); }
+            // 2) 明確再設一次（樣板控制時寫入會丟例外，忽略）
+            try { dst.DetailLevel = src.DetailLevel; } catch { }
+            try { dst.DisplayStyle = src.DisplayStyle; } catch { }
+            try { if (dst.Scale != src.Scale) dst.Scale = src.Scale; } catch { }
+            // 3) 相位與相位篩選器（相位決定哪些元件顯示；新建的剖面用預設相位）
+            foreach (var bip in new[] { BuiltInParameter.VIEW_PHASE, BuiltInParameter.VIEW_PHASE_FILTER })
             {
-                double h = x.Value<double>() / MmPerFt, c = (min.Y + max.Y) / 2;
-                min = new XYZ(min.X, c - h / 2, min.Z); max = new XYZ(max.X, c + h / 2, max.Z);
-                log.Add("section.heightMm");
+                try
+                {
+                    var a = src.get_Parameter(bip); var b = dst.get_Parameter(bip);
+                    if (a != null && b != null && !b.IsReadOnly && a.StorageType == StorageType.ElementId && b.AsElementId() != a.AsElementId()) { b.Set(a.AsElementId()); log.Add("section.copy " + bip); }
+                }
+                catch (Exception ex) { rep.Notes.Add("複製 " + bip + " 失敗：" + ex.GetType().Name); }
             }
-            cb.Min = min; cb.Max = max;
-            v.CropBoxActive = true;
-            v.CropBox = cb;
-            if (spec.TryGetValue("farClipOffsetMm", out x) && x.Type != JTokenType.Null)
+            // 4) 在視圖中隱藏的元件（Hide in View）：掃描文件、時間上限 30 秒
+            try { CopyHiddenElements(doc, src, dst, log, rep); }
+            catch (Exception ex) { rep.Notes.Add("複製隱藏元件失敗：" + ex.GetType().Name + " " + ex.Message); }
+        }
+
+        private static void CopyHiddenElements(Document doc, View src, View dst, List<string> log, SectionOverrideRec rep)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var hiddenCat = new Dictionary<long, bool>();
+            var ids = new List<ElementId>();
+            int scanned = 0;
+            foreach (var e in new FilteredElementCollector(doc).WhereElementIsNotElementType())
             {
-                var pf = v.get_Parameter(BuiltInParameter.VIEWER_BOUND_OFFSET_FAR);
-                if (pf == null || pf.IsReadOnly) throw new InvalidOperationException("此視圖的 Far Clip Offset 參數不可寫");
-                pf.Set(x.Value<double>() / MmPerFt);
-                log.Add("section.farClipOffsetMm");
+                if ((scanned & 1023) == 0 && sw.ElapsedMilliseconds > 30000) { rep.HiddenScanTimedOut = true; break; }
+                scanned++;
+                try
+                {
+                    var c = e.Category;
+                    if (c == null) continue;
+                    bool ch;
+                    if (!hiddenCat.TryGetValue(c.Id.Value, out ch))
+                    {
+                        try { ch = src.GetCategoryHidden(c.Id); } catch { ch = false; }
+                        hiddenCat[c.Id.Value] = ch;
+                    }
+                    if (ch) continue;                       // 類別整個隱藏：樣板／V-G 覆寫已處理
+                    if (!e.CanBeHidden(src)) continue;
+                    if (e.IsHidden(src)) ids.Add(e.Id);
+                }
+                catch { }
             }
-            if (spec.TryGetValue("farClipMode", out x) && x.Type != JTokenType.Null)
+            rep.HiddenElementsScanned = scanned;
+            if (ids.Count == 0) { log.Add("section.hiddenElements=0（掃描 " + scanned + "）"); return; }
+            int done = 0;
+            try { dst.HideElements(ids); done = ids.Count; }
+            catch
             {
-                var pm = v.get_Parameter(BuiltInParameter.VIEWER_BOUND_FAR_CLIPPING);
-                if (pm == null || pm.IsReadOnly) throw new InvalidOperationException("此視圖的 Far Clipping 參數不可寫");
-                pm.Set(x.Value<int>());   // 整數意義未驗證，原值寫入；先用 export 回傳的 sectionBox.farClipMode 對照
-                log.Add("section.farClipMode=" + x.Value<int>());
+                for (int i = 0; i < ids.Count; i += 200)
+                {
+                    var chunk = ids.Skip(i).Take(200).ToList();
+                    try { dst.HideElements(chunk); done += chunk.Count; }
+                    catch { foreach (var id in chunk) { try { dst.HideElements(new List<ElementId> { id }); done++; } catch { } } }
+                }
             }
+            rep.HiddenElementsCopied = done;
+            log.Add("section.hiddenElements=" + done + "/" + ids.Count + "（掃描 " + scanned + "）");
+        }
+
+        /// <summary>Regenerate 之後呼叫：讀回暫存剖面的實際剖面框，與要求值、來源值比對，結果寫進 rep。</summary>
+        public static void FinishSectionReport(SectionOverrideRec rep, View temp, JObject spec)
+        {
+            rep.Applied = ReadSection(temp);
+            var a = rep.Applied; var s = rep.Source;
+            if (a == null || s == null) { rep.Notes.Add("無法讀回暫存剖面框"); return; }
+            Vec3? reqOrigin = VecOpt(spec, "originMm", 1.0 / MmPerFt), reqDir = VecOpt(spec, "viewDir", 1.0);
+            Vec3 expOrigin = reqOrigin ?? s.Origin;
+            Vec3 expDir = (reqDir ?? s.ViewDir).Normalized();
+            // 近面中心（局部 z＝MaxZ 的點）相對來源近面中心，沿來源 viewDir 的位移：不受 Revit 重新選擇原點位置的影響
+            var nearA = a.Origin + a.ViewDir * a.MaxZ; var nearS = s.Origin + s.ViewDir * s.MaxZ;
+            rep.ShiftAlongSourceViewDirFt = (nearA - nearS).Dot(s.ViewDir.Normalized());
+            rep.ViewDirDot = a.ViewDir.Normalized().Dot(expDir);
+            // 預期近面位置：expOrigin + expDir*MaxZ(來源)；與實際近面中心的平面外距離（沿預期視向）
+            var expNear = expOrigin + expDir * s.MaxZ;
+            double planeDeltaFt = Math.Abs((nearA - expNear).Dot(expDir));
+            rep.OriginRequestedDeltaMm = planeDeltaFt * MmPerFt;
+            rep.FarClipDepthFt = a.MaxZ - a.MinZ;
+            rep.OriginMatches = rep.OriginRequestedDeltaMm <= 0.5;
+            rep.ViewDirMatches = rep.ViewDirDot >= 0.99999;
+            rep.FarClipMatches = double.IsNaN(rep.FarClipDepthRequestedFt) || Math.Abs((-a.MinZ) - rep.FarClipDepthRequestedFt) * MmPerFt <= 0.5;
+            rep.Notes.Add("originDeltaMm＝實際近面與預期近面沿視向的距離（英呎換算公釐）；shiftAlongSourceViewDirFt＝實際近面相對來源近面沿來源 viewDir 的位移");
         }
     }
 }

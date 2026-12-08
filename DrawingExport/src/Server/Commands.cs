@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.7.2";
+        public const string Version = "0.7.3";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -43,7 +43,21 @@ namespace RevitDrawingExport.Server
                     case "export_view_2d": resp.Data = ExportView2D(app, p); break;
                     case "inspect_elements": resp.Data = InspectElements(app, p); break;
                     case "export_family_symbols": resp.Data = ExportFamilySymbols(app, p); break;
-                    case "probe_plan_regions": resp.Data = ProbePlanRegions(app, p); break;
+                    case "probe_plan_regions":
+                        {
+                            resp.Data = ProbePlanRegions(app, p);
+                            // 0.7.3：探針沒復原乾淨（RollBack 失敗或元件數變了）＝ ok=false，指令回 Success=false 並帶錯誤，Data 仍附完整結果供診斷
+                            var pj = JObject.FromObject(resp.Data);
+                            resp.Data = pj;
+                            JToken okTok;
+                            if (pj.TryGetValue("ok", out okTok) && okTok.Type == JTokenType.Boolean && !okTok.Value<bool>())
+                            {
+                                resp.Success = false;
+                                resp.Error = "probe_plan_regions：" + (pj["error"] != null ? pj["error"].ToString() : "探針未確認復原");
+                                return resp;
+                            }
+                            break;
+                        }
                     case "export_sheet_2d":
                         // D4 預留：整張圖紙匯出。目前建議做法＝list_sheets 取每個視埠的 viewId，逐一 export_view_2d，
                         // 網頁依 sheetBox 組合。CustomExporter 能否直接對 ViewSheet 執行尚未實測（見 docs/schema.md）。
@@ -294,6 +308,35 @@ namespace RevitDrawingExport.Server
             return jo;
         }
 
+        private static double? Nn(double d) { return double.IsNaN(d) || double.IsInfinity(d) ? (double?)null : Math.Round(d, 6); }
+        private static double[] Arr(Core.Vec3 v) { return new[] { Math.Round(v.X, 6), Math.Round(v.Y, 6), Math.Round(v.Z, 6) }; }
+
+        private static object SectionBoxJson(Core.SectionBoxRec s)
+        {
+            if (s == null) return null;
+            return new
+            {
+                origin = Arr(s.Origin), right = Arr(s.Right), up = Arr(s.Up), viewDir = Arr(s.ViewDir),
+                min = new[] { s.MinX, s.MinY, s.MinZ }, max = new[] { s.MaxX, s.MaxY, s.MaxZ },
+                farClipMode = s.FarClipMode, farClipOffsetFt = s.HasFarClip ? (double?)s.FarClipOffsetFt : null,
+            };
+        }
+
+        /// <summary>0.7.3：指令回應用的剖面覆寫報告（NaN 一律轉 null，避免回出非法 JSON 的 NaN）；輸出檔的版本在 DrawingJsonWriter。</summary>
+        private static object SectionOverrideJson(Core.SectionOverrideRec so)
+        {
+            if (so == null) return null;
+            return new
+            {
+                mode = so.Mode, viewFamilyTypeUsed = so.ViewFamilyTypeUsed, typeFallback = so.TypeFallback, requested = so.RequestedJson,
+                originMatches = so.OriginMatches, viewDirMatches = so.ViewDirMatches, farClipMatches = so.FarClipMatches,
+                originDeltaMm = Nn(so.OriginRequestedDeltaMm), viewDirDot = Nn(so.ViewDirDot), shiftAlongSourceViewDirFt = Nn(so.ShiftAlongSourceViewDirFt),
+                farClipDepthFt = Nn(so.FarClipDepthFt), farClipDepthRequestedFt = Nn(so.FarClipDepthRequestedFt),
+                templateApplied = so.TemplateApplied != 0, hiddenElementsCopied = so.HiddenElementsCopied, hiddenElementsScanned = so.HiddenElementsScanned, hiddenScanTimedOut = so.HiddenScanTimedOut,
+                source = SectionBoxJson(so.Source), applied = SectionBoxJson(so.Applied), notes = so.Notes,
+            };
+        }
+
         private static object ExportView2D(UIApplication app, JObject p)
         {
             var doc = RequireDoc(app);
@@ -333,6 +376,8 @@ namespace RevitDrawingExport.Server
                     var res = PlanRegionProbe.RegionResults(pr);
                     foreach (var r in d.PlanRegions) { object o; if (res.TryGetValue(r.Id, out o)) r.ViewRangeProbed = o; }
                     var jo = Newtonsoft.Json.Linq.JObject.FromObject(pr);
+                    if (jo["ok"] != null && jo["ok"].Type == Newtonsoft.Json.Linq.JTokenType.Boolean && !jo["ok"].Value<bool>())
+                        d.Stats.Warnings.Add("probePlanRegions：探針未確認復原（ok=false）：" + (jo["error"] != null ? jo["error"].ToString() : "?"));
                     d.Stats.Warnings.Add("probePlanRegions：controlMatch=" + (jo["controlMatch"] != null ? jo["controlMatch"].ToString() : "?") + "，模型元件數不變=" + (jo["modelElementCount"] != null ? jo["modelElementCount"]["unchanged"].ToString() : "?"));
                 };
             }
@@ -363,6 +408,7 @@ namespace RevitDrawingExport.Server
                 overrideLog = data.View.OverrideLog,
                 viewRange = data.View.ViewRange,
                 sectionBox = data.View.Section,
+                sectionOverride = SectionOverrideJson(data.View.SectionOverride),
                 fillPatterns = data.FillPatterns.Count,
                 planRegions = data.PlanRegions.Count,
                 planRegionsFromLinks = data.PlanRegions.Count(x => x.Source == "link"),
