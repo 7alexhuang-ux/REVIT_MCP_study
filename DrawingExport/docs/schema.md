@@ -5,6 +5,7 @@
 > 版本：`schema="revit-drawing2d"`、`version=1`。格式變更時遞增 `version` 並更新本文。
 > 外掛版本 **0.2.0**（2026-12-08）：新增 §6 元件 `transform`、頂層 `planRegions[]`（§6.1）、`tools/family_symbols.py`（§17）。只新增欄位、不刪舊欄位，所以 `version` 仍為 1。
 > 外掛版本 **0.3.0**（2026-12-08）：新增頂層 `links[]`（§6.2：每個連結模型的實例變換、此視圖的顯示設定、連結視圖的 View Range）；`planRegions[]` 新增連結模型來源（§6.1）；`elements[]` 新增 `docTitle`、`uidSynthetic`、`ownerView`（§6）；`tools/check_links.py` 驗收腳本。同樣只新增欄位，`version` 仍為 1。
+> 外掛版本 **0.4.0**（2026-12-08）：`elements[]` 新增 `bbox3d`、`levelId`／`levelName`／`levelElevFt`、`baseOffset`、牆的頂部約束欄位（§6）。用來查「剖切面以上的元件為何被 Revit 畫出切面線」（GLB 高度是否與 Revit 一致）。只新增欄位，`version` 仍為 1。**尚未部署實匯，欄位內容皆未驗證。**
 
 ## 1. 用途與兩種來源
 
@@ -26,7 +27,7 @@
 ```jsonc
 {
   "schema": "revit-drawing2d", "version": 1,
-  "exporter": "RevitDrawingExport 0.3.0", "revitVersion": "2024", "exportedAtUtc": "...",
+  "exporter": "RevitDrawingExport 0.4.0", "revitVersion": "2024", "exportedAtUtc": "...",
   "units": "feet", "coordinateSystem": "...說明字串...",
   "view": { ... },            // §4
   "linePatterns": { "<patternId>": { ... } },   // §5
@@ -83,6 +84,10 @@ key＝`PatternId`（`LinePatternElement` 的 ElementId.Value）。
 | `fillOverride`、`categoryFillOverride` | 視圖對此元件／其類別的**切面**前景／背景圖樣與顏色覆寫（`source:"elementOverride"`／`"categoryOverride"`） |
 | `materials[]` | 元件使用的材料（最多 6 個）：`{id, name, cut:{…}, surface:{…}}`，圖樣欄同上，`source:"materialCut"`／`"materialSurface"` |
 
+| `bbox3d` | **0.4.0**：`[minX,minY,minZ,maxX,maxY,maxZ]`，`Element.get_BoundingBox(null)` 八個角（含 `BoundingBoxXYZ.Transform`）的外框，**主模型座標、英呎**；連結元件已用 `RevitLinkInstance.GetTotalTransform()` 轉回主模型座標。註記（`anno`）元件不輸出；讀不到（無幾何）不輸出。與網頁 GLB 對照：GLB 高度＝glTF y＝Revit Z×0.3048 |
+| `levelId`、`levelName`、`levelElevFt` | **0.4.0**：元件所屬樓層（`Element.LevelId`，無效時退回 `FAMILY_LEVEL_PARAM`／`SCHEDULE_LEVEL_PARAM`／`WALL_BASE_CONSTRAINT`）及其標高（英呎；連結元件已轉到主模型 Z）。讀不到不輸出 |
+| `baseOffset` | **0.4.0**：相對樓層的偏移（英呎）。牆＝`WALL_BASE_OFFSET`；族群＝`INSTANCE_ELEVATION_PARAM`（離樓層高程）或 `FAMILY_BASE_LEVEL_OFFSET_PARAM` |
+| `wallTopLevelName`、`wallTopLevelElevFt`、`wallTopOffset`、`wallHeight` | **0.4.0**，只有牆：頂部約束樓層名與標高（該文件座標；未連接時不輸出）、`WALL_TOP_OFFSET`、`WALL_USER_HEIGHT_PARAM`（未連接高度），英呎 |
 | `transform` | **0.2.0**，只有 `FamilyInstance` 才有：`{origin, basisX, basisY, basisZ, facingFlipped, handFlipped, mirrored, typeId, typeUniqueId, familyName, typeName, hostId}`。`origin／basis*`＝`FamilyInstance.GetTotalTransform()`（模型座標，英呎；連結模型內的實例是連結文件座標，需搭配 `link`）；三個旗標＝`FacingFlipped／HandFlipped／Mirrored`；`typeId／typeUniqueId`＝`FamilyInstance.Symbol`；`hostId`＝`Host.Id`，無宿主為 -1。**`GetTotalTransform` 是否已含鏡射（基底行列式 −1）：未驗證**——`family_symbols.py` 兩種都處理（見 §17） |
 
 圖樣 ID（`fgPattern`／`bgPattern`）指向頂層 `fillPatterns` 表（`FillPatternElement` 的 ElementId.Value）。

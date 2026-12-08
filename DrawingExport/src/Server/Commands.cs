@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.3.0";
+        public const string Version = "0.4.0";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {

@@ -117,6 +117,17 @@ namespace RevitDrawingExport.Core
         public List<MaterialFillRec> Materials = new List<MaterialFillRec>();
         /// <summary>FamilyInstance 的放置變換與型別識別（0.2.0）；非 FamilyInstance 為 null。</summary>
         public InstanceXformRec Xform;
+        /// <summary>0.4.0：元件 3D 外框 [minX,minY,minZ,maxX,maxY,maxZ]（主模型座標，英呎；連結元件已轉回主模型座標）；讀不到為 null。</summary>
+        public double[] Bbox3d;
+        /// <summary>0.4.0：元件所屬樓層（Element.LevelId 或族群樓層參數）與其標高（主模型座標，英呎）；沒有為 -1。</summary>
+        public long LevelId = -1;
+        public string LevelName;
+        public double? LevelElevFt;
+        /// <summary>0.4.0：相對樓層的偏移（牆＝底部偏移；族群＝離樓層高程），英呎。</summary>
+        public double? BaseOffsetFt;
+        /// <summary>0.4.0：牆的頂部約束樓層、頂部偏移與未連接高度（英呎，樓層標高為該文件座標）。</summary>
+        public string WallTopLevelName;
+        public double? WallTopLevelElevFt, WallTopOffsetFt, WallHeightFt;
     }
 
     /// <summary>FamilyInstance 的 GetTotalTransform 與翻轉旗標（族群符號的實例變換）。</summary>
@@ -323,7 +334,7 @@ namespace RevitDrawingExport.Core
         public List<PlanRegionRec> PlanRegions = new List<PlanRegionRec>();
         public List<LinkRec> Links = new List<LinkRec>();
         public ExportStats Stats = new ExportStats();
-        public string Exporter = "RevitDrawingExport 0.3.0";
+        public string Exporter = "RevitDrawingExport 0.4.0";
         public string RevitVersion;
         public string ExportedAtUtc;
     }
@@ -477,6 +488,21 @@ namespace RevitDrawingExport.Core
                         Prop(w, "id", e.LinkInstanceId); Prop(w, "uid", e.LinkInstanceUid); Prop(w, "name", e.LinkName);
                         w.WriteEndObject();
                     }
+                    if (e.Bbox3d != null)
+                    {
+                        w.WritePropertyName("bbox3d"); w.WriteStartArray();
+                        foreach (var bv in e.Bbox3d) WriteNum(w, bv);
+                        w.WriteEndArray();
+                    }
+                    if (e.LevelId >= 0)
+                    {
+                        Prop(w, "levelId", e.LevelId); Prop(w, "levelName", e.LevelName);
+                        if (e.LevelElevFt.HasValue) PropD(w, "levelElevFt", e.LevelElevFt.Value);
+                    }
+                    if (e.BaseOffsetFt.HasValue) PropD(w, "baseOffset", e.BaseOffsetFt.Value);
+                    if (e.WallTopLevelName != null) { Prop(w, "wallTopLevelName", e.WallTopLevelName); if (e.WallTopLevelElevFt.HasValue) PropD(w, "wallTopLevelElevFt", e.WallTopLevelElevFt.Value); }
+                    if (e.WallTopOffsetFt.HasValue) PropD(w, "wallTopOffset", e.WallTopOffsetFt.Value);
+                    if (e.WallHeightFt.HasValue) PropD(w, "wallHeight", e.WallHeightFt.Value);
                     if (e.Xform != null)
                     {
                         var x = e.Xform;
@@ -683,6 +709,7 @@ namespace RevitDrawingExport.Core
         private static void Prop(JsonWriter w, string n, long v) { w.WritePropertyName(n); w.WriteValue(v); }
         private static void Prop(JsonWriter w, string n, int v) { w.WritePropertyName(n); w.WriteValue(v); }
         private static void Prop(JsonWriter w, string n, bool v) { w.WritePropertyName(n); w.WriteValue(v); }
+        private static void PropD(JsonWriter w, string n, double v) { w.WritePropertyName(n); WriteNum(w, v); }
         private static void PropVec(JsonWriter w, string n, Vec3 v)
         {
             w.WritePropertyName(n); w.WriteStartArray(); WriteNum(w, v.X, 6); WriteNum(w, v.Y, 6); WriteNum(w, v.Z, 6); w.WriteEndArray();

@@ -156,6 +156,15 @@ namespace RevitDrawingExport.Export
                         if (et != null) { rec.Type = et.Name; rec.Family = et.FamilyName; }
                     }
                     try { DescribeStyles(doc, e, rec); } catch (Exception ex2) { Fail("DescribeStyles", ex2); }
+                    if (!rec.IsAnnotation)
+                    {
+                        Transform lxf = null;
+                        if (linkId > 0)
+                        {
+                            try { var li0 = _doc.GetElement(n.LinkInstanceId) as RevitLinkInstance; if (li0 != null) lxf = li0.GetTotalTransform(); } catch { }
+                        }
+                        try { ElementExtent.Fill(doc, e, lxf, rec); } catch (Exception ex3) { Fail("ElementExtent", ex3); }
+                    }
                 }
             }
             catch (Exception ex) { Fail("ResolveElement", ex); }
