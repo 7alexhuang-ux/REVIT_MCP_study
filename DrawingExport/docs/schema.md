@@ -214,6 +214,8 @@ API 查證（Revit 2024，`Nice3point.Revit.Api.RevitAPI 2024.0.0` 的 `RevitAPI
 | `inspect_elements` | **0.5.0** 唯讀：`viewId` 或 `viewUniqueId`；`elementIds`（long 陣列）或 `elementUniqueIds`；選用 `includeParams`（預設 true）、`includeTypeParams`（預設 false）、`outPath`（.json，有給就寫檔、只回摘要） | 見 §18 |
 | `export_family_symbols` | **0.6.0** 唯讀：`viewId` 或 `viewUniqueId`（平面視圖）；`outPath`（絕對路徑 .json）；選用 `includeSolidFootprints`（0.7，預設 false，見 §20.3、§21.2）、`diagCurves`（0.7，預設 true）、`dropAboveCutCategories`（0.7.1，BuiltInCategory 名陣列，預設 `["OST_Planting"]`，空陣列＝不過濾，見 §21.3）、`categories`（字串或字串陣列，類別名或 BuiltInCategory 名，預設＝視圖內所有模型類別的 FamilyInstance）、`includeLinks`（預設 true）、`includeHiddenSubcategories`（預設 false）、`tolMm`（預設 1） | 見 §19：`{outPath, symbolsPath, instancesPath, bytes, view, stats, warnings}` |
 | `probe_plan_regions` | **0.7.0** 臨時修改後一定 RollBack：`viewId`（平面視圖）；選用 `outPath`（.json）、`stepFt`、`fineStepFt`、`zMinFt`、`zMaxFt`、`coarseOnly`、`regionIds`；**0.7.1** 選用 `probeKind`（`auto`｜`directshape`｜`wall`，預設 auto）、`maxSeconds`（預設 300）、`maxProbes`（預設 1000）、`batchPerSite`（預設 12），見 §21 | 見 §20.4、§21：`{controlMatch, control, regions{regionId→viewRangeProbed}, apiTrial, modelElementCount{before,after,unchanged}, rolledBack, probesCreated, probeKind, batches, timedOut, unmeasuredProbes, failures, log, warnings, …}` |
+| `export_styles` | **0.7.6** 唯讀：選用 `viewId`／`viewUniqueId`、`outPath`、`includeElementOverrides`、`maxElementOverrides`、`includeAllMaterials` | 見 §26.2：物件樣式、線型、填充圖樣、材料、視圖類別／過濾器／元件層級覆寫；有 `outPath` 時回 `{outPath, bytes, stats, view, elementOverrides摘要, lineWeightTable, warnings}` |
+| `probe_line_weights` | **0.7.6** 臨時修改後一定 RollBack：選用 `viewId`、`scales`、`pens`、`kind`（auto｜drafting｜plan）、`outPath` | 見 §26.3：`{ok, rolledBack, modelElementCount, kind, tableMm{筆號→{比例→毫米}}, analysis, samples, log, warnings}` |
 | `export_sheet_2d` | （D4 預留） | 目前回錯誤，要求改用 `list_sheets` ＋ 逐視埠 `export_view_2d` |
 
 `sheetBox`（`Viewport.GetBoxCenter／GetBoxOutline`，圖紙座標英呎）是 D4 網頁依視埠組合圖紙所需。
@@ -246,8 +248,8 @@ API 查證（Revit 2024，`Nice3point.Revit.Api.RevitAPI 2024.0.0` 的 `RevitAPI
 
 | 項目 | 狀態 | 說明 |
 |---|---|---|
-| 線寬（毫米） | **有，但單位為假設** | `LineProperties.LineWidth` 是 Revit 已依視圖比例換算後的值；`wmm`＝`w×304.8` 假設它是紙面英呎。未實測；JSON 對 PDF 時 `compare.py` 以 PDF 向量線寬（pt→mm）直接驗證，不符再調整換算 |
-| 線寬筆號 | **拿不到逐線筆號** | `LineProperties` 只有寬度。`pen` 由 `cls`＋類別物件樣式筆號推定；元件層級的線寬覆寫不反映在 `pen`（但 `w` 是真值）。筆號→毫米 **沒有 API**（專案的 Line Weights 表只在 UI／DWG 匯出表可見，隨比例而定），所以不輸出「筆號對應毫米」 |
+| 線寬（毫米） | **有，但單位為假設** | `LineProperties.LineWidth` 是 Revit 已依視圖比例換算後的值；`wmm`＝`w×304.8` 假設它是紙面英呎。未實測（0.7.6 的驗證法見 §26.4：`probe_line_weights`＋`check_line_widths.py`）；JSON 對 PDF 時 `compare.py` 以 PDF 向量線寬（pt→mm）直接驗證，不符再調整換算 |
+| 線寬筆號 | **拿不到逐線筆號** | `LineProperties` 只有寬度。`pen` 由 `cls`＋類別物件樣式筆號推定；元件層級的線寬覆寫不反映在 `pen`（但 `w` 是真值）。筆號→毫米 **沒有 API**（專案的 Line Weights 表只在 UI／DWG 匯出表可見，隨比例而定），所以 `export_view_2d` 不輸出「筆號對應毫米」。**0.7.6**：改用 `probe_line_weights` 校準出 `tableMm`（§26.3），`export_styles` 輸出物件樣式筆號與覆寫（§26.2） |
 | 線型（名稱＋段長） | 有 | `PatternId`→`LinePatternElement`→名稱＋`GetSegments()`；段長單位同樣假設為紙面英呎（`dashMm`） |
 | RGB 顏色、透明度 | 有 | `LineProperties.Color`、`Transparency` |
 | 半色調 | **拿不到逐線旗標** | `LineProperties` 沒有 Halftone。`ht`／`halftone` 由視圖覆寫推定（元件、類別、過濾器）；視圖樣板／連結模型／underlay 造成者可能漏掉。**半色調的實際色彩混合結果會反映在 `c`（顏色）還是只在旗標：未實測** |
@@ -683,8 +685,71 @@ canopy: {
 `CustomExporter` 會把臨時視圖本身（暫存剖面的剖面線，`cat=Views`、type＝`Building Section`）當成視圖內的元素輸出。0.7.5 在 `DrawingExportContext.OnElementBegin2D` 對「臨時視圖自己的 element id」回 `Skip`（不 push、`OnElementEnd2D` 也不 pop）；數量記在 `view.tempViewSelfSkipped`（`> 0` 才輸出）。**限制與注意**：
 
 - 只排除「暫存視圖自己」。來源視圖在其他視圖（含來源視圖）裡的剖面線不受影響，所以 `id`（覆寫為恆等）與 `plain` **仍不是逐線相同**：已知差異例如來源剖面線的 element id（5274／46956）在 `id` 案對應到另一個 id（5275／47271），是 Revit 對暫存視圖重建的幾何，非重複輸出。比對線數請以 ±2% 容差，不要要求逐 id 相同。
-- 此排除只有離線推論（element id 由 `view.Id` 比對），Revit 是否真的以暫存視圖 id 回呼該元素**未實機驗證**；`tempViewSelfSkipped` 為 0 時代表沒有這個回呼（或 id 不同），不影響其他行為。
+- **【0.7.6 更正】此排除在 0.7.5 實機未生效**：剖面線輸出的是 Viewer 元素（id＝視圖 id − 1），不是視圖 id，見 §26.5。以下為 0.7.5 當時的說明：此排除只有離線推論（element id 由 `view.Id` 比對），Revit 是否真的以暫存視圖 id 回呼該元素**未實機驗證**；`tempViewSelfSkipped` 為 0 時代表沒有這個回呼（或 id 不同），不影響其他行為。
 
 ### 25.6 版本與工具
 
 版本 0.7.5：`ping.version`、`exporter`；`tools/run_probe.ps1` 檢查 0.7.5。單元測試 90 項（本版改動都在 Revit 依賴層，無新增純函式測試）。**以上全部尚未實機驗證**；驗證步驟見 `verify_0.7.5.md`。
+
+## 26. 0.7.6：圖面屬性規則匯出（`export_styles`）、線寬校準（`probe_line_weights`）、暫存剖面線排除修正（2026-12-09）
+
+### 26.1 為什麼要做
+
+網頁端 drawing2d 屬性一致化的審查指出：筆號→毫米、各類別切面／投影線寬、顏色、線型都是從 Revit 匯出的線**歸納**出來的（等於讀答案），新專案沒有答案就建不出表；`wmm` 是否已含視圖比例也沒驗證。0.7.6 讓外掛直接給出 Revit 的「規則」本身。
+
+### 26.2 `export_styles`（獨立唯讀指令；不併入 `export_view_2d`）
+
+選獨立指令的理由：①輸出是「規則表」（與哪一次匯出無關，可不帶視圖呼叫），併進 `export_view_2d` 每個視圖都會重複背一份數百 KB；②`export_view_2d` 的 JSON 格式（schema version 1）不變、不影響既有網頁與 `compare.py`；③讀取不碰 `CustomExporter`，不會改文件。
+
+指令：`export_styles`，Parameters：選用 `viewId`／`viewUniqueId`（沒給＝只匯出文件層級的規則，不含視圖覆寫與元件覆寫）、`outPath`（絕對路徑 .json，有給就寫檔並回傳摘要）、`includeElementOverrides`（預設 true）、`maxElementOverrides`（預設 3000，逐筆上限；總數與統計不受限）、`includeAllMaterials`（預設 false，只輸出被類別物件樣式引用的材料）。
+
+輸出（`schema`＝`revit-styles`、`version`＝1）：
+
+| 欄位 | 內容 |
+|---|---|
+| `view` | `id／uniqueId／name／viewType／scale／detailLevel／displayStyle／templateId／templateName`（視圖比例與詳細程度） |
+| `categories[]` | 全部非 Internal 類別與其子類別各一筆：`id`（負值＝內建類別，並有 `bic`）、`name`、`parentId／parentName`（子類別）、`categoryType`、`isCuttable`；`style`＝**物件樣式**（`cutPen`／`projPen`＝線寬筆號 1–16，`lineColor`，`cutPatternId／Name`、`projPatternId／Name`＝線型，`materialId／materialName`）；有給 `viewId` 時另有 `hiddenInView`（V/G 隱藏）與 `viewOverride`（該視圖對此類別的 OverrideGraphicSettings，**只含有設的欄位**，全預設則省略） |
+| `linePatterns[]` | 全部線型：`id`、`name`、`solid`、`segments[]`（`type`＝Dash／Space／Dot、`lengthFt`、`lengthMm`＝×304.8）；另含內建 Solid（`GetSolidPatternId`） |
+| `fillPatterns[]` | 全部填充圖樣：`id`、`name`、`target`（Drafting／Model）、`solid`、`grids[]`（`angleDeg`、`originU／V`、`shiftFt`、`offsetFt`、`segmentsFt`＝線族每條格線的 dash／space 長度） |
+| `materials[]` | `id／name／color／transparency`、`surfaceFg／surfaceBg／cutFg／cutBg`（`patternId／patternName／color`）＝材料的表面與切面填充 |
+| `filters[]` | 視圖過濾器：`id／name／enabled／visible／categories`、`override`（同 `viewOverride` 格式） |
+| `elementOverrides` | 該視圖元件層級覆寫（`View.GetElementOverrides`）：`scanned`（掃過的元件數）、`total`（有非預設覆寫的元件數）、`byField`（各欄位被覆寫的件數）、`byCategory`、`items[]`（`id／cat／family／type／override`，最多 `maxElementOverrides` 筆）、`truncated` |
+| `lineWeightTable` | 見 §26.3 |
+| `stats／warnings／elapsedMs` | 各表筆數、`categoriesHiddenInView`、`categoriesWithViewOverride`、`elementOverrides` 總數 |
+
+`override` 物件欄位（只輸出有設的）：`projWeight／cutWeight`（筆號）、`projColor／cutColor`、`projPatternId／Name`、`cutPatternId／Name`、`halftone`、`transparency`、`detailLevel`、`surfaceFg／surfaceBg／cutFg／cutBg`（`patternId／patternName／color／visible`）。
+
+**A101 L1 的元件層級覆寫件數：離線無法得知**（既有匯出的 `elements[]` 沒有覆寫欄位），要用實機 `export_styles` 看 `elementOverrides.total／byField`；**未實測**。`FilteredElementCollector(doc, view.Id)` 只掃該視圖可見的元件。
+
+### 26.3 線寬表：Revit API 讀不到 → `probe_line_weights` 校準
+
+查證（2026-12-09，RevitAPI 2024.3.60 的型別清單與 XML 文件）：**沒有公開 API 可讀 Manage → Additional Settings → Line Weights 的線寬表**（Model／Perspective／Annotation 各 16 筆）。只有 `Category.GetLineWeight`／`OverrideGraphicSettings.*LineWeight`（拿到的是**筆號**，不是厚度）、DGN／DWG 匯出的 `ExportLineweightTable`（筆號→目的檔線寬名稱，不是厚度）。因此 `export_styles` 的 `lineWeightTable.status`＝`api-unavailable`，並附 `penNumbersUsed`（物件樣式與覆寫實際用到的筆號）。
+
+替代：新指令 `probe_line_weights`（臨時修改後一定 RollBack，模式同 `probe_plan_regions`）：
+
+1. `TransactionGroup` 內建暫存視圖（`kind=auto`：先 Drafting；若沒量到任何線寬再試 FloorPlan＋小裁剪框；也可指定 `drafting`／`plan`），脫離視圖樣板、詳細程度 Fine。
+2. 對每個筆號（預設 1–16）畫一條 3 ft 詳圖線，並以**元件層級覆寫** `OverrideGraphicSettings.SetProjectionLineWeight(筆號)`。
+3. 對每個比例（`scales`，預設＝來源視圖比例＋50／100／200，最多 8 個）設 `view.Scale`、Regenerate，再以既有的 `CustomExporter` 路徑匯出，讀每條線的 `LineProperties.LineWidth`。
+4. RollBack（失敗重試一次），並比對模型元件數；`ok=false`（沒量到線寬，或沒復原乾淨）時指令回 `Success=false`、`Data` 仍附完整結果。
+
+Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`、`pens`、`kind`、`outPath`。回應：`ok／error／rolledBack／clean／modelElementCount{before,after,unchanged}／kind／kinds[]`（各種暫存視圖的結果）、`scales／pens`、**`tableMm`**（`{筆號: {比例: 毫米}}`，毫米＝`LineWidth×304.8`，與匯出檔 `wmm` 同換算）、`analysis{scaleDependent, dependentPens, monotonicInPen, measured, total}`（線寬表是否隨比例改變、是否隨筆號單調）、`samples[]`（`pen／scale／widthFt／wmm`）、`log／warnings`。純函式在 `Core/LineWeightMath`（有單元測試）。
+
+限制（**未實機驗證**）：①`CustomExporter` 能否匯出 Drafting 視圖未查證（失敗時自動改用 plan）；②詳圖線的線寬是否與「模型線寬表」同一張（Annotation 線寬表與 Perspective 線寬表**沒有探測方法，未查證**）；③`Document.Create.NewDetailCurve`、`ViewDrafting.Create`、`ViewPlan.Create` 在目標文件（Snowdon）的行為；④plan 路徑會把裁剪框縮到探針線附近，其餘元件理應被裁掉，但輸出可能仍含少量其他元件。
+
+### 26.4 線寬單位：`wmm` 是否等於線寬表在視圖比例下的厚度
+
+**現有證據（離線，推論，非結論）**：A101 L1（1:96）等 8 份既有匯出（皆 1:96）的 `wmm` 只有 0.0762／0.1270／0.2032／0.3048／0.4572／0.6350／0.8890 mm 七個離散值（＝0.003／0.005／0.008／0.012／0.018／0.025／0.035 英吋），不是連續值。離散且是整數千分之一英吋，**符合「Revit 查線寬表回傳的厚度」而不是「模型長度按比例換算」**；但所有既有匯出比例相同，**無法判斷線寬表是否隨比例改變**，也無法確認這些值就是 1:96 的表值。
+
+**驗證法（0.7.6 實機）**：`tools/run_styles.ps1` 對 A101 L1 跑 `probe_line_weights`（比例 96／50／100／200）與 `export_view_2d`，再跑 `tools/check_line_widths.py export_plan.json probe.json`：匯出檔每一種 `wmm` 都在 `tableMm` 的 1:96 欄找得到（容差 0.002 mm）＝**`wmm` 就是線寬表在該視圖比例下的厚度（已含比例）**；找不到的列出（可能是 hairline、元件覆寫以外的來源、或換算假設不成立）。`analysis.scaleDependent` 回答線寬表是否隨比例改變。實測結果由主線回填（見 `verify_0.7.6.md`）。
+
+### 26.5 暫存剖面自身元素過濾（0.7.5 未生效 → 0.7.6 修正）
+
+0.7.5 實測（sec075，主線 03:01）：`tempViewSelfSkipped` 欄位不存在、`id` 案 `elements[]` 仍有一個多出來的 `cat=Views`／`bic=OST_Viewers`／`type=Building Section`（element id 2492775）。
+
+**根因**（由 `C:\Temp\drawing2d\sec075\id.json` 與 `resp_id.json` 的 `overrideLog` 對照）：`overrideLog` 記 `section.CreateSection 成功 id=2492776`（暫存**視圖**），而 `elements[]` 多出的是 **2492775＝`Viewer` 元素（OST_Viewers）**——剖面線在其他視圖裡是 Viewer 元素，id 比視圖小 1，**不是視圖本身**。0.7.5 只跳過 `view.Id`（2492776），所以沒有任何回呼命中。
+
+**修法**：`ViewExporter` 在建暫存視圖前記下全部 `OST_Viewers` 元素，建完後取差集（＝新出現的 Viewer），與暫存視圖 id 一起放進 `DrawingExportContext.SkipSelfElementIds`；`OnElementBegin2D` 命中就回 `Skip`。`overrideLog` 多一行 `tempView.selfSkipIds=…`、`view.tempViewSelfSkipped` 應為 1。來源視圖在其他視圖的剖面線（如 5274）不是新建的，不受影響。**未實機驗證**。
+
+### 26.6 版本與工具
+
+版本 0.7.6：`ping.version`、`exporter`；`tools/run_probe.ps1`／`run_section_override.ps1` 版本檢查更新。新增 `tools/run_styles.ps1`（跑 `export_styles`＋`probe_line_weights`＋比對）、`tools/check_line_widths.py`。單元測試 99 項（0.7.5 的 90 項＋`LineWeightMathTests` 9 項）。**以上全部尚未實機驗證**；驗證步驟見 `verify_0.7.6.md`。

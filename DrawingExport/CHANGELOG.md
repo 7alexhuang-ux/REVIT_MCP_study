@@ -2,7 +2,19 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
-## 0.7.5（2026-12-09，未部署、未實機驗證）
+## 0.7.6（2026-12-09，未部署、未實機驗證）
+
+0.7.5 實機（主線 03:01）：sec075 五案全對、`rolledBack=true`、`vgCheck categories=779`（`templateLocked` 48）；但 `tempViewSelfSkipped` 欄位不存在、`id` 案仍多一個 `OST_Viewers` 元素（id 2492775）＝暫存剖面自身元素過濾未生效。
+
+- **新增 `export_styles`（唯讀）**：直接匯出 Revit 的圖面屬性「規則」，網頁不必再從匯出線歸納。物件樣式（全部類別／子類別的切面與投影線寬筆號、線色、線型、材料）、線型定義（`LinePatternElement` 的 Dash／Space／Dot 段長）、填充圖樣定義（`FillPatternElement` 的 Drafting／Model、線族角度、原點、偏移、位移、段長）、材料的表面／切面填充、該視圖的類別覆寫（OverrideGraphicSettings：線寬、顏色、線型、半色調、透明度、詳細程度、填充）、視圖過濾器覆寫、視圖比例與詳細程度、**元件層級覆寫**（`View.GetElementOverrides`，含總數、各欄位件數、各類別件數、逐筆上限 3000）。選獨立指令而非併入 `export_view_2d`：規則表與單次匯出無關、不讓每個視圖的 JSON 膨脹、`export_view_2d` 格式不變。規格 schema.md §26.2。
+- **新增 `probe_line_weights`（臨時修改、一定 RollBack）**：查證 RevitAPI 2024.3.60 後確認**沒有公開 API 可讀線寬表**（只有筆號與 DGN／DWG 匯出的 `ExportLineweightTable`，後者不是厚度）。改為校準：暫存視圖（先 Drafting，不行改 FloorPlan＋小裁剪框）畫 1–16 號筆的詳圖線（元件層級覆寫筆號），逐比例以既有 `CustomExporter` 路徑讀 `LineProperties.LineWidth`，輸出 `tableMm{筆號→{比例→毫米}}` 與 `analysis.scaleDependent`（線寬表是否隨比例改變）。純函式 `Core/LineWeightMath`。Annotation／Perspective 線寬表沒有探測方法（未查證）。schema.md §26.3。
+- **線寬單位驗證法**：`tools/run_styles.ps1` 一次跑 `export_styles`（A101 L1 1350581、Longitudinal Section 677684）＋`export_view_2d`＋`probe_line_weights`，再由 `tools/check_line_widths.py` 檢查匯出檔每一種 `wmm` 是否都在 `tableMm` 的該比例欄。離線證據（推論）：既有 8 份 1:96 匯出的 `wmm` 只有 7 個離散值（0.003／0.005／0.008／0.012／0.018／0.025／0.035 英吋），符合「線寬表厚度」；但皆同一比例，無法判斷是否隨比例改變。schema.md §26.4。
+- **修正：暫存剖面自身元素過濾**。根因：剖面線在視圖裡是 `Viewer` 元素（OST_Viewers），id＝暫存視圖 id − 1（2492775 對 2492776），0.7.5 只跳過視圖 id 所以沒命中。0.7.6 在建暫存視圖前後取 `OST_Viewers` 差集，與視圖 id 一起排除（`DrawingExportContext.SkipSelfElementIds`），`overrideLog` 多 `tempView.selfSkipIds=…`。schema.md §26.5。
+- 版本 0.7.6；`run_probe.ps1`／`run_section_override.ps1` 版本檢查更新；`docs/verify_0.7.6.md`；單元測試 99 項（+9：`LineWeightMathTests`）。
+
+## 0.7.5（2026-12-09，已部署；實機驗證見下）
+
+實機（主線 03:01）：sec075 五案全對、`rolledBack=true`、`vgCheck categories=779`（`templateLocked` 48）；暫存剖面自身元素過濾未生效，見 0.7.6。
 
 0.7.4 實機（主線 02:50 部署，sec074 五案）：`originOk／dirOk／farOk` 全 true；`id` 線數相對 plain +0.7%；門符號 98.4／0.2。遺留：`section.vgCheck categories=0`、`filterMissing=16`、暫存視圖 RollBack 失敗只記 log（schema.md §25）。
 

@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.7.5";
+        public const string Version = "0.7.6";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -72,13 +72,29 @@ namespace RevitDrawingExport.Server
                             }
                             break;
                         }
+                    case "export_styles": resp.Data = ExportStyles(app, p); break;
+                    case "probe_line_weights":
+                        {
+                            resp.Data = ProbeLineWeights(app, p);
+                            // 0.7.6：沒量到線寬、或暫存視圖沒復原乾淨＝ ok=false，指令回 Success=false，Data 仍附完整結果供診斷
+                            var lj = JObject.FromObject(resp.Data);
+                            resp.Data = lj;
+                            JToken lok;
+                            if (lj.TryGetValue("ok", out lok) && lok.Type == JTokenType.Boolean && !lok.Value<bool>())
+                            {
+                                resp.Success = false;
+                                resp.Error = "probe_line_weights：" + (lj["error"] != null && lj["error"].Type != JTokenType.Null ? lj["error"].ToString() : "未量到線寬或未確認復原");
+                                return resp;
+                            }
+                            break;
+                        }
                     case "export_sheet_2d":
                         // D4 預留：整張圖紙匯出。目前建議做法＝list_sheets 取每個視埠的 viewId，逐一 export_view_2d，
                         // 網頁依 sheetBox 組合。CustomExporter 能否直接對 ViewSheet 執行尚未實測（見 docs/schema.md）。
                         resp.Error = "export_sheet_2d 尚未實作（D4）。請用 list_sheets 取視埠，逐一 export_view_2d。";
                         return resp;
                     default:
-                        resp.Error = "未知指令：" + req.CommandName + "（可用：ping, list_sheets, export_view_2d, inspect_elements, export_family_symbols, probe_plan_regions）";
+                        resp.Error = "未知指令：" + req.CommandName + "（可用：ping, list_sheets, export_view_2d, export_styles, probe_line_weights, inspect_elements, export_family_symbols, probe_plan_regions）";
                         return resp;
                 }
                 resp.Success = true;
@@ -318,6 +334,88 @@ namespace RevitDrawingExport.Server
             File.WriteAllText(outPath, Newtonsoft.Json.JsonConvert.SerializeObject(result, Newtonsoft.Json.Formatting.Indented), new System.Text.UTF8Encoding(false));
             var jo = Newtonsoft.Json.Linq.JObject.FromObject(result);
             jo.Remove("sites");
+            jo["outPath"] = outPath; jo["bytes"] = new FileInfo(outPath).Length;
+            return jo;
+        }
+
+        /// <summary>
+        /// 0.7.6 唯讀：物件樣式、線型定義、填充圖樣定義、材料、該視圖的類別／過濾器／元件層級覆寫。
+        /// 選用 viewId／viewUniqueId（沒給＝只匯出文件層級的規則，不含視圖覆寫）；outPath（絕對路徑 .json，有給就寫檔、回傳摘要）；
+        /// includeElementOverrides（預設 true）、maxElementOverrides（預設 3000）、includeAllMaterials（預設 false）。
+        /// </summary>
+        private static object ExportStyles(UIApplication app, JObject p)
+        {
+            var doc = RequireDoc(app);
+            View view = null;
+            JToken t;
+            if ((p.TryGetValue("viewId", out t) || p.TryGetValue("viewUniqueId", out t) || p.TryGetValue("uniqueId", out t)) && t.Type != JTokenType.Null)
+                view = ResolveView(doc, p);
+            var opt = new StyleExportOptions();
+            if (p.TryGetValue("includeElementOverrides", out t) && t.Type != JTokenType.Null) opt.IncludeElementOverrides = t.Value<bool>();
+            if (p.TryGetValue("maxElementOverrides", out t) && t.Type != JTokenType.Null) opt.MaxElementOverrides = Math.Max(0, t.Value<int>());
+            if (p.TryGetValue("includeAllMaterials", out t) && t.Type != JTokenType.Null) opt.IncludeAllMaterials = t.Value<bool>();
+            var sw = Stopwatch.StartNew();
+            var result = StyleExporter.Export(doc, view, opt);
+            sw.Stop();
+            result["elapsedMs"] = sw.ElapsedMilliseconds;
+            string outPath = (string)p["outPath"];
+            if (string.IsNullOrWhiteSpace(outPath)) return result;
+            if (!Path.IsPathRooted(outPath) || !outPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("outPath 必須是絕對路徑且副檔名 .json");
+            var dir = Path.GetDirectoryName(outPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(outPath, result.ToString(Newtonsoft.Json.Formatting.Indented), new System.Text.UTF8Encoding(false));
+            var summary = new JObject
+            {
+                ["outPath"] = outPath, ["bytes"] = new FileInfo(outPath).Length,
+                ["stats"] = result["stats"], ["view"] = result["view"],
+                ["elementOverrides"] = result["elementOverrides"] != null
+                    ? new JObject { ["scanned"] = result["elementOverrides"]["scanned"], ["total"] = result["elementOverrides"]["total"], ["byField"] = result["elementOverrides"]["byField"], ["byCategory"] = result["elementOverrides"]["byCategory"] }
+                    : null,
+                ["lineWeightTable"] = result["lineWeightTable"],
+                ["warnings"] = result["warnings"], ["elapsedMs"] = result["elapsedMs"],
+            };
+            return summary;
+        }
+
+        /// <summary>
+        /// 0.7.6：線寬校準（臨時修改後一定 RollBack）。選用 viewId（讀其比例當預設比例之一）、scales（整數陣列，預設＝來源視圖比例＋50／100／200，最多 8 個）、
+        /// pens（1–16，預設全部）、kind（auto｜drafting｜plan）、outPath（.json，有給就寫完整結果、回傳摘要）。
+        /// </summary>
+        private static object ProbeLineWeights(UIApplication app, JObject p)
+        {
+            var doc = RequireDoc(app);
+            View view = null;
+            JToken t;
+            if ((p.TryGetValue("viewId", out t) || p.TryGetValue("viewUniqueId", out t) || p.TryGetValue("uniqueId", out t)) && t.Type != JTokenType.Null)
+                view = ResolveView(doc, p);
+            var o = new LineWeightProbeOptions();
+            if (p.TryGetValue("pens", out t) && t is JArray pa) o.Pens = Core.LineWeightMath.NormalizePens(pa.Select(x => x.Value<int>()));
+            var scales = new List<int>();
+            if (p.TryGetValue("scales", out t) && t is JArray sa) scales.AddRange(sa.Select(x => x.Value<int>()));
+            else
+            {
+                if (view != null) { try { scales.Add(view.Scale); } catch { } }
+                scales.AddRange(new[] { 50, 100, 200 });
+            }
+            o.Scales = Core.LineWeightMath.NormalizeScales(scales);
+            if (o.Scales.Count == 0) throw new ArgumentException("scales 必須是 1–100000 的整數陣列");
+            if (p.TryGetValue("kind", out t) && t.Type != JTokenType.Null)
+            {
+                var k = t.Value<string>().Trim().ToLowerInvariant();
+                if (k != "auto" && k != "drafting" && k != "plan") throw new ArgumentException("kind 必須是 auto／drafting／plan");
+                o.Kind = k;
+            }
+            var result = LineWeightProbe.Run(doc, view, o);
+            string outPath = (string)p["outPath"];
+            if (string.IsNullOrWhiteSpace(outPath)) return result;
+            if (!Path.IsPathRooted(outPath) || !outPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("outPath 必須是絕對路徑且副檔名 .json");
+            var dir = Path.GetDirectoryName(outPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(outPath, result.ToString(Newtonsoft.Json.Formatting.Indented), new System.Text.UTF8Encoding(false));
+            var jo = (JObject)result.DeepClone();
+            jo.Remove("samples");
             jo["outPath"] = outPath; jo["bytes"] = new FileInfo(outPath).Length;
             return jo;
         }

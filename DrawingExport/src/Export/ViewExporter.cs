@@ -64,6 +64,9 @@ namespace RevitDrawingExport.Export
             bool rolledBack = false;
             var rbWarnings = new List<string>();
             int elemBefore = CountModelElements(doc);
+            // 0.7.6：暫存剖面的剖面線是 Viewer 元素（OST_Viewers），不是視圖本身；先記下既有 Viewer，建完暫存視圖後取差集
+            var viewersBefore = CollectViewerIds(doc);
+            HashSet<long> skipIds = null;
             using (var tg = new TransactionGroup(doc, "RevitDrawingExport 臨時視圖"))
             {
                 tg.Start();
@@ -104,9 +107,12 @@ namespace RevitDrawingExport.Export
                         if (sor != null) ViewOverrides.FinishSectionReport(sor, temp, spec.Section);
                         t.Commit();
                     }
+                    skipIds = new HashSet<long> { temp.Id.Value };
+                    foreach (var vid in CollectViewerIds(doc)) if (!viewersBefore.Contains(vid)) skipIds.Add(vid);
+                    log.Add("tempView.selfSkipIds=" + string.Join(",", skipIds));
                     // 0.7.5：檔案改到 RollBack 之後才寫（才能把 rolledBack 結果寫進去），這裡 outPath 傳 null
                     long b0;
-                    result = ExportCore(doc, temp, view, opt, null, log, out b0, beforeWrite, sor);
+                    result = ExportCore(doc, temp, view, opt, null, log, out b0, beforeWrite, sor, skipIds);
                 }
                 finally
                 {
@@ -136,6 +142,18 @@ namespace RevitDrawingExport.Export
             return result;
         }
 
+        private static HashSet<long> CollectViewerIds(Document doc)
+        {
+            var set = new HashSet<long>();
+            try
+            {
+                foreach (var id in new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_Viewers).WhereElementIsNotElementType().ToElementIds())
+                    set.Add(id.Value);
+            }
+            catch { }
+            return set;
+        }
+
         private static int CountModelElements(Document doc)
         {
             try { return new FilteredElementCollector(doc).WhereElementIsNotElementType().GetElementCount(); } catch { return -1; }
@@ -159,7 +177,7 @@ namespace RevitDrawingExport.Export
             return ExportCore(doc, view, view, opt, null, new List<string>(), out b);
         }
 
-        private static DrawingData ExportCore(Document doc, View view, View source, ExportOptionsEx opt, string outPath, List<string> log, out long bytes, Action<DrawingData> beforeWrite = null, SectionOverrideRec sectionOverride = null)
+        private static DrawingData ExportCore(Document doc, View view, View source, ExportOptionsEx opt, string outPath, List<string> log, out long bytes, Action<DrawingData> beforeWrite = null, SectionOverrideRec sectionOverride = null, HashSet<long> skipSelfIds = null)
         {
             ViewFrame frame;
             var info = BuildViewInfo(doc, view, out frame);
@@ -174,8 +192,14 @@ namespace RevitDrawingExport.Export
                 info.Id = source.Id.Value; info.UniqueId = source.UniqueId; info.Name = source.Name;
             }
             var ctx = new DrawingExportContext(doc, view, info, frame, opt);
-            // 0.7.5：臨時視圖自身的元素（暫存剖面線，cat=Views）不是來源視圖看得到的東西，匯出時排除；來源視圖自己的剖面線不受影響
-            if (!ReferenceEquals(view, source)) ctx.SkipSelfElementId = view.Id.Value;
+            // 0.7.5／0.7.6：臨時視圖自身的元素（暫存剖面線＝Viewer 元素，cat=Views／bic=OST_Viewers）不是來源視圖看得到的東西，匯出時排除；
+            // 來源視圖自己的剖面線不受影響。0.7.5 只排除視圖 id（實機沒生效），0.7.6 改排除視圖 id＋新出現的 Viewer id
+            if (!ReferenceEquals(view, source))
+            {
+                var ids = skipSelfIds != null ? new HashSet<long>(skipSelfIds) : new HashSet<long>();
+                ids.Add(view.Id.Value);
+                ctx.SkipSelfElementIds = ids;
+            }
             using (var ce = new CustomExporter(doc, ctx))
             {
                 ce.IncludeGeometricObjects = opt.IncludeGeometricObjects;

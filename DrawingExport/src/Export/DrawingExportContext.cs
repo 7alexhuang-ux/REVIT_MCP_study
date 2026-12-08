@@ -40,9 +40,19 @@ namespace RevitDrawingExport.Export
 
         public DrawingData Data { get; }
 
-        /// <summary>0.7.5：要排除的元素 id（臨時視圖本身，其剖面線會被 CustomExporter 當成視圖內元素輸出）；-1＝不排除。</summary>
-        public long SkipSelfElementId = -1;
+        /// <summary>
+        /// 0.7.5／0.7.6：要排除的元素 id（臨時視圖本身，其剖面線會被 CustomExporter 當成視圖內元素輸出）。
+        /// 0.7.5 只放了視圖 id，實機沒有生效：剖面線輸出的是 Viewer 元素（OST_Viewers，id＝視圖 id − 1，例如視圖 2492776 的剖面線是 2492775），
+        /// 不是視圖本身。0.7.6 改放「視圖 id＋建立暫存視圖後新出現的 OST_Viewers 元素 id」。null／空＝不排除。
+        /// </summary>
+        public HashSet<long> SkipSelfElementIds;
         public int SkippedSelfCount;
+
+        private bool IsSelfSkipped(ElementNode node)
+        {
+            return SkipSelfElementIds != null && SkipSelfElementIds.Count > 0 && node.ElementId.Value > 0
+                && SkipSelfElementIds.Contains(node.ElementId.Value) && (node.LinkInstanceId == null || node.LinkInstanceId.Value <= 0);
+        }
 
         private readonly View _view;
         private readonly List<ElementId> _passFilters = new List<ElementId>();
@@ -534,7 +544,7 @@ namespace RevitDrawingExport.Export
         public RenderNodeAction OnElementBegin2D(ElementNode node)
         {
             Count("OnElementBegin2D");
-            if (SkipSelfElementId > 0 && node.ElementId.Value == SkipSelfElementId && (node.LinkInstanceId == null || node.LinkInstanceId.Value <= 0))
+            if (IsSelfSkipped(node))
             {
                 SkippedSelfCount++;
                 return RenderNodeAction.Skip;   // 不 push；OnElementEnd2D 對這個 id 也不 pop
@@ -546,7 +556,7 @@ namespace RevitDrawingExport.Export
 
         public void OnElementEnd2D(ElementNode node)
         {
-            if (SkipSelfElementId > 0 && node.ElementId.Value == SkipSelfElementId && (node.LinkInstanceId == null || node.LinkInstanceId.Value <= 0)) return;
+            if (IsSelfSkipped(node)) return;
             if (_elemStack.Count > 0) _elemStack.Pop();
         }
 
