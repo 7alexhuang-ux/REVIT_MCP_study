@@ -46,9 +46,15 @@ def cat_of(d, e):
     return d["elements"][e].get("cat") or "(none)"
 
 
-def data_bbox(d, use_crop=False):
-    if use_crop and d["view"].get("cropUv"):
-        a = d["view"]["cropUv"]
+def data_bbox(d, use_crop=False, robust=True):
+    """模型座標範圍（英呎）。優先序：
+    1. 視圖裁切框 view.cropUv（cropActive 為真時預設採用；use_crop=True 時有框就用）；
+    2. 沒有裁切框：robust=True 取全部座標的 1%～99% 分位數再外推 10%（避開 Site 線延伸很遠造成的巨大畫布）；
+       robust=False 取全部座標極值（舊行為）。
+    schema 註：外掛 JSON 的 cropUv 在視圖沒啟用裁切框時為 null，屆時走分位數。"""
+    v = d.get("view") or {}
+    a = v.get("cropUv")
+    if a and (use_crop or v.get("cropActive")):
         return (a[0], a[1], a[2], a[3])
     xs, ys = [], []
     for l in d["lines"]:
@@ -64,7 +70,13 @@ def data_bbox(d, use_crop=False):
         ys.append(t["p"][1])
     if not xs:
         return (0.0, 0.0, 1.0, 1.0)
-    return (min(xs), min(ys), max(xs), max(ys))
+    if not robust or len(xs) < 50:
+        return (min(xs), min(ys), max(xs), max(ys))
+    ax, ay = np.asarray(xs), np.asarray(ys)
+    x0, x1 = np.percentile(ax, [1, 99])
+    y0, y1 = np.percentile(ay, [1, 99])
+    px, py = (x1 - x0) * 0.1, (y1 - y0) * 0.1
+    return (float(x0 - px), float(y0 - py), float(x1 + px), float(y1 + py))
 
 
 def union_bbox(a, b):
@@ -74,7 +86,7 @@ def union_bbox(a, b):
 class Frame:
     """模型座標（英呎）→ 像素。k = 每模型英呎的像素數 = dpi * 12 / scale。ss = 超取樣倍率。"""
 
-    def __init__(self, bbox, dpi, scale, margin_ft=1.0, ss=2):
+    def __init__(self, bbox, dpi, scale, margin_ft=1.0, ss=2, max_px=4000):
         self.dpi = float(dpi)
         self.scale = float(scale)
         self.k = self.dpi * FT_IN / self.scale
@@ -83,6 +95,13 @@ class Frame:
         self.v1 = bbox[3] + margin_ft
         u1 = bbox[2] + margin_ft
         v0 = bbox[1] - margin_ft
+        # 最大像素上限（長邊）：超過就等比例降低 k（dpi 同步降低），避免 Site 線延伸造成數百 GiB 的畫布。
+        if max_px:
+            longest = max((u1 - self.u0) * self.k, (self.v1 - v0) * self.k)
+            if longest > max_px:
+                f = max_px / longest
+                self.k *= f
+                self.dpi *= f
         self.W = max(1, int(math.ceil((u1 - self.u0) * self.k)))
         self.H = max(1, int(math.ceil((self.v1 - v0) * self.k)))
 
@@ -454,7 +473,8 @@ def main(argv=None):
     ap.add_argument("--dpi", type=float, default=100)
     ap.add_argument("--scale", type=float, default=None, help="比例分母（預設取 JSON view.scale）")
     ap.add_argument("--bbox", type=float, nargs=4, metavar=("U0", "V0", "U1", "V1"), help="模型座標範圍（英呎）")
-    ap.add_argument("--use-crop", action="store_true", help="以視圖裁剪框為範圍")
+    ap.add_argument("--use-crop", action="store_true", help="強制以視圖裁剪框 view.cropUv 為範圍（預設：cropActive 為真時自動採用，否則用 1%%~99%% 分位數）")
+    ap.add_argument("--max-px", type=int, default=4000, help="畫布長邊像素上限（超過等比例降低 dpi），0＝不限")
     ap.add_argument("--margin", type=float, default=1.0, help="邊界（英呎）")
     ap.add_argument("--ss", type=int, default=2, help="超取樣倍率")
     ap.add_argument("--lw-unit", default="auto", choices=["auto", "feet", "inch", "mm"])
@@ -473,7 +493,7 @@ def main(argv=None):
     d = load_drawing(a.json)
     scale = a.scale or d["view"].get("scale") or 96
     bbox = tuple(a.bbox) if a.bbox else data_bbox(d, a.use_crop)
-    fr = Frame(bbox, a.dpi, scale, a.margin, a.ss)
+    fr = Frame(bbox, a.dpi, scale, a.margin, a.ss, a.max_px)
     flt = Filter(cats=a.cats.split(",") if a.cats else None,
                  classes=a.classes.split(",") if a.classes else None,
                  text=not a.no_text, fills=not a.no_fills)

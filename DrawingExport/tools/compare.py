@@ -145,7 +145,7 @@ def run(args, log=print):
     if args.ref_json:
         mode = "json-json"
         dr = R.load_drawing(args.ref_json)
-        bbox = R.union_bbox(R.data_bbox(dr), R.data_bbox(dt))
+        bbox = R.data_bbox(dr) if dr["view"].get("cropUv") else R.union_bbox(R.data_bbox(dr), R.data_bbox(dt))  # 有裁切框就只用標準答案的框
         fr = R.Frame(bbox, args.dpi, scale, margin_ft=1.0, ss=args.ss)
         ref_ink = R.render_ink(dr, fr, **kw)
         ref_text_ink = R.render_layer_ink(dr, fr, "(text)", **kw) if dr.get("texts") else np.zeros_like(ref_ink)
