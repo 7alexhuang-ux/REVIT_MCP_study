@@ -2,7 +2,7 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
-## 0.7.13（2026-12-09，未部署、未實機驗證）
+## 0.7.13（2026-12-09，06:29 已在 Snowdon 8974 實機驗證，見 verify_0.7.13.md）
 
 網頁端 cmp_annot 第 11 節（A102 L2 驗證）找到的外掛缺口：窗／門標籤形狀（Window Tags 召回 68.2%、多畫 36.1%）、視圖專屬詳圖線（L2 8 條）、族群符號涵蓋率（267／1,235）、探針與 `run_probe.ps1`。
 

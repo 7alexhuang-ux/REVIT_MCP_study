@@ -1086,6 +1086,8 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 
 ### 32.2 `export_tag_symbols`（唯讀，不開 Transaction）
 
+> **資料來源注意（0.7.13 審查）**：符號線取自本視圖的 2D 匯出（`ViewExporter.ExportData` 依標籤 id），等於答案圖面的線；族群文件本身的幾何（`get_Geometry`）取不到。因此在同一視圖「貼回吻合」是循環論證，不算獨立驗證；真正有資訊量的是同類型多個實例換算後一致（consistency＝1.0）。要證明泛化需換視圖或比例實測。Wall／Planting 的 `variants` 是在含引線的線上分群，差異多半來自引線，不是符號本身。非 0 旋轉、flip、垂直方向標籤未實測。
+
 Parameters：`viewId`（或 `viewUniqueId`；必填）、選用 `outPath`（絕對路徑 .json；有給就寫檔並回傳 `{outPath, bytes, stats, view, notes, warnings, elapsedMs}`）、`tolMm`（同型實例符號線比對容差，模型座標毫米，預設 2）、`consensusFrac`（預設 0.6）、`probeApiGeometry`（預設 true）。
 
 **取法與為什麼不直接讀族群幾何**：標籤（`IndependentTag`／`SpatialElementTag`）是註記元件，`Element.get_Geometry(Options{View})` 對同為註記元件的 Viewer／ElevationMarker 已實測 41／41 取不到曲線（§31.7）；`FamilySymbol` 的族群檔座標要 `EditFamily` 開族群文件（會建立文件、耗時、可能觸發載入，本版不用）。所以走與 `export_view_markers`（0.7.12）相同的路：跑一次 2D 匯出（`ViewExporter.ExportData`），依標籤元件 id 取 Revit 實際畫出的線與填充，再換算成標籤本地座標。好處：族群內 Yes/No 可見性參數、類型參數、細部層級都已由 Revit 套用，輸出的是「這張視圖這個比例下實際畫出的樣子」；代價：整張視圖匯出一次（約 2–8 秒），且不是族群檔裡的原始座標。`apiGeometry` 欄位（每個類型第一個實例的 `get_Geometry` 曲線數）供下次實測確認「標籤也取不到」（預期 `curves＝0`）。
@@ -1164,4 +1166,4 @@ Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurv
 
 ### 32.7 版本與工具（0.7.13）
 
-版本 0.7.13：`ping.version`、`exporter`（`RevitDrawingExport 0.7.13`）；新指令 `export_tag_symbols`、`export_detail_lines`；新純函式 `Core/TagSymbolMath`（`ToLocal／FromLocal／PolyToLocal／ConsensusLineIndexes／Coverage／Bounds`），單元測試 `TagSymbolMathTests` 7 項（共 112 項，全過）；`TagExporter.CollectTags` 抽出供共用。工具：`tools/run_tag_symbols.ps1`＋`tools/check_tag_symbols.py`（A 類型數、B 貼回、C／D 形狀；`--selftest`）、`tools/run_detail_lines.ps1`＋`tools/check_detail_lines.py`（A id 集合、B 位置、C 逐線、D 對帳、E 詳圖組件；`--selftest`）。`run_markers.ps1` 接受 0.7.12／0.7.13，其餘 run 腳本接受 0.7.13。R24 建置 0 錯誤。**全部尚未實機驗證**；步驟見 `verify_0.7.13.md`。
+版本 0.7.13：`ping.version`、`exporter`（`RevitDrawingExport 0.7.13`）；新指令 `export_tag_symbols`、`export_detail_lines`；新純函式 `Core/TagSymbolMath`（`ToLocal／FromLocal／PolyToLocal／ConsensusLineIndexes／Coverage／Bounds`），單元測試 `TagSymbolMathTests` 7 項（共 112 項，全過）；`TagExporter.CollectTags` 抽出供共用。工具：`tools/run_tag_symbols.ps1`＋`tools/check_tag_symbols.py`（A 類型數、B 貼回、C／D 形狀；`--selftest`）、`tools/run_detail_lines.ps1`＋`tools/check_detail_lines.py`（A id 集合、B 位置、C 逐線、D 對帳、E 詳圖組件；`--selftest`）。`run_markers.ps1` 接受 0.7.12／0.7.13，其餘 run 腳本接受 0.7.13。R24 建置 0 錯誤。2026-12-09 06:29 已實機驗證，結果見 `verify_0.7.13.md`。
