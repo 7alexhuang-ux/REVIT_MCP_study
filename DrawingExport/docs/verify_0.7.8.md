@@ -1,0 +1,31 @@
+# 0.7.8 部署後驗證（主線執行）
+
+前提：dll 已編譯（`DrawingExport\bin\Release.R24\RevitDrawingExport.dll`）。**部署由主線做**（本版 commit 不含部署）。**Snowdon 驗證實例用 port 8974**（環境變數 `REVIT_DRAWING_EXPORT_PORT=8974` 啟動；8973 是另一個 Revit 實例，不得送指令）。指令在 `C:\Project\REVIT_MCP_study` 執行；輸出放 `C:\Temp\drawing2d\`；**JSON 參數裡的路徑一律用正斜線**。規格見 `schema.md` §27.5。其他驗證（門符號、探針、單元測試）照 `verify_0.7.3.md` 第 2～4 節，版本檢查改 0.7.8，單元測試 99 項。
+
+## 0. 版本
+
+`ping` 的 `Data.version` 必須是 `0.7.8`。
+
+## 1. 一次跑完（export_grids＋export_view_2d 重匯＋核對）
+
+```
+pwsh -NoProfile -File DrawingExport\tools\run_grids.ps1 -Port 8974 -ViewId 1350581 -OutDir C:/Temp/drawing2d/grid078
+```
+
+腳本現在以 UTF-8 讀回應，含中文的 `export_grids` 回應可以解析；最後自動跑 `python DrawingExport/tools/check_grids.py grids.json export_plan.json`。
+
+### 驗收
+
+1. **腳本不再報 JSON 解析錯**：畫面印出 `grids stats`、`grids head`、`export_plan: polylines=… elements=… errors=0`。
+2. **版本**：`grids.json` 的 `source.exporter` ＝ `RevitDrawingExport 0.7.8`（`check_grids.py` 因此走新檔模式，輸出沒有「舊檔模式」那一行）。
+3. **viewPath ＝ 圖面線**：`viewPathKind` 全是 `ViewSpecific`；`grids[].viewPath` 與 `viewSpecificPath` 相同。抽 3 條（1 號、A、9 號）與 `export_plan.json` 同 Grid 元件的 `seg` 端點比對（英呎，÷0.3048）：預期 1 號 y −43.561→72.796、A x −123.26→85.77。
+4. **軸號圓數**：`stats.bubbleEnd0＋bubbleEnd1`＝**21**（預期 6＋15）；`NE Corner`（Dimension Reference）的 `bubbleApiEnd1`＝true、`bubbleEnd1`＝false。
+5. **check_grids.py 全過**：A 項 21／21（框內、圓心＝文字 ≤ 0.5 ft、半徑中位數 ≈ 2.000 ft）；B 項推算 21 個、21 個落在圖面圓心 ≤ 0.5 ft、圓數 21＝21；結論「全部通過」，結束碼 0。
+6. **回歸**：`export_plan.json` 的 `stats.polylines` 與 0.7.7 相同（15111、Δ＝0）；`export_grids` 的 `stats.grids`＝16、`withViewPath`＝16。
+7. **唯讀**：Revit 畫面與 Undo 清單沒有新增項目。
+
+若 B 項仍有未命中：貼回 `check_grids.py` 輸出的「未命中」列（名稱、端、距離），並貼該 Grid 的 `viewPath`、`viewSpecificPath`、`extentEnd0／1`。
+
+## 2. 回歸
+
+0.7.7 的其他驗證（座標修正 A 項、`export_styles` 的 `penNumbersUsed`、`check_line_widths.py` 筆號核對）內容沒有變動，不必重做；若時間允許，抽跑 `run_styles.ps1` 確認版本檢查接受 0.7.8。

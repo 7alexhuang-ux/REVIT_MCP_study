@@ -2,6 +2,16 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
+## 0.7.8（2026-12-09，未部署、未實機驗證）
+
+0.7.7 主線實測（`verify_0.7.7.md` 最後一節）：座標修正 A 項通過（軸號圓 21／21 在框內、圓心＝軸號文字、半徑中位數 2.000 ft）；`export_grids` B 項未通過（22 個推算圓心 vs 21 個圖面圓、全部差 8.0 ft）；`run_grids.ps1` 解析含中文的回應失敗。
+
+- **根因一（差 8 ft）**：`viewPath` 取了 `GetCurvesInView(Model)`（兩端 `GetDatumExtentTypeInView` 全是 `Model` 時 0.7.7 取 Model 曲線），但圖面實際畫出的線＝`GetCurvesInView(ViewSpecific)`（A101 L1 的 16 條 Grid，`export_view_2d` 的 `seg` 與 `viewSpecificPath` 16／16 完全相同；Model 曲線每端少 8 ft＝2.4384 m）。軸號圓心＝ViewSpecific 端點外側 2.000 ft（1：74.796＝72.796＋2.0）。修法：`GridExporter` 的 `viewPath／viewPathUv` 一律取 ViewSpecific 曲線（`Model(fallback)` 僅在取不到時）。端點順序（起點＝`End0`、終點＝`End1`）同時驗證成立。
+- **根因二（22 對 21）**：多出的是 `NE Corner`（類型 `Dimension Reference`，`Symbol＝<none>`）：`IsBubbleVisibleInView` 回 true 但沒有 Grid Head 符號，圖面沒有圓。修法：`bubbleEnd0／1`＝旗標且類型有符號，原始旗標放 `bubbleApiEnd0／1`；`stats.bubbleEnd0／1` 依此計（預期 6＋15＝21）。
+- **`check_grids.py`**：0.7.8 檔直接用 `viewPathUv`；0.7.7 舊檔進「舊檔模式」（`viewSpecificPath` 平移到視圖座標、略過無符號的 Grid）。離線用 grid077 的兩個檔：A 通過、B 通過（推算 21 個、21 個 ≤ 0.5 ft 命中、圓數 21＝21）。
+- **`run_grids.ps1`**：curl 輸出改寫檔（`-o`）再以 UTF-8 `ReadAllText` 後 `ConvertFrom-Json`（0.7.7 用 console 字碼頁解碼，含中文回應解析失敗）；版本檢查 0.7.8；說明補「Snowdon 驗證實例用 `-Port 8974`，8973 是另一個 Revit 實例」。
+- 版本 0.7.8；`run_styles／run_probe／run_section_override` 版本檢查接受 0.7.8；`docs/schema.md` §27.5（根因、證據、網頁端算軸號圓位置的規則）、§27.6；`docs/verify_0.7.8.md`。單元測試 99 項（既有；本版沒有新增）；R24 建置 0 錯誤。
+
 ## 0.7.7（2026-12-09，未部署、未實機驗證）
 
 網頁端 cmp_annot 的兩個外掛待辦（`notes.md` 第 6 節）加 0.7.6 審查待修。

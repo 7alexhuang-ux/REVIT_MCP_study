@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check_grids.py（0.7.7）
+"""check_grids.py（0.7.8）
 
 核對兩件事（主線部署 0.7.7 後用）：
   A. export_view_2d（0.7.7 重匯）的軸號圓座標是否已修好：圓心＝同元件的軸號文字位置、半徑約 2 ft（1/4" Bubble × 比例 96）、落在裁切框內。
@@ -10,6 +10,9 @@
   python DrawingExport/tools/check_grids.py <grids.json> <export_view_2d.json> [--tol-ft 0.5]
 
 grids.json＝export_grids 的輸出（公尺）；export_view_2d.json＝同一個視圖、0.7.7 重匯的輸出（視圖座標英呎）。
+0.7.8：viewPath 改取 GetCurvesInView(ViewSpecific)（0.7.7 的 Model 曲線每端少 8 ft），且沒有 Grid Head 符號的類型（Dimension Reference）不再報軸號圓。
+離線核對 0.7.7 的舊 grids.json 時（exporter 版本 < 0.7.8）自動改用 viewSpecificPath（以 viewPathUv 與 viewPath 的起點差換成視圖座標，僅適用平移座標系），
+並略過沒有 Grid Head 符號的 Grid（舊檔的 bubbleEnd 旗標沒排除它）；輸出會標「舊檔模式」。
 結束碼 0＝全部通過、1＝有未通過項、2＝輸入不合格（例如匯出檔不是 0.7.7）。
 """
 import argparse
@@ -102,8 +105,20 @@ def main():
     else:
         r_m = rpm / 1000.0 * scale
         expected = []
+        gver = str(gf.get("source", {}).get("exporter", ""))
+        legacy = gver.endswith("0.7.7") or gver.endswith("0.7.6")
+        if legacy:
+            print("    （舊檔模式：grids.json 是 %s；改用 viewSpecificPath，並略過沒有 Grid Head 符號的 Grid）" % gver)
         for g in gf.get("grids", []):
             path = g.get("viewPathUv")
+            if legacy:
+                vs, vp = g.get("viewSpecificPath"), g.get("viewPath")
+                if not (vs and vp and path and len(vs) >= 4):
+                    continue
+                dx0, dy0 = path[0] - vp[0], path[1] - vp[1]
+                path = [v + (dx0 if i % 2 == 0 else dy0) for i, v in enumerate(vs)]
+                if not (g.get("head") or {}).get("symbolId"):
+                    continue
             if not path or len(path) < 4:
                 continue
             for end, flag in ((0, g.get("bubbleEnd0")), (1, g.get("bubbleEnd1"))):

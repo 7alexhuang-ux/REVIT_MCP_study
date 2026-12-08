@@ -1,10 +1,11 @@
-# run_grids.ps1 - 0.7.7 export_grids + export_view_2d (annotation-symbol coordinate fix) runner against the RevitDrawingExport service.
+# run_grids.ps1 - 0.7.8 export_grids + export_view_2d (annotation-symbol coordinate fix) runner against the RevitDrawingExport service.
 # ASCII only on purpose (Windows PowerShell 5.1 and pwsh 7). Paths inside JSON bodies use forward slashes.
 #
-# Needs: Revit running with add-in 0.7.7 deployed, project open (Snowdon).
+# Needs: Revit running with add-in 0.7.8 deployed, project open (Snowdon).
 # Usage:
 #   pwsh -NoProfile -File DrawingExport\tools\run_grids.ps1 -ViewId 1350581 -OutDir C:/Temp/drawing2d/grid077
-#   Options: -ViewId 1350581 (A101 L1)  -IncludeHidden  -DryRun
+#   Options: -ViewId 1350581 (A101 L1)  -IncludeHidden  -DryRun  -Port 8973 (default)
+#   The Snowdon verification instance runs with REVIT_DRAWING_EXPORT_PORT=8974: pass -Port 8974. 8973 is another Revit instance - do not send commands to it.
 # What it does (each case = one command; output JSON per case in OutDir):
 #   grids       : export_grids for the view          -> grids.json
 #   export_plan : export_view_2d for the same view   -> export_plan.json  (check Grid Heads are inside the crop box)
@@ -23,15 +24,22 @@ $OutDir = $OutDir.Replace("\", "/")
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
+# Responses contain Chinese. Capturing curl stdout into a PowerShell string decodes with the console code page (not UTF-8) and ConvertFrom-Json then fails,
+# so curl writes to a file (-o) and the file is read back as UTF-8 here.
+function Read-Utf8Json([string]$file) {
+    $text = [System.IO.File]::ReadAllText($file, $utf8)
+    return $text | ConvertFrom-Json
+}
+
 function Send-Cmd([string]$name, [string]$cmd, $params) {
     $bodyFile = "$OutDir/body_$name.json"
     $body = @{ CommandName = $cmd; Parameters = $params; RequestId = $name } | ConvertTo-Json -Depth 8 -Compress
     [System.IO.File]::WriteAllText($bodyFile, $body, $utf8)
     Write-Host ("[" + $name + "] " + $body)
     if ($DryRun) { return $null }
-    $resp = & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$bodyFile" --max-time 900
-    [System.IO.File]::WriteAllText("$OutDir/resp_$name.json", $resp, $utf8)
-    $o = $resp | ConvertFrom-Json
+    $respFile = "$OutDir/resp_$name.json"
+    & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$bodyFile" --max-time 900 -o $respFile
+    $o = Read-Utf8Json $respFile
     if (-not $o.Success) { Write-Host ("  FAILED: " + $o.Error); return $o.Data }
     return $o.Data
 }
@@ -39,9 +47,11 @@ function Send-Cmd([string]$name, [string]$cmd, $params) {
 if (-not $DryRun) {
     $pingFile = "$OutDir/body_ping.json"
     [System.IO.File]::WriteAllText($pingFile, '{"CommandName":"ping","Parameters":{},"RequestId":"ping"}', $utf8)
-    $ping = (& curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile") | ConvertFrom-Json
+    $pingResp = "$OutDir/resp_ping.json"
+    & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile" -o $pingResp
+    $ping = Read-Utf8Json $pingResp
     Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
-    if ($ping.Data.version -ne "0.7.7") { throw "service version is not 0.7.7 (deploy failed?)" }
+    if ($ping.Data.version -ne "0.7.8") { throw "service version is not 0.7.8 (deploy failed?)" }
 }
 
 $gp = @{ viewId = $ViewId; outPath = "$OutDir/grids.json" }

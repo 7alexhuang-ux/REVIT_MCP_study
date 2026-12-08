@@ -142,26 +142,25 @@ namespace RevitDrawingExport.Export
                 if (mdPts != null) o["modelInViewPath"] = FlatXY(mdPts);
                 o["viewCurveCount"] = Math.Max(vsCurves.Count, mdCurves.Count);
 
-                // 實際顯示的範圍：兩端都是 2D（ViewSpecific）→ 2D 曲線；兩端都是 3D（Model）→ 3D 曲線；一端一個 → 各取該端的端點（只限直線）
+                // 實際顯示的範圍（0.7.8 修正）：一律取 GetCurvesInView(ViewSpecific)。
+                // 0.7.7 依 GetDatumExtentTypeInView 兩端皆 Model 時取 Model 曲線，A101 L1 實測 16／16 條軸線畫出來的線（export_view_2d 的 seg）
+                // ＝ViewSpecific 曲線，Model 曲線每端少 8 ft（2.4384 m），軸號圓因此推算位置差 8 ft（schema §27.5）。Model 曲線只在取不到 ViewSpecific 時當後備。
                 List<XYZ> path = null; string kind = null;
-                if (extOk && e0 == DatumExtentType.ViewSpecific && e1 == DatumExtentType.ViewSpecific && vsPts != null) { path = vsPts; kind = "ViewSpecific"; }
-                else if (extOk && e0 == DatumExtentType.Model && e1 == DatumExtentType.Model && mdPts != null) { path = mdPts; kind = "Model"; }
-                else if (extOk && vsPts != null && mdPts != null && vsPts.Count == 2 && mdPts.Count == 2)
-                {
-                    path = new List<XYZ> { e0 == DatumExtentType.ViewSpecific ? vsPts[0] : mdPts[0], e1 == DatumExtentType.ViewSpecific ? vsPts[1] : mdPts[1] };
-                    kind = "Mixed"; nMixed++;
-                }
-                else if (vsPts != null) { path = vsPts; kind = "ViewSpecific(fallback)"; }
+                if (vsPts != null) { path = vsPts; kind = "ViewSpecific"; }
                 else if (mdPts != null) { path = mdPts; kind = "Model(fallback)"; }
+                if (extOk && e0 != e1) nMixed++;
                 if (path != null)
                 {
                     o["viewPath"] = FlatXY(path); o["viewPathUv"] = FlatUv(path, frame); o["viewPathKind"] = kind; nPath++;
                 }
 
                 // ---- 軸號圓是否顯示、引線 ----
+                // 0.7.8：IsBubbleVisibleInView 只是「旗標」，類型沒有 Grid Head 符號（Symbol＝<none>，例：Dimension Reference 的 NE Corner）時圖面上沒有圓，
+                // 所以 bubbleEnd0／1＝旗標且類型有符號；原始旗標另輸出 bubbleApiEnd0／1。
+                bool hasHeadSymbol = o["head"] is JObject hj && hj["symbolId"] != null;
                 bool? b0 = SafeBubble(g, DatumEnds.End0, view), b1 = SafeBubble(g, DatumEnds.End1, view);
-                if (b0.HasValue) { o["bubbleEnd0"] = b0.Value; if (b0.Value) nB0++; }
-                if (b1.HasValue) { o["bubbleEnd1"] = b1.Value; if (b1.Value) nB1++; }
+                if (b0.HasValue) { o["bubbleApiEnd0"] = b0.Value; o["bubbleEnd0"] = b0.Value && hasHeadSymbol; if (b0.Value && hasHeadSymbol) nB0++; }
+                if (b1.HasValue) { o["bubbleApiEnd1"] = b1.Value; o["bubbleEnd1"] = b1.Value && hasHeadSymbol; if (b1.Value && hasHeadSymbol) nB1++; }
                 bool? h0 = SafeHasBubble(g, DatumEnds.End0, view), h1 = SafeHasBubble(g, DatumEnds.End1, view);
                 if (h0.HasValue) o["hasBubbleEnd0"] = h0.Value;
                 if (h1.HasValue) o["hasBubbleEnd1"] = h1.Value;
@@ -176,7 +175,7 @@ namespace RevitDrawingExport.Export
             if (heads.Values.Select(x => x.RadiusMm).Distinct().Count() > 1) notes.Add("軸號圓大小在不同 Grid 類型之間不一致，頂層 head 取最多數者；各類型見 headTypes。");
             if (!rMm.HasValue) notes.Add("軸號圓半徑查不到（族群類型參數沒有直徑／半徑、類型名也解析不出尺寸），head.radiusPaperMm 為 null。");
             if (!tFt.HasValue) notes.Add("軸號文字高度查不到（Revit API 沒有讀標籤字高的方法；族群類型參數也沒有字高類參數），head.text.fontHeightFt 為 null；網頁端需自備（A101 L1 實測匯出文字 fh＝0.75 ft＝3/32 英吋×96，僅供參考，不是來自本指令）。");
-            notes.Add("viewPath 的起點對應 DatumEnds.End0、終點對應 End1（假設，依 API 文件「curve 兩端」；bubbleEnd0／1 與端點的對應請以 verify_0.7.7.md 的圓心＝軸號文字位置核對）。");
+            notes.Add("viewPath＝GetCurvesInView(ViewSpecific)（0.7.8；0.7.7 的 Model 曲線每端少 8 ft）；起點對應 DatumEnds.End0、終點對應 End1（A101 L1 實測 21 個軸號圓位置驗證，見 schema §27.5）；圓心＝端點外側再延伸 radiusPaperMm × 比例。bubbleEnd0／1 已排除沒有 Grid Head 符號的類型，原始旗標見 bubbleApiEnd0／1。");
             notes.Add("style 取自 Grid 類型參數（End Segment Pattern／Weight／Color、Center Segment…）；V/G 對 Grids 類別的覆寫未套用（見 export_styles）；wmm 不輸出（筆號→毫米請用 probe_line_weights）。Center Segment 為 Continuous 時中段實線、兩端依 End Segment 畫（實際畫法未用 PDF 驗證）。");
             notes.Add("連結模型內的 Grid 不輸出；Scope Box 範圍、半色調、過濾器造成的隱藏未處理。");
 

@@ -779,12 +779,12 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 | `headTypes[]` | 每個 Grid 類型一筆：`typeId／typeName`、`typeParams`（該類型全部參數：`{名稱:{storage,value,display,id}}`）、`head`（`symbolId／symbolFamily／symbolType`＝類型的 `Symbol` 參數所指的 Grid Head 族群類型、`radiusPaperMm`＋`radiusSource`、`textHeightFt`＋`textHeightSource`、`symbolParams`＝該族群類型的 Double 參數） |
 | `grids[]` | 每個 Grid：`id／uniqueId／name`（軸號）、`typeId／typeName`、`visibleInView`、`isCurved`、`multiSegment{id,text,gridIds}`（多段軸線）、`style`、`head`（同類型的 `headTypes[].head`） |
 | 範圍 | `viewPath`（**實際顯示的視圖內範圍**，見下）、`viewPathUv`、`viewPathKind`（`ViewSpecific`／`Model`／`Mixed`／`…(fallback)`）、`viewSpecificPath`（`GetCurvesInView(DatumExtentType.ViewSpecific, view)`，直線＝兩端點，弧形離散化）、`modelInViewPath`（`GetCurvesInView(DatumExtentType.Model, view)`）、`modelPath`（`Grid.Curve`，3D extents 的 XY 投影）、`viewCurveCount` |
-| 兩端狀態 | `extentEnd0／extentEnd1`＝`GetDatumExtentTypeInView`（`Model`＝3D 範圍、`ViewSpecific`＝2D 範圍）、`is2dEnd0／is2dEnd1`、`bubbleEnd0／bubbleEnd1`＝`IsBubbleVisibleInView(DatumEnds.End0／End1, view)`（**軸號圓是否顯示**）、`hasBubbleEnd0／1`＝`HasBubbleInView` |
+| 兩端狀態 | `extentEnd0／extentEnd1`＝`GetDatumExtentTypeInView`（`Model`＝3D 範圍、`ViewSpecific`＝2D 範圍）、`is2dEnd0／is2dEnd1`、`bubbleEnd0／bubbleEnd1`＝`IsBubbleVisibleInView(DatumEnds.End0／End1, view)` **且類型有 Grid Head 符號**（**軸號圓是否畫出來**；0.7.8 起排除 `Symbol＝<none>` 的類型，例：Dimension Reference），`bubbleApiEnd0／bubbleApiEnd1`＝API 原始旗標（0.7.8 新增）、`hasBubbleEnd0／1`＝`HasBubbleInView` |
 | `leaderEnd0／leaderEnd1` | `GetLeader` 的 `{shape, anchor, elbow, end}`（公尺 XY；沒有引線不輸出） |
 | `style` | 取自 Grid **類型**參數：`pen`（End Segment Weight）、`c`（End Segment Color，`#rrggbb`）、`pat／patName`（End Segment Pattern）、`centerSegment`（None／Continuous／Custom）、`center{pen,c,pat,patName}`（Center Segment 為 Custom 時才有，參數找不到就沒有）。**不輸出 `wmm`**（筆號→毫米請用 `probe_line_weights`）；V/G 對 Grids 類別的覆寫未套用（見 `export_styles`） |
 | `stats／notes／warnings` | 計數（`grids／withViewPath／mixedExtents／bubbleEnd0／bubbleEnd1／curved／multiSegment／leaders／is2dEnd0／is2dEnd1／notVisibleInView／gridTypes`）、說明、讀取失敗訊息 |
 
-**`viewPath` 的決定法**（「視圖內範圍」要的是實際畫出來的線，而 Revit 允許兩端各自是 2D／3D 範圍）：兩端都是 `ViewSpecific`→ 取 ViewSpecific 曲線；兩端都是 `Model`→ 取 Model 曲線；一端一種（直線）→ 各取該端的對應端點（`Mixed`）；曲線取不到才退回另一種（`(fallback)`）。`GetCurvesInView` 對「此視圖不可見」的 Grid 會丟例外，先以 `CanBeVisibleInView` 擋掉。
+**`viewPath` 的決定法**（0.7.8 修正，證據見 §27.5）：一律取 `GetCurvesInView(DatumExtentType.ViewSpecific, view)`（`viewPathKind`＝`ViewSpecific`）；取不到才退回 Model 曲線（`Model(fallback)`）。0.7.7 依兩端 `GetDatumExtentTypeInView` 分 `ViewSpecific`／`Model`／`Mixed` 取曲線，兩端都是 `Model` 時取 Model 曲線，但 A101 L1 實測畫出來的線是 ViewSpecific 曲線（Model 曲線每端少 8 ft）。`Mixed` 不再單獨處理（`stats.mixedExtents` 改為兩端範圍狀態不同的 Grid 數，僅供參考）。`GetCurvesInView` 對「此視圖不可見」的 Grid 會丟例外，先以 `CanBeVisibleInView` 擋掉。
 
 **軸號圓大小與文字高度（Revit API 沒有直接屬性）**：Grid 類型的 `Symbol` 參數指向 `OST_GridHeads` 的族群類型；①該族群類型的 Double 參數若名稱像直徑／半徑（`GridHeadMath.BubbleSizeParamKind`：Bubble／Circle／Head＋Dia／Radius，含中文）→ 取為半徑（`radiusSource=symbolParam:<名稱>`）；②否則解析類型名開頭尺寸（`1/4" Bubble`→6.35 mm、`6.5mm Bubble`→6.5 mm；`GridHeadMath.ParseRadiusMmFromName`；`radiusSource=nameParse:symbolName|gridTypeName`）——**只有 `1/4" Bubble` 與 A101 L1 答案線互驗過（6.35 vs 6.32 mm）**，其他命名慣例未驗證；③都沒有則為 `null`。文字高度：族群類型有名稱像 Text Size／Text Height／字高的 Double 參數才填（`textHeightSource`），**標籤內文字的字高在族群內部，API 讀不到**，查不到就是 `null`（A101 L1 匯出的軸號文字 `fh`＝0.75 ft＝3/32 英吋×96，僅供參考，不是本指令的輸出）。
 
@@ -813,3 +813,29 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 ### 27.4 版本與工具
 
 版本 0.7.7：`ping.version`、`exporter`（`RevitDrawingExport 0.7.7`）；`tools/run_grids.ps1`（跑 `export_grids`＋`export_view_2d`＋`check_grids.py`）、`tools/check_grids.py`（核對座標修正與 `export_grids` 的吻合）；`run_styles／run_probe／run_section_override` 的版本檢查接受 0.7.7。0.7.6 審查待修同版處理：`check_line_widths.py` 筆號核對（§7 `pen`、§26.4）、`StyleExporter` 的 `penNumbersUsed` 濾掉 <1、材料無 `patternId` 不輸出 `surfaceFg／surfaceBg／cutFg／cutBg`。單元測試 99 項（既有，全過；新純函式 `AnnotationXformMath`／`GridHeadMath` 以專案外的暫存測試驗證 9 項，未加入測試專案）。**以上全部尚未實機驗證**；驗證步驟見 `verify_0.7.7.md`。
+
+### 27.5 0.7.8：軸號圓位置差 8 ft 的根因與修法（2026-12-09）
+
+**現象**（0.7.7 主線實測，A101 L1 view 1350581，1:96；`C:/Temp/drawing2d/grid077/`）：`check_grids.py` B 項未通過——由 `viewPathUv＋bubbleEnd＋head.radiusPaperMm` 推算 22 個軸號圓心，與圖面（`export_view_2d` 的 Grid Head 圓）21 個圓心**全部相距 8.0 ft**（9 號斜軸 8.07 ft）。
+
+**根因一（位置差 8 ft）**：`viewPath` 取到的是 `GetCurvesInView(Model)` 的曲線，不是圖面實際畫出的線。16 條 Grid 的兩端 `GetDatumExtentTypeInView` 全是 `Model`，0.7.7 因此取 Model 曲線；但 `export_view_2d` 對該 Grid 元件輸出的線段（`src=seg`）16／16 與 `viewSpecificPath`（`GetCurvesInView(ViewSpecific)`）完全相同，Model 曲線每端都少 8 ft（2.4384 m）。證據（英呎）：
+
+| Grid | modelInViewPath（0.7.7 的 viewPath） | viewSpecificPath ＝ 圖面線段 | 圖面軸號圓心 |
+|---|---|---|---|
+| 1（垂直） | y −35.561 → 64.796 | y −43.561 → 72.796 | (−110.5, 74.796) |
+| A（水平） | x −115.26 → 77.77 | x −123.26 → 85.77 | (−125.26, −27.54)、(87.77, −27.54) |
+| 9（斜） | (71.972,−35.561) → (58.76,64.796) | (73.025,−43.561) → (57.706,72.796) | (57.445, 74.779) |
+
+圓心＝ViewSpecific 端點再往外 `radiusPaperMm×比例`＝6.35 mm × 96＝2.000 ft（1：74.796＝72.796＋2.0；A：−125.26＝−123.26−2.0；9：沿斜軸方向）。用 Model 端點推算（64.796＋2.0＝66.796）就差 8.0 ft。8 ft 為何存在（Revit 內部的延伸量）無法由匯出檔判斷，**未查證**；本規則只依 16／16 條的對照證據。端點順序（`viewPath` 起點＝`End0`、終點＝`End1`）同時驗證成立：`bubbleEnd1` 的 Grid 圓都在終點端，`bubbleEnd0` 的圓在起點端。
+
+**根因二（圓數 22 對 21）**：多出的是 `NE Corner`（id 2405095，類型 `Dimension Reference`，`Symbol＝<none>`，線長約 1 ft）；`IsBubbleVisibleInView(End1)` 回 `true`，但類型沒有 Grid Head 符號，圖面沒有圓（該元件在 `export_view_2d` 只有 1 條線、沒有文字）。`bubbleEnd` 只是旗標，不等於畫出圓。
+
+**修法**：①`GridExporter`：`viewPath／viewPathUv＝ViewSpecific` 曲線（`Model(fallback)` 僅在取不到時）；②`bubbleEnd0／1`＝旗標且 `head.symbolId` 存在，原始旗標改放 `bubbleApiEnd0／1`；`stats.bubbleEnd0／1` 依此計（A101 L1 預期 6＋15＝21）；③`check_grids.py`：0.7.8 檔直接用 `viewPathUv`；0.7.7 舊檔進「舊檔模式」（用 `viewSpecificPath` 平移到視圖座標、略過無符號的 Grid）。
+
+**網頁端從 `export_grids` 算軸號圓位置**（`grid-view.ts` 照此）：對每個 Grid、每個 `bubbleEndN＝true` 的端：`A＝該端的 viewPathUv 端點`（`N＝0` 取第一點、`N＝1` 取最後一點）、`B＝緊鄰的另一點`（弧形取離散化後相鄰點）；單位向量 `d＝(A−B)/|A−B|`；圓心＝`A＋d×r`，`r＝head.radiusPaperMm/1000×view.scale`（公尺；÷0.3048 為英呎）；軸號文字位置＝圓心（`export_view_2d` 實測距離 ≤ 0.5 ft）。`bubbleEnd＝false` 的端不畫圓（含 `bubbleApiEnd＝true` 但類型沒有符號者）。
+
+**離線核對（0.7.7 舊檔）**：`check_grids.py`（舊檔模式）B 項：推算 21 個，21 個落在圖面圓心 ≤ 0.5 ft 內，圓數 21＝21，通過；A 項 21／21 通過。實機重跑見 `verify_0.7.8.md`。
+
+### 27.6 版本與工具（0.7.8）
+
+版本 0.7.8：`ping.version`、`exporter`（`RevitDrawingExport 0.7.8`）；`tools/run_grids.ps1` 回應改以 UTF-8 讀取（curl `-o` 寫檔再 `ReadAllText`；0.7.7 用 console 字碼頁解碼，含中文的回應 `ConvertFrom-Json` 失敗），版本檢查改 0.7.8；`run_styles／run_probe／run_section_override` 版本檢查接受 0.7.8。單元測試 99 項（沒有新增）。**尚未實機驗證**，步驟見 `verify_0.7.8.md`。
