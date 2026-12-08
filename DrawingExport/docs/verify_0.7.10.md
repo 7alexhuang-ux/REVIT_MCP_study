@@ -38,3 +38,8 @@ pwsh -NoProfile -File DrawingExport\tools\run_annot.ps1 -Port 8974 -ViewId 13505
 ## 失敗時
 
 貼回：`resp_tags.json`／`resp_dims.json` 的 `Error` 與 `data.warnings`、`check_annot.py` 未命中清單。
+
+## 主線實測（2026-12-09 05:31，Snowdon 實例 port 8974）
+- 部署：關 Snowdon 實例、備份 backup/20261209_052520、直接覆蓋成功（雜湊一致）、重開並按 Always Load、Rhino 8；ping 0.7.10。
+- run_annot.ps1 -Port 8974（C:/Temp/drawing2d/annot0710）：tags 89（Door 33、Planting 4、Room 14、Wall 38）、dims 15（curveSpanExtent 15、curveNoPoints 0）；export_plan polylines 15111、errors 0。
+- A 通過（標籤 89／89、尺寸 15／15）；B 通過（tagHead 89／89、文字 89／89）；C 通過（curve 15／15、valueStringDisplay 15／15，2249020 已等於圖面）。結論：全部通過。
