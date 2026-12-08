@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>Revit Drawing Export</Name>
+    <Assembly>RevitDrawingExport\RevitDrawingExport.dll</Assembly>
+    <FullClassName>RevitDrawingExport.Application</FullClassName>
+    <AddInId>6f1c2b7e-3a54-4d1e-9b0a-52d8c7e41a93</AddInId>
+    <VendorId>REVITDRAWEXP</VendorId>
+    <VendorDescription>Revit 圖說 2D 匯出（IExportContext2D）</VendorDescription>
+  </AddIn>
+</RevitAddIns>

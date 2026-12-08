@@ -1,0 +1,581 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using Newtonsoft.Json;
+
+namespace RevitDrawingExport.Core
+{
+    /// <summary>JSON schema 版本；格式變更時遞增並更新 docs/schema.md。</summary>
+    public static class SchemaInfo
+    {
+        public const string Name = "revit-drawing2d";
+        public const int Version = 1;
+    }
+
+    /// <summary>
+    /// 紙面英呎 → 毫米。假設 LineProperties.LineWidth／LinePatternSegment.Length 為紙面英呎（Revit 內部長度單位）：
+    /// 官方文件未標單位，實測前這是假設；compare.py 會用 PDF 向量線寬驗證，不符時改單位。
+    /// 該值已由 Revit 依視圖比例換算，不需再乘比例。
+    /// </summary>
+    public static class PaperMm
+    {
+        public const double MmPerFoot = 304.8;
+        public static double ToMm(double paperFeet) { return paperFeet * MmPerFoot; }
+    }
+
+    public sealed class ViewInfo
+    {
+        public long Id;
+        public string UniqueId;
+        public string Name;
+        public string ViewType;
+        public int Scale;
+        public Vec3 Origin, Right, Up, ViewDir;
+        /// <summary>裁剪框（u,v 座標，英呎）；無裁剪框為 null。長度 4：minU,minV,maxU,maxV。</summary>
+        public double[] CropUv;
+        public bool CropActive;
+        public string DisplayStyle;
+        public string DocTitle;
+        /// <summary>平面視圖的實際 View Range（無論有沒有覆寫都記）；非平面為 null。</summary>
+        public ViewRangeRec ViewRange;
+        /// <summary>剖面／立面的實際剖面框；非剖面為 null。</summary>
+        public SectionBoxRec Section;
+        /// <summary>true＝匯出的是臨時複製視圖（已套覆寫，匯出後 RollBack）。</summary>
+        public bool UsedTempView;
+        /// <summary>覆寫參數與實際套用結果的文字紀錄（含失敗項）。</summary>
+        public List<string> OverrideLog = new List<string>();
+        public long SourceViewId = -1;
+    }
+
+    /// <summary>View Range 的一個平面：參照樓層＋偏移＝絕對高度（英呎，Revit 內部座標）。</summary>
+    public sealed class PlaneRec
+    {
+        public string Name;          // top｜cut｜bottom｜viewDepth
+        /// <summary>level｜unlimited｜levelAbove｜levelBelow</summary>
+        public string Mode = "level";
+        public long LevelId = -1;
+        public string LevelName;
+        public double LevelElevFt;
+        public double OffsetFt;
+        public bool HasAbs;
+        public double AbsFt;
+    }
+
+    public sealed class ViewRangeRec
+    {
+        public long GenLevelId = -1;
+        public string GenLevelName;
+        public double GenLevelElevFt;
+        public List<PlaneRec> Planes = new List<PlaneRec>();
+    }
+
+    public sealed class SectionBoxRec
+    {
+        public Vec3 Origin, Right, Up, ViewDir;
+        public double MinX, MinY, MinZ, MaxX, MaxY, MaxZ;  // 剖面框局部座標（英呎）
+        public string FarClipMode;      // none｜clip｜clipNoLine｜unknown
+        public double FarClipOffsetFt;
+        public bool HasFarClip;
+    }
+
+    public sealed class ElementRec
+    {
+        public int Index;
+        public long Id;
+        public string Uid;
+        public string Cat;
+        public string Bic;
+        public string Family;
+        public string Type;
+        public bool IsAnnotation;
+        public long LinkInstanceId = -1;
+        public string LinkInstanceUid;
+        public string LinkName;
+        /// <summary>類別在物件樣式的切面／投影線寬筆號（1–16），未取得為 -1。</summary>
+        public int CatCutPen = -1, CatProjPen = -1;
+        /// <summary>此元件在本視圖是否半色調（元件覆寫／類別覆寫／過濾器覆寫任一為 true）。</summary>
+        public bool Halftone;
+        /// <summary>FilledRegion 的填充樣式（型別的前景／背景圖樣與顏色）。</summary>
+        public FillStyleRec Fill;
+        /// <summary>視圖中對此元件的填充覆寫（元件層級 OverrideGraphicSettings 的切面／表面前景背景）。</summary>
+        public FillStyleRec FillOverride;
+        /// <summary>視圖中對此元件「類別」的切面填充覆寫（Visibility/Graphics 類別覆寫）。</summary>
+        public FillStyleRec CatFillOverride;
+        /// <summary>元件使用的材料（最多 6 個）與其切面／表面填充圖樣。</summary>
+        public List<MaterialFillRec> Materials = new List<MaterialFillRec>();
+    }
+
+    /// <summary>前景／背景填充圖樣（FillPatternElement 的 ElementId.Value，-1＝無）與顏色。</summary>
+    public sealed class FillStyleRec
+    {
+        public long FgPattern = -1, BgPattern = -1;
+        public string FgColor, BgColor;
+        public bool Masking;
+        public string Source;
+        public bool IsEmpty => FgPattern < 0 && BgPattern < 0 && FgColor == null && BgColor == null;
+    }
+
+    public sealed class MaterialFillRec
+    {
+        public long Id;
+        public string Name;
+        public FillStyleRec Cut = new FillStyleRec { Source = "materialCut" };
+        public FillStyleRec Surface = new FillStyleRec { Source = "materialSurface" };
+    }
+
+    public sealed class FillGridRec
+    {
+        public double AngleDeg, OriginU, OriginV, Shift, Offset;
+        public double[] Segments = new double[0];
+    }
+
+    public sealed class FillPatternRec
+    {
+        public long Id;
+        public string Name;
+        public string Target;   // Drafting／Model
+        public bool IsSolid;
+        public List<FillGridRec> Grids = new List<FillGridRec>();
+    }
+
+    public sealed class LineRec
+    {
+        public int Elem;           // ElementRec.Index；-1＝未歸屬元件
+        public double[] Pts;       // u0,v0,u1,v1,...（至少 2 點）
+        public double Width = -1;  // LineProperties.LineWidth 原值；-1＝無（例如 OnFaceEdge2D）
+        public string Color;       // "#rrggbb" 或 null
+        public long PatternId = -1;
+        public int Transparency;
+        public string Src;         // seg｜poly｜edge（見 docs/schema.md）
+        public string Cls = "unknown";
+        public string ClsBasis;
+        /// <summary>推定的 Revit 線寬筆號（1–16）；-1＝不知道。API 沒有逐線筆號，只由 cls 與類別物件樣式推定。</summary>
+        public int Pen = -1;
+    }
+
+    public sealed class FillRec
+    {
+        public int Elem;
+        public double[] Pts;
+        public string Color;
+        public int Transparency;
+        public string Src = "poly"; // poly＝OnPolylineSegments(IsFilled)；face＝OnFaceBegin 實驗路徑
+        /// <summary>解析後的填充圖樣（由 FillResolver 依元件填充樣式推定；-1＝未知／純色）。</summary>
+        public long FgPattern = -1, BgPattern = -1;
+        public string FgColor, BgColor;
+        /// <summary>圖樣來源：elementOverride／filledRegionType／categoryOverride／materialCut／none。</summary>
+        public string StyleSource = "none";
+    }
+
+    /// <summary>把元件的各種填充樣式來源依優先序解析成單一樣式（純邏輯，可單元測試）。</summary>
+    public static class FillResolver
+    {
+        public static FillStyleRec Resolve(ElementRec e)
+        {
+            if (e == null) return null;
+            if (e.FillOverride != null && !e.FillOverride.IsEmpty) return e.FillOverride;
+            if (e.Fill != null && !e.Fill.IsEmpty) return e.Fill;
+            if (e.CatFillOverride != null && !e.CatFillOverride.IsEmpty) return e.CatFillOverride;
+            foreach (var m in e.Materials) if (m.Cut != null && !m.Cut.IsEmpty) return m.Cut;
+            return null;
+        }
+
+        public static void Apply(DrawingData d)
+        {
+            foreach (var f in d.Fills)
+            {
+                if (f.Elem < 0 || f.Elem >= d.Elements.Count) continue;
+                var s = Resolve(d.Elements[f.Elem]);
+                if (s == null) continue;
+                f.FgPattern = s.FgPattern; f.BgPattern = s.BgPattern; f.FgColor = s.FgColor; f.BgColor = s.BgColor;
+                f.StyleSource = s.Source ?? "none";
+            }
+        }
+    }
+
+    public sealed class TextRec
+    {
+        public int Elem;
+        public string Text;
+        public double U, V;
+        public double DirU, DirV;   // BaseDirection 投影
+        public double UpU, UpV;     // UpDirection 投影
+        public double Height, FontHeight, Width, WidthScale;
+        public string Font, Color, HAlign, VAlign;
+        public bool Bold, Italic, Underline;
+    }
+
+    public sealed class PatternRec
+    {
+        public long Id;
+        public string Name;
+        /// <summary>原始段落（type,length 交錯字串，例如 "dash:0.01"）供除錯。</summary>
+        public List<string> RawSegments = new List<string>();
+        /// <summary>on／off 交錯 dash array，單位同 Revit 回報的 Length（疑為紙面英呎，未驗證）；空＝實線。</summary>
+        public double[] Dash = new double[0];
+        public bool IsSolid;
+    }
+
+    public sealed class ExportStats
+    {
+        public int Elements, Polylines, Segments, Texts, Fills, FaceEdges, FaceSilhouettes, Errors;
+        public long ElapsedMs;
+        public double MaxOffPlane;
+        public Dictionary<string, int> LinesByCategory = new Dictionary<string, int>();
+        public Dictionary<string, int> LinesByClass = new Dictionary<string, int>();
+        public Dictionary<string, int> Callbacks = new Dictionary<string, int>();
+        public List<string> Warnings = new List<string>();
+        public List<string> ErrorSamples = new List<string>();
+    }
+
+    public sealed class DrawingData
+    {
+        public ViewInfo View;
+        public List<ElementRec> Elements = new List<ElementRec>();
+        public List<LineRec> Lines = new List<LineRec>();
+        public List<TextRec> Texts = new List<TextRec>();
+        public List<FillRec> Fills = new List<FillRec>();
+        public Dictionary<long, PatternRec> Patterns = new Dictionary<long, PatternRec>();
+        public Dictionary<long, FillPatternRec> FillPatterns = new Dictionary<long, FillPatternRec>();
+        public ExportStats Stats = new ExportStats();
+        public string Exporter = "RevitDrawingExport 0.1.0";
+        public string RevitVersion;
+        public string ExportedAtUtc;
+    }
+
+    /// <summary>以串流方式輸出 JSON（避免大視圖建立巨大字串）。座標四捨五入到 1e-5 英呎。</summary>
+    public static class DrawingJsonWriter
+    {
+        public static void Write(DrawingData d, TextWriter tw)
+        {
+            using (var w = new JsonTextWriter(tw) { Formatting = Formatting.None, Culture = CultureInfo.InvariantCulture })
+            {
+                w.WriteStartObject();
+                w.WritePropertyName("schema"); w.WriteValue(SchemaInfo.Name);
+                w.WritePropertyName("version"); w.WriteValue(SchemaInfo.Version);
+                w.WritePropertyName("exporter"); w.WriteValue(d.Exporter);
+                w.WritePropertyName("revitVersion"); w.WriteValue(d.RevitVersion);
+                w.WritePropertyName("exportedAtUtc"); w.WriteValue(d.ExportedAtUtc);
+                w.WritePropertyName("units"); w.WriteValue("feet");
+                w.WritePropertyName("lineWidthAssumedUnit"); w.WriteValue("paperFeet");
+                w.WritePropertyName("mmPerFoot"); w.WriteValue(PaperMm.MmPerFoot);
+                w.WritePropertyName("coordinateSystem");
+                w.WriteValue("u=(p-origin).right, v=(p-origin).up, in view plane, feet, +v up; origin/right/up/viewDir are model-space (Revit internal feet)");
+
+                // view
+                var v = d.View;
+                w.WritePropertyName("view"); w.WriteStartObject();
+                Prop(w, "id", v.Id); Prop(w, "uniqueId", v.UniqueId); Prop(w, "name", v.Name);
+                Prop(w, "viewType", v.ViewType); Prop(w, "scale", v.Scale);
+                Prop(w, "displayStyle", v.DisplayStyle); Prop(w, "doc", v.DocTitle);
+                PropVec(w, "origin", v.Origin); PropVec(w, "right", v.Right); PropVec(w, "up", v.Up); PropVec(w, "viewDir", v.ViewDir);
+                Prop(w, "cropActive", v.CropActive);
+                w.WritePropertyName("cropUv");
+                if (v.CropUv == null) w.WriteNull();
+                else { w.WriteStartArray(); foreach (var x in v.CropUv) WriteNum(w, x); w.WriteEndArray(); }
+                if (v.SourceViewId >= 0) Prop(w, "sourceViewId", v.SourceViewId);
+                Prop(w, "usedTempView", v.UsedTempView);
+                if (v.OverrideLog.Count > 0)
+                {
+                    w.WritePropertyName("overrideLog"); w.WriteStartArray();
+                    foreach (var s in v.OverrideLog) w.WriteValue(s);
+                    w.WriteEndArray();
+                }
+                if (v.ViewRange != null)
+                {
+                    var vr = v.ViewRange;
+                    w.WritePropertyName("viewRange"); w.WriteStartObject();
+                    Prop(w, "genLevelId", vr.GenLevelId); Prop(w, "genLevelName", vr.GenLevelName);
+                    w.WritePropertyName("genLevelElevFt"); WriteNum(w, vr.GenLevelElevFt, 6);
+                    foreach (var p in vr.Planes)
+                    {
+                        w.WritePropertyName(p.Name); w.WriteStartObject();
+                        Prop(w, "mode", p.Mode);
+                        if (p.LevelId >= 0) { Prop(w, "levelId", p.LevelId); Prop(w, "levelName", p.LevelName); w.WritePropertyName("levelElevFt"); WriteNum(w, p.LevelElevFt, 6); }
+                        w.WritePropertyName("offsetFt"); WriteNum(w, p.OffsetFt, 6);
+                        w.WritePropertyName("offsetMm"); WriteNum(w, p.OffsetFt * PaperMm.MmPerFoot, 2);
+                        if (p.HasAbs) { w.WritePropertyName("absFt"); WriteNum(w, p.AbsFt, 6); w.WritePropertyName("absMm"); WriteNum(w, p.AbsFt * PaperMm.MmPerFoot, 2); }
+                        w.WriteEndObject();
+                    }
+                    w.WriteEndObject();
+                }
+                if (v.Section != null)
+                {
+                    var s = v.Section;
+                    w.WritePropertyName("sectionBox"); w.WriteStartObject();
+                    PropVec(w, "origin", s.Origin); PropVec(w, "right", s.Right); PropVec(w, "up", s.Up); PropVec(w, "viewDir", s.ViewDir);
+                    w.WritePropertyName("min"); w.WriteStartArray(); WriteNum(w, s.MinX, 6); WriteNum(w, s.MinY, 6); WriteNum(w, s.MinZ, 6); w.WriteEndArray();
+                    w.WritePropertyName("max"); w.WriteStartArray(); WriteNum(w, s.MaxX, 6); WriteNum(w, s.MaxY, 6); WriteNum(w, s.MaxZ, 6); w.WriteEndArray();
+                    Prop(w, "farClipMode", s.FarClipMode);
+                    if (s.HasFarClip) { w.WritePropertyName("farClipOffsetFt"); WriteNum(w, s.FarClipOffsetFt, 6); }
+                    w.WriteEndObject();
+                }
+                w.WriteEndObject();
+
+                // patterns
+                w.WritePropertyName("linePatterns"); w.WriteStartObject();
+                foreach (var kv in d.Patterns)
+                {
+                    w.WritePropertyName(kv.Key.ToString(CultureInfo.InvariantCulture));
+                    w.WriteStartObject();
+                    Prop(w, "name", kv.Value.Name);
+                    Prop(w, "solid", kv.Value.IsSolid);
+                    w.WritePropertyName("dash"); w.WriteStartArray(); foreach (var x in kv.Value.Dash) WriteNum(w, x, 7); w.WriteEndArray();
+                    w.WritePropertyName("dashMm"); w.WriteStartArray(); foreach (var x in kv.Value.Dash) WriteNum(w, PaperMm.ToMm(x), 4); w.WriteEndArray();
+                    w.WritePropertyName("raw"); w.WriteStartArray(); foreach (var s in kv.Value.RawSegments) w.WriteValue(s); w.WriteEndArray();
+                    w.WriteEndObject();
+                }
+                w.WriteEndObject();
+
+                // fill patterns
+                w.WritePropertyName("fillPatterns"); w.WriteStartObject();
+                foreach (var kv in d.FillPatterns)
+                {
+                    var fp = kv.Value;
+                    w.WritePropertyName(kv.Key.ToString(CultureInfo.InvariantCulture));
+                    w.WriteStartObject();
+                    Prop(w, "name", fp.Name); Prop(w, "target", fp.Target); Prop(w, "solid", fp.IsSolid);
+                    w.WritePropertyName("grids"); w.WriteStartArray();
+                    foreach (var g in fp.Grids)
+                    {
+                        w.WriteStartObject();
+                        w.WritePropertyName("angleDeg"); WriteNum(w, g.AngleDeg, 4);
+                        w.WritePropertyName("origin"); w.WriteStartArray(); WriteNum(w, g.OriginU, 6); WriteNum(w, g.OriginV, 6); w.WriteEndArray();
+                        w.WritePropertyName("shift"); WriteNum(w, g.Shift, 6);
+                        w.WritePropertyName("offset"); WriteNum(w, g.Offset, 6);
+                        w.WritePropertyName("segments"); w.WriteStartArray(); foreach (var s in g.Segments) WriteNum(w, s, 6); w.WriteEndArray();
+                        w.WriteEndObject();
+                    }
+                    w.WriteEndArray();
+                    w.WriteEndObject();
+                }
+                w.WriteEndObject();
+
+                // elements
+                w.WritePropertyName("elements"); w.WriteStartArray();
+                foreach (var e in d.Elements)
+                {
+                    w.WriteStartObject();
+                    Prop(w, "i", e.Index); Prop(w, "id", e.Id); Prop(w, "uid", e.Uid);
+                    Prop(w, "cat", e.Cat); Prop(w, "bic", e.Bic); Prop(w, "fam", e.Family); Prop(w, "type", e.Type);
+                    if (e.IsAnnotation) Prop(w, "anno", true);
+                    if (e.CatCutPen >= 0) Prop(w, "cutPen", e.CatCutPen);
+                    if (e.CatProjPen >= 0) Prop(w, "projPen", e.CatProjPen);
+                    if (e.Halftone) Prop(w, "halftone", true);
+                    WriteFillStyle(w, "fill", e.Fill);
+                    WriteFillStyle(w, "fillOverride", e.FillOverride);
+                    WriteFillStyle(w, "categoryFillOverride", e.CatFillOverride);
+                    if (e.Materials.Count > 0)
+                    {
+                        w.WritePropertyName("materials"); w.WriteStartArray();
+                        foreach (var m in e.Materials)
+                        {
+                            w.WriteStartObject();
+                            Prop(w, "id", m.Id); Prop(w, "name", m.Name);
+                            WriteFillStyle(w, "cut", m.Cut);
+                            WriteFillStyle(w, "surface", m.Surface);
+                            w.WriteEndObject();
+                        }
+                        w.WriteEndArray();
+                    }
+                    if (e.LinkInstanceId >= 0)
+                    {
+                        w.WritePropertyName("link"); w.WriteStartObject();
+                        Prop(w, "id", e.LinkInstanceId); Prop(w, "uid", e.LinkInstanceUid); Prop(w, "name", e.LinkName);
+                        w.WriteEndObject();
+                    }
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+
+                // lines
+                w.WritePropertyName("lines"); w.WriteStartArray();
+                foreach (var l in d.Lines)
+                {
+                    w.WriteStartObject();
+                    Prop(w, "e", l.Elem);
+                    w.WritePropertyName("p"); w.WriteStartArray(); foreach (var x in l.Pts) WriteNum(w, x); w.WriteEndArray();
+                    if (l.Width >= 0)
+                    {
+                        w.WritePropertyName("w"); WriteNum(w, l.Width, 7);
+                        w.WritePropertyName("wmm"); WriteNum(w, PaperMm.ToMm(l.Width), 4);
+                    }
+                    if (l.Pen >= 0) Prop(w, "pen", l.Pen);
+                    if (l.Elem >= 0 && d.Elements[l.Elem].Halftone) Prop(w, "ht", true);
+                    if (l.Color != null) Prop(w, "c", l.Color);
+                    if (l.PatternId >= 0) Prop(w, "pat", l.PatternId);
+                    if (l.Transparency != 0) Prop(w, "t", l.Transparency);
+                    Prop(w, "src", l.Src);
+                    Prop(w, "cls", l.Cls);
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+
+                // fills
+                w.WritePropertyName("fills"); w.WriteStartArray();
+                foreach (var f in d.Fills)
+                {
+                    w.WriteStartObject();
+                    Prop(w, "e", f.Elem);
+                    w.WritePropertyName("p"); w.WriteStartArray(); foreach (var x in f.Pts) WriteNum(w, x); w.WriteEndArray();
+                    if (f.Color != null) Prop(w, "c", f.Color);
+                    if (f.Transparency != 0) Prop(w, "t", f.Transparency);
+                    Prop(w, "src", f.Src);
+                    if (f.FgPattern >= 0) Prop(w, "fgPattern", f.FgPattern);
+                    if (f.FgColor != null) Prop(w, "fgColor", f.FgColor);
+                    if (f.BgPattern >= 0) Prop(w, "bgPattern", f.BgPattern);
+                    if (f.BgColor != null) Prop(w, "bgColor", f.BgColor);
+                    Prop(w, "styleSource", f.StyleSource);
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+
+                // texts
+                w.WritePropertyName("texts"); w.WriteStartArray();
+                foreach (var t in d.Texts)
+                {
+                    w.WriteStartObject();
+                    Prop(w, "e", t.Elem); Prop(w, "s", t.Text);
+                    w.WritePropertyName("p"); w.WriteStartArray(); WriteNum(w, t.U); WriteNum(w, t.V); w.WriteEndArray();
+                    w.WritePropertyName("dir"); w.WriteStartArray(); WriteNum(w, t.DirU, 6); WriteNum(w, t.DirV, 6); w.WriteEndArray();
+                    w.WritePropertyName("up"); w.WriteStartArray(); WriteNum(w, t.UpU, 6); WriteNum(w, t.UpV, 6); w.WriteEndArray();
+                    w.WritePropertyName("h"); WriteNum(w, t.Height, 6);
+                    w.WritePropertyName("fh"); WriteNum(w, t.FontHeight, 6);
+                    w.WritePropertyName("wd"); WriteNum(w, t.Width, 6);
+                    w.WritePropertyName("ws"); WriteNum(w, t.WidthScale, 6);
+                    Prop(w, "font", t.Font); if (t.Color != null) Prop(w, "c", t.Color);
+                    Prop(w, "ha", t.HAlign); Prop(w, "va", t.VAlign);
+                    if (t.Bold) Prop(w, "b", true); if (t.Italic) Prop(w, "i", true); if (t.Underline) Prop(w, "u", true);
+                    Prop(w, "cls", "annotation");
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+
+                // stats
+                var s2 = d.Stats;
+                w.WritePropertyName("stats"); w.WriteStartObject();
+                Prop(w, "elements", s2.Elements); Prop(w, "polylines", s2.Polylines); Prop(w, "segments", s2.Segments);
+                Prop(w, "texts", s2.Texts); Prop(w, "fills", s2.Fills);
+                Prop(w, "faceEdges", s2.FaceEdges); Prop(w, "faceSilhouettesSkipped", s2.FaceSilhouettes);
+                Prop(w, "errors", s2.Errors); Prop(w, "elapsedMs", s2.ElapsedMs);
+                w.WritePropertyName("depthSpanFeet"); WriteNum(w, s2.MaxOffPlane, 6);
+                PropDict(w, "linesByCategory", s2.LinesByCategory);
+                PropDict(w, "linesByClass", s2.LinesByClass);
+                PropDict(w, "callbacks", s2.Callbacks);
+                w.WritePropertyName("warnings"); w.WriteStartArray(); foreach (var x in s2.Warnings) w.WriteValue(x); w.WriteEndArray();
+                w.WritePropertyName("errorSamples"); w.WriteStartArray(); foreach (var x in s2.ErrorSamples) w.WriteValue(x); w.WriteEndArray();
+                w.WriteEndObject();
+
+                w.WriteEndObject();
+            }
+        }
+
+        public static string ToJson(DrawingData d)
+        {
+            var sb = new StringBuilder();
+            using (var sw = new StringWriter(sb, CultureInfo.InvariantCulture)) Write(d, sw);
+            return sb.ToString();
+        }
+
+        private static void WriteFillStyle(JsonWriter w, string name, FillStyleRec f)
+        {
+            if (f == null || f.IsEmpty) return;
+            w.WritePropertyName(name); w.WriteStartObject();
+            if (f.FgPattern >= 0) Prop(w, "fgPattern", f.FgPattern);
+            if (f.FgColor != null) Prop(w, "fgColor", f.FgColor);
+            if (f.BgPattern >= 0) Prop(w, "bgPattern", f.BgPattern);
+            if (f.BgColor != null) Prop(w, "bgColor", f.BgColor);
+            if (f.Masking) Prop(w, "masking", true);
+            Prop(w, "source", f.Source);
+            w.WriteEndObject();
+        }
+
+        private static void WriteNum(JsonWriter w, double x, int digits = 5)
+        {
+            if (double.IsNaN(x) || double.IsInfinity(x)) { w.WriteValue(0); return; }
+            w.WriteValue(Math.Round(x, digits));
+        }
+        private static void Prop(JsonWriter w, string n, string v) { w.WritePropertyName(n); if (v == null) w.WriteNull(); else w.WriteValue(v); }
+        private static void Prop(JsonWriter w, string n, long v) { w.WritePropertyName(n); w.WriteValue(v); }
+        private static void Prop(JsonWriter w, string n, int v) { w.WritePropertyName(n); w.WriteValue(v); }
+        private static void Prop(JsonWriter w, string n, bool v) { w.WritePropertyName(n); w.WriteValue(v); }
+        private static void PropVec(JsonWriter w, string n, Vec3 v)
+        {
+            w.WritePropertyName(n); w.WriteStartArray(); WriteNum(w, v.X, 6); WriteNum(w, v.Y, 6); WriteNum(w, v.Z, 6); w.WriteEndArray();
+        }
+        private static void PropDict(JsonWriter w, string n, Dictionary<string, int> d)
+        {
+            w.WritePropertyName(n); w.WriteStartObject();
+            foreach (var kv in d) { w.WritePropertyName(kv.Key); w.WriteValue(kv.Value); }
+            w.WriteEndObject();
+        }
+    }
+
+    /// <summary>
+    /// 線類別推定：cut（切面線）／projection（投影線）／symbol（族群平面符號）／annotation（註記）／unknown。
+    /// IExportContext2D 的回呼沒有直接提供 cut／projection 旗標，這裡用可得的間接證據推定：
+    ///   annotation：註記類別元件、視圖專屬元素（OwnerViewId 有效）、所有 OnText；信心高。
+    ///   cut／projection：同一類別在本視圖出現 ≥2 種線寬、且類別物件樣式的切面筆號 &gt; 投影筆號時，
+    ///     最大線寬者判 cut、其餘判 projection（ClsBasis=widthRank）；信心中。
+    ///   symbol：目前沒有可靠證據，一律不判（見 docs/schema.md「線類別」）。
+    ///   其餘 unknown。
+    /// </summary>
+    public static class LineClassifier
+    {
+        public static void Run(DrawingData d)
+        {
+            // 每類別的相異線寬
+            var widthsByCat = new Dictionary<string, SortedSet<double>>();
+            foreach (var l in d.Lines)
+            {
+                if (l.Elem < 0 || l.Width < 0) continue;
+                var e = d.Elements[l.Elem];
+                if (e.IsAnnotation) continue;
+                SortedSet<double> set;
+                if (!widthsByCat.TryGetValue(e.Cat ?? "", out set)) widthsByCat[e.Cat ?? ""] = set = new SortedSet<double>();
+                set.Add(Math.Round(l.Width, 7));
+            }
+            foreach (var l in d.Lines)
+            {
+                if (l.Elem < 0) { l.Cls = "unknown"; l.ClsBasis = "noElement"; continue; }
+                var e = d.Elements[l.Elem];
+                if (e.IsAnnotation) { l.Cls = "annotation"; l.ClsBasis = "annotationCategory"; continue; }
+                Classify(l, e, widthsByCat);
+            }
+            // 筆號：API 沒有逐線筆號；cut→類別切面筆號，projection／annotation→類別投影筆號，
+            // 切與投影筆號相同時 unknown 也可確定；其餘 -1。
+            foreach (var l in d.Lines)
+            {
+                l.Pen = -1;
+                if (l.Elem < 0) continue;
+                var e = d.Elements[l.Elem];
+                if (l.Cls == "cut") l.Pen = e.CatCutPen;
+                else if (l.Cls == "projection" || l.Cls == "annotation") l.Pen = e.CatProjPen;
+                else if (e.CatCutPen >= 0 && e.CatCutPen == e.CatProjPen) l.Pen = e.CatCutPen;
+            }
+            var counts = d.Stats.LinesByClass;
+            counts.Clear();
+            foreach (var l in d.Lines)
+            {
+                int c; counts.TryGetValue(l.Cls, out c); counts[l.Cls] = c + 1;
+            }
+            int tc = d.Texts.Count;
+            if (tc > 0) { int c; counts.TryGetValue("annotation", out c); counts["annotation"] = c + tc; }
+        }
+
+        private static void Classify(LineRec l, ElementRec e, Dictionary<string, SortedSet<double>> widthsByCat)
+        {
+            l.Cls = "unknown";
+            if (l.Width < 0) { l.ClsBasis = "noWidth"; return; }
+            SortedSet<double> set;
+            if (!widthsByCat.TryGetValue(e.Cat ?? "", out set) || set.Count < 2) { l.ClsBasis = "singleWidth"; return; }
+            if (e.CatCutPen < 0 || e.CatProjPen < 0) { l.ClsBasis = "noCategoryPens"; return; }
+            if (e.CatCutPen <= e.CatProjPen) { l.ClsBasis = "cutNotHeavier"; return; }
+            double w = Math.Round(l.Width, 7);
+            l.Cls = (w >= set.Max - 1e-9) ? "cut" : "projection";
+            l.ClsBasis = "widthRank";
+        }
+    }
+}

@@ -1,0 +1,18 @@
+# DrawingExport：Revit 圖說 2D 匯出外掛（RevitDrawingExport）
+
+用 `CustomExporter`＋`IExportContext2D` 把 Revit 既有視圖匯出成帶元件 ID 的 2D JSON，當「標準答案」驗收網頁自 3D 切出的圖。路線圖：issue-manager `docs/plans/drawing2d.md`；格式見 [docs/schema.md](docs/schema.md)。
+
+| 路徑 | 內容 |
+|---|---|
+| `src/` | 外掛（`Core/` 純邏輯不依賴 Revit，`Export/` 匯出內容，`Server/` 本機服務） |
+| `RevitDrawingExport.addin` | Revit 載入清單 |
+| `deploy.ps1` | 部署腳本（Revit 開著就拒絕、先備份、雜湊驗證；`-DryRun` 只印） |
+| `tools/render2d.py` | JSON → PNG／SVG／ID map |
+| `tools/compare.py` | 疊圖驗收（逐類別召回率、多畫率；JSON 對 PDF、JSON 對 JSON）；另比線寬／線型／顏色／半色調／填充（`tools/attrs.py`，清單輸出 `attr_mismatches.json`） |
+| `tools/make_fixture.py` | 產生離線假資料（`tools/fixtures/`） |
+| `../DrawingExport.Tests/` | 單元測試（NUnit，只連結 `src/Core`） |
+
+建置：`dotnet build DrawingExport\RevitDrawingExport.csproj -c Release.R24`
+測試：`dotnet test DrawingExport.Tests\DrawingExport.Tests.csproj`
+離線驗證：`python DrawingExport\tools\make_fixture.py`，再 `compare.py`（用法見檔頭說明）。
+服務 port：8973（已登錄於 Alex_Diary `ports.json`）。

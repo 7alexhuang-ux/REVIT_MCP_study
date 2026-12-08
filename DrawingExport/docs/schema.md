@@ -1,0 +1,205 @@
+# RevitDrawingExport：JSON schema v1（`revit-drawing2d`）
+
+> 對應程式：`DrawingExport/src/Core/DrawingModel.cs`（寫出）、`DrawingExport/tools/render2d.py`（讀取、渲染）。
+> 狀態：D1／D2 完成建置與離線測試；**尚未在 Revit 實機匯出過**。標「未驗證」者要等主線部署後以實際輸出確認。
+> 版本：`schema="revit-drawing2d"`、`version=1`。格式變更時遞增 `version` 並更新本文。
+
+## 1. 用途與兩種來源
+
+同一個 JSON 格式有兩個產生者，`compare.py` 可以把兩份互相比：
+
+1. 本外掛 `export_view_2d`：Revit 既有視圖，**標準答案**（驗收用）。
+2. 網頁自 3D 切出的圖（之後輸出同一格式）：**測試對象**。
+
+## 2. 座標系統與單位
+
+- 單位：**英呎**（Revit 內部單位），`"units":"feet"`。
+- `view.origin／right／up／viewDir` 為模型空間（Revit 內部座標）向量。
+- 每個圖元點座標已投影成視圖平面座標：`u = (p − origin)·right`、`v = (p − origin)·up`；**+v 向上**（與螢幕 y 相反，渲染時要翻轉）。深度 `w = (p − origin)·viewDir` 不輸出，只在 `stats.depthSpanFeet` 回報全部點的深度範圍（用來確認輸出確實落在視圖平面上；平面視圖預期接近 0，若是數十英呎代表 IExportContext2D 給的是模型座標且各元件高度不同，不影響 u／v）。
+- HLR（隱藏線）模式下 Revit 在 `OnInstanceBegin` 括號外輸出幾何；wireframe 模式在括號內輸出，外掛會堆疊 `GetTransform()` 還原到模型座標（**wireframe 路徑未驗證**）。
+- 比例：`view.scale` 為分母（1:96 → 96）。紙面長度＝模型長度／scale。
+
+## 3. 頂層結構
+
+```jsonc
+{
+  "schema": "revit-drawing2d", "version": 1,
+  "exporter": "RevitDrawingExport 0.1.0", "revitVersion": "2024", "exportedAtUtc": "...",
+  "units": "feet", "coordinateSystem": "...說明字串...",
+  "view": { ... },            // §4
+  "linePatterns": { "<patternId>": { ... } },   // §5
+  "elements": [ { ... } ],    // §6  元件表（行內以索引引用）
+  "lines":    [ { ... } ],    // §7  折線
+  "fills":    [ { ... } ],    // §8  填充多邊形
+  "texts":    [ { ... } ],    // §9  文字
+  "stats":    { ... }         // §10
+}
+```
+
+## 4. `view`
+
+| 欄位 | 說明 |
+|---|---|
+| `id`、`uniqueId`、`name`、`viewType`（`FloorPlan` 等，Revit `ViewType` 名）、`scale`、`displayStyle`、`doc`（文件標題） | 基本識別 |
+| `origin`、`right`、`up`、`viewDir` | 視圖座標系（見 §2） |
+| `cropActive` | 裁剪框是否啟用 |
+| `cropUv` | `[minU, minV, maxU, maxV]`，由 `View.CropBox`（含其 Transform）四角投影而得；沒有為 `null` |
+| `viewRange` | 平面視圖才有，**實際套用**的 View Range（有沒有覆寫都記）：`{genLevelId, genLevelName, genLevelElevFt, top/cut/bottom/viewDepth: {mode, levelId, levelName, levelElevFt, offsetFt, offsetMm, absFt, absMm}}`。`mode`＝`level`／`unlimited`／`levelAbove`／`levelBelow`；`abs*`＝參照樓層標高＋偏移的**絕對高度**（Revit 內部座標，英呎／毫米），網頁端用同一組數字切圖。`levelAbove／levelBelow` 的樓層由「相對 GenLevel 的上／下一層」推算（沿用 Revit 規則，未實測）；`unlimited` 無絕對高度 |
+| `sectionBox` | 剖面／立面才有：`{origin,right,up,viewDir}`＝剖面框 Transform、`min/max`＝局部座標（英呎）、`farClipMode`（`param=N`，`VIEWER_BOUND_FAR_CLIPPING` 原整數值，N 代表什麼**未驗證**）、`farClipOffsetFt` |
+| `usedTempView`、`sourceViewId`、`overrideLog` | 有給覆寫參數時為 `true`：實際匯出的是臨時複製視圖（匯出後 RollBack），`id/uniqueId/name` 仍是來源視圖；`overrideLog` 記錄實際套用的覆寫項與脫離視圖樣板等動作 |
+
+## 5. `linePatterns`
+
+key＝`PatternId`（`LinePatternElement` 的 ElementId.Value）。
+
+- `name`：線型名稱；`raw`：Revit 原始段落（`Dash:0.012`、`Space:0.006`、`Dot:0`）。
+- `dashMm`：同 `dash` 但換成紙面毫米（`dash × 304.8`，建立在「`Length` 是紙面英呎」的假設上，未驗證）。`compare.py` 用它比線型。
+- `dash`：on／off 交錯長度（偶數索引畫線、奇數索引空白），**單位與 Revit `LinePatternSegment.Length` 相同**；空陣列＝實線。Dot 的畫線長記 0（渲染端以線寬當點長）。轉換邏輯在 `LinePatternMath.ToDashArray`（有單元測試）。
+- **未驗證**：段長的空間是「紙面英呎」還是「模型英呎」。`render2d.py` 預設 `--dash-space paper`（紙面），實測不符就改 `model`。
+- `LineProperties.PatternId` 無效或查不到 `LinePatternElement` 的線，`pat` 欄不輸出（當實線）。
+
+## 6. `elements[]`
+
+由 `OnElementBegin2D` 建立，同一元件只記一筆（以文件＋ElementId＋連結實例去重）；線／文字以 `e` 欄引用 `i`。
+
+| 欄位 | 說明 |
+|---|---|
+| `i` | 索引（＝陣列位置） |
+| `id` | `ElementId.Value`（long，Revit 2024 為 64-bit） |
+| `uid` | `Element.UniqueId`（**3D 與 2D 的共同鍵**；連結模型元件為連結文件內的 UniqueId） |
+| `cat`、`bic` | 類別名、`BuiltInCategory` 名 |
+| `fam`、`type` | 族群、類型名 |
+| `anno` | `true`＝註記（類別為 Annotation，或元素有 `OwnerViewId`＝視圖專屬） |
+| `cutPen`、`projPen` | 類別物件樣式的切面／投影線寬筆號（1–16），讀不到不輸出 |
+| `link` | 連結模型元件才有：`{id, uid, name}`＝RevitLinkInstance |
+| `halftone` | `true`＝此元件在本視圖是半色調（元件覆寫、類別覆寫、套用且可見的過濾器覆寫任一為真；只對本檔元件有效） |
+| `fill` | `FilledRegion` 才有：型別的 `{fgPattern, fgColor, bgPattern, bgColor, masking, source:"filledRegionType"}` |
+| `fillOverride`、`categoryFillOverride` | 視圖對此元件／其類別的**切面**前景／背景圖樣與顏色覆寫（`source:"elementOverride"`／`"categoryOverride"`） |
+| `materials[]` | 元件使用的材料（最多 6 個）：`{id, name, cut:{…}, surface:{…}}`，圖樣欄同上，`source:"materialCut"`／`"materialSurface"` |
+
+圖樣 ID（`fgPattern`／`bgPattern`）指向頂層 `fillPatterns` 表（`FillPatternElement` 的 ElementId.Value）。
+
+沒有歸屬元件的圖元（回呼順序導致的孤兒線）`e = -1`。
+
+## 7. `lines[]`（折線）
+
+| 欄位 | 說明 |
+|---|---|
+| `e` | 元件索引，-1＝無 |
+| `p` | `[u0,v0,u1,v1,...]`，至少 2 點，英呎，四捨五入到 1e-5 |
+| `w` | `LineProperties.LineWidth` **原值**；沒有（-1）則省略。**單位未驗證**（官方文件未標），`render2d.py --lw-unit auto` 依數值大小猜（≤0.01 紙面英呎、≤0.2 英吋、否則 mm） |
+| `c` | `#rrggbb`，無效則省略（渲染端當黑） |
+| `pat` | 線型 ID（見 §5），實線省略 |
+| `wmm` | `w` 換成紙面毫米（`w × 304.8`，假設 `LineWidth` 是紙面英呎；已含視圖比例，不再乘比例）。**假設未驗證**，`compare.py` 在 JSON 對 PDF 時可直接用 PDF 向量線寬驗證 |
+| `pen` | 推定的 Revit 線寬筆號（1–16）：`cut`→類別切面筆號、`projection`／`annotation`→類別投影筆號；切投影筆號相同時 `unknown` 也可確定；其餘省略。**API 沒有逐線筆號**，筆號→毫米也沒有 API（隨專案線寬表與視圖比例而定），所以線寬以 `w`／`wmm` 為準 |
+| `ht` | 半色調：該元件有半色調覆寫時為 `true`（`LineProperties` 本身沒有半色調旗標，見 §15）；否則省略 |
+| `t` | `LineProperties.Transparency`，0 省略 |
+| `src` | 來源回呼：`seg`＝`OnLineSegment`、`poly`＝`OnPolylineSegments`、`curve`＝自行細分的 `OnCurve`（`selfTessellate=true` 時） |
+| `cls` | 線類別，見 §11 |
+
+## 8. `fills[]`
+
+`OnPolylineSegments` 且 `IsFilled=true` 的多邊形（`e`、`p`、`c`、`t`、`src`）。另帶解析後的填充樣式（`FillResolver`，優先序：元件覆寫＞FilledRegion 型別＞類別覆寫＞第一個有圖樣的材料切面）：`fgPattern`、`fgColor`、`bgPattern`、`bgColor`、`styleSource`（`elementOverride`／`filledRegionType`／`categoryOverride`／`materialCut`／`none`）。**材料多層牆的逐層對應拿不到**，所以 `materialCut` 只代表「元件第一個有圖樣的材料」，完整清單看元件的 `materials[]`。
+
+頂層 `fillPatterns`：`{<id>: {name, target(Drafting|Model), solid, grids:[{angleDeg, origin:[u,v], shift, offset, segments:[…]}]}}`＝`FillPattern` 的名稱與線族（`FillGrid` 原始定義，不展開成線）。實驗選項 `includeFaces=true` 會再把朝向視圖的平面 `OnFaceBegin` 外輪廓記成填充。**FilledRegion／切面 poché／材質填充是否經這兩條路輸出：未驗證**（研究報告列為首要待實測項）。
+
+## 9. `texts[]`
+
+| 欄位 | 說明 |
+|---|---|
+| `e`、`s` | 元件索引、文字字串 |
+| `p` | 位置 `[u,v]` |
+| `dir`、`up` | `BaseDirection`、`UpDirection` 投影到 `[du,dv]`（單位向量級） |
+| `h`、`fh`、`wd`、`ws` | `TextNode.Height`、`FontHeight`、`Width`、`WidthScale`（**單位未驗證**，推測為模型英呎；`render2d.py --text-space model\|paper`） |
+| `font`、`c`、`ha`、`va`、`b`、`i`、`u` | 字型、顏色、對齊（`Left/Center/Right`、`Top/Middle/Bottom`）、粗斜底線 |
+| `cls` | 恆為 `annotation` |
+
+`OnText` 不受 `OnElementBegin2D` 的 Skip 控制且回呼順序不保證，**tag／族群內文字的 `e` 歸屬可能錯位**（研究報告已知風險；ID 抽測時要特別抽 tag 文字）。
+
+## 10. `stats`
+
+`elements`、`polylines`、`segments`、`texts`、`fills`、`faceEdges`（`OnFaceEdge2D` 呼叫數）、`faceSilhouettesSkipped`（只計數，不輸出幾何）、`errors`＋`errorSamples`（回呼內例外，不中斷匯出）、`elapsedMs`、`depthSpanFeet`、`linesByCategory`、`linesByClass`、`callbacks`（每種回呼呼叫次數，用來確認各路是否真的有被呼叫）、`warnings`。
+
+## 11. 線類別 `cls`（2026-12-08 22:21 協調者追加需求）
+
+值：`cut`（切面線）／`projection`（投影線）／`symbol`（族群平面符號）／`annotation`（註記）／`unknown`。
+
+`IExportContext2D` 的回呼**沒有**直接提供 cut／projection 旗標，所以由 `LineClassifier`（`Core/DrawingModel.cs`）用間接證據推定，並在記憶體內記 `ClsBasis`（不輸出）：
+
+| 類別 | 判定 | 信心 |
+|---|---|---|
+| `annotation` | 元件為註記類別（`CategoryType.Annotation`）或視圖專屬元素（`OwnerViewId` 有效）；所有 `OnText` | 高 |
+| `cut` | 同一類別在本視圖出現 ≥ 2 種線寬、類別切面筆號 > 投影筆號，且該線線寬為此類別最大者（`widthRank`） | 中（啟發式） |
+| `projection` | 同上條件，非最大線寬者 | 中（啟發式） |
+| `symbol` | **目前無可靠證據，一律不判**。`OnCurve` 回呼沒有帶來源樣式，無法分辨「族群內的符號線」與一般投影線 | — |
+| `unknown` | 其餘：該類別只有單一線寬、讀不到筆號、切面不比投影粗、`OnFaceEdge2D` 無線寬等 | — |
+
+要把 `symbol` 做出來，實測後可考慮：比對 `FamilyInstance` 在平面視圖的符號類別（門窗、家具、衛浴、機電設備）且線寬非切面者；或由 D3 的 `export_model_package`（族群平面符號資料）直接標記。每個回呼的呼叫次數在 `stats.callbacks`，可看 `OnFaceEdge2D`／`OnFaceSilhouette2D` 是否真的有出現並被拿來區分。
+
+## 12. 指令協定（port 預設 8973）
+
+與 RevitMCP 同協定：請求 `{"CommandName":"…","Parameters":{…},"RequestId":"…"}`，回應 `{"Success":bool,"Data":…,"Error":…,"RequestId":"…"}`。同一個 port 支援 WebSocket 與 HTTP POST（body 同上）；`GET /` 回服務資訊（不經 Revit 執行緒）。只聽 `127.0.0.1`；帶 `Origin` 標頭（瀏覽器）一律 403。指令在 Revit 主執行緒（ExternalEvent）執行，10 分鐘沒被處理回逾時。環境變數 `REVIT_DRAWING_EXPORT_PORT` 可改 port；port 被占（例如第二個 Revit）時安靜略過，不跳視窗。
+
+| 指令 | Parameters | 回傳 |
+|---|---|---|
+| `ping` | — | `{pong, exporter, version, schemaVersion, revit, revitBuild, document, time}` |
+| `list_sheets` | — | `{document, count, sheets:[{sheetNumber, name, uniqueId, id, isPlaceholder, viewports:[{viewportId, viewId, viewUniqueId, viewName, viewType, scale, sheetBox:{center,min,max}}]}]}` |
+| `export_view_2d` | `viewId`（long）或 `viewUniqueId`；`outPath`（絕對路徑，.json）；選用 `selfTessellate`、`arcTolerance`、`includeGeometricObjects`、`includeAnnotations`、`includePatternLines`、`includeFaces`、`forceDisplayStyle`（`Wireframe`／`HLR`…）；選用覆寫 `viewRange`、`section`（見 §16） | `{outPath, bytes, schemaVersion, view, elements, polylines, segments, texts, fills, faceEdges, errors, depthSpanFeet, linesByCategory, linesByClass, callbacks, errorSamples, warnings, usedTempView, overrideLog, viewRange, sectionBox, fillPatterns, elapsedMs}` |
+| `export_sheet_2d` | （D4 預留） | 目前回錯誤，要求改用 `list_sheets` ＋ 逐視埠 `export_view_2d` |
+
+`sheetBox`（`Viewport.GetBoxCenter／GetBoxOutline`，圖紙座標英呎）是 D4 網頁依視埠組合圖紙所需。
+
+### CustomExporter 能否直接對 ViewSheet 執行（D4 前置資訊）
+
+- 官方文件：2D 匯出僅支援平面、剖面、立面（Revit 2020 What's New）；`Export(View)` 對不可匯出的視圖丟 `ArgumentException`。
+- 研究報告只找到一個論壇串的**標題**「Exporting ViewSheet element through ExportContext2D」（內容 403 取不到）；因此**是否可行、輸出什麼，結論是「未查證」**。
+- `export_view_2d` 沒有擋 ViewSheet：傳圖紙的 `viewId` 會直接嘗試 `CustomExporter.Export(sheet)`，成功與否與例外訊息會原樣回報（`Success:false, Error:…`），主線部署後可順手實測一次，結果寫回本節。
+
+## 13. 輸出大小與瘦身
+
+目前每條折線以 `p` 平坦陣列、座標 1e-5 英呎精度輸出，不做簡化。若實測太大，`CurveTessellator.SimplifyIndices`（Douglas-Peucker）已在 Core、有測試，可在寫出前套用。大小與載入秒數**未實測**。
+
+## 14. 未驗證項目彙整（等實機）
+
+1. `LineWidth` 單位；`LinePatternSegment.Length` 空間（紙面或模型）；`TextNode.Height／FontHeight` 單位。
+2. 填充（FilledRegion／poché／材質）走哪條回呼、是否 `IsFilled`。
+3. 剖面符號、參照面、scope box、plan region 不會自動輸出（SDK 範例註明）。
+4. 連結模型元件：`node.Document`／`LinkInstanceId` 行為、`OnLinkBegin` 在 2D 的呼叫與座標。
+5. `OnCurve` 回傳 `Proceed` 後是否在 HLR 下 `OnLineSegment`／`OnPolylineSegments` 都有座標且在模型空間。
+6. wireframe 路徑的 `OnInstanceBegin` 變換堆疊。
+7. 大視圖效能與記憶體。
+8. 回呼內元件歸屬（tag 文字錯位）。
+9. §15、§16 的所有項目（線寬單位、半色調推定、填充圖樣來源、臨時視圖覆寫流程）。
+
+## 15. 線寬／線型／顏色／半色調／填充：API 拿得到與拿不到（2026-12-08 22:34 加嚴需求）
+
+| 項目 | 狀態 | 說明 |
+|---|---|---|
+| 線寬（毫米） | **有，但單位為假設** | `LineProperties.LineWidth` 是 Revit 已依視圖比例換算後的值；`wmm`＝`w×304.8` 假設它是紙面英呎。未實測；JSON 對 PDF 時 `compare.py` 以 PDF 向量線寬（pt→mm）直接驗證，不符再調整換算 |
+| 線寬筆號 | **拿不到逐線筆號** | `LineProperties` 只有寬度。`pen` 由 `cls`＋類別物件樣式筆號推定；元件層級的線寬覆寫不反映在 `pen`（但 `w` 是真值）。筆號→毫米 **沒有 API**（專案的 Line Weights 表只在 UI／DWG 匯出表可見，隨比例而定），所以不輸出「筆號對應毫米」 |
+| 線型（名稱＋段長） | 有 | `PatternId`→`LinePatternElement`→名稱＋`GetSegments()`；段長單位同樣假設為紙面英呎（`dashMm`） |
+| RGB 顏色、透明度 | 有 | `LineProperties.Color`、`Transparency` |
+| 半色調 | **拿不到逐線旗標** | `LineProperties` 沒有 Halftone。`ht`／`halftone` 由視圖覆寫推定（元件、類別、過濾器）；視圖樣板／連結模型／underlay 造成者可能漏掉。**半色調的實際色彩混合結果會反映在 `c`（顏色）還是只在旗標：未實測** |
+| 填充邊界、顏色 | 有條件 | `OnPolylineSegments(IsFilled)` 的邊界與顏色；是否所有 poché／FilledRegion 都走這條：未驗證，`includeFaces` 為備援 |
+| 填充圖樣名稱＋線族、前景／背景 | 有（間接） | 來自 FilledRegionType、元件／類別覆寫、材料切面圖樣（`fillPatterns` 表含 `FillGrid`）；**不是由回呼直接給**，多層牆的逐層對應拿不到（只能列材料清單） |
+| 填充圖樣的「模型空間／繪圖空間」方位 | 有 | `fillPatterns.*.target`（Drafting／Model）；不展開成線 |
+
+## 16. export_view_2d 的覆寫參數（2026-12-08 22:36 加項）
+
+用途：網頁改了剖切高度／視圖深度／剖面位置後，標準答案必須能在「同樣設定」下重新產生。
+
+```
+平面：  "viewRange": { "top": {"level":"Level 2"|<id>|"unlimited"|"above"|"below", "offsetMm": 0},
+                       "cutPlane": {"level":"Level 1","offsetMm":1200}, "bottom": {...}, "viewDepth": {...} }
+剖面／立面： "section": { "originMm":[x,y,z], "viewDir":[x,y,z], "widthMm":9000, "heightMm":4000,
+                          "farClipOffsetMm":3000, "farClipMode":1 }
+```
+每項可省略（省略＝沿用來源視圖）。`viewRange.<plane>.level` 可給樓層名稱、ElementId、`unlimited`／`above`／`below`。
+
+流程（`ViewExporter.Export`，**未實機驗證**）：`TransactionGroup` 內 → 複製來源視圖（`View.Duplicate(Duplicate)`）→ 若有視圖樣板，先把複製視圖的樣板設為「無」（視圖保留樣板當下的設定，視覺不變；否則樣板會鎖住 View Range）→ 套用覆寫並提交 → `CustomExporter.Export(複製視圖)` → `TransactionGroup.RollBack()`（複製視圖與一切改動都撤銷，檔案不留痕跡；文件不存檔）。回傳與 JSON 的 `view.viewRange`／`view.sectionBox` 是**複製視圖實際套用後讀回**的值，`view.id/name` 仍是來源視圖，`usedTempView=true`、`overrideLog` 逐項列出。
+限制：
+- View Range 違反 Top ≥ Cut ≥ Bottom ≥ ViewDepth 時 Revit 丟例外，指令回 `Success:false` 並原樣回報訊息，RollBack 仍會執行。
+- 剖面前裁切（near clip）沒有獨立 API，只能靠 `originMm` 沿 `viewDir` 平移；`farClipMode` 的整數意義（0／1／2）官方文件未列，原值寫入，請對照匯出回傳的 `sectionBox.farClipMode`。
+- `viewDir` 改向對 Elevation 視圖是否允許：未驗證。
+- `CustomExporter.Export` 能否在開啟的 `TransactionGroup`（內部 Transaction 已提交）之內執行：未驗證。若 Revit 拒絕，錯誤訊息會直接回傳，且 `finally` 仍 RollBack。
+- 整段在同一個 ExternalEvent 內完成，使用者畫面不會看到複製視圖；匯出期間 Revit 主執行緒忙碌。

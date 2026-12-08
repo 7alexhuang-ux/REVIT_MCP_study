@@ -8,6 +8,14 @@
 
 ## [Unreleased]
 
+### 新增 — 獨立外掛 RevitDrawingExport：2D 圖說匯出（標準答案）＋離線渲染與疊圖驗收（2026-12-08）
+
+- **新增 `DrawingExport/`（獨立外掛，不動 RevitMCP.dll）**：用 `CustomExporter`＋`IExportContext2D` 把 Revit 視圖匯出成帶元件 ID 的 2D JSON（schema `revit-drawing2d` v1）。每條線帶元件索引（ElementId／UniqueId／類別／族群類型／連結實例）、線寬（`w`＋換算毫米 `wmm`、推定筆號 `pen`）、RGB 顏色、線型（PatternId→名稱＋dash 段長＋`dashMm`）、透明度、半色調旗標 `ht`；文字帶位置／方向／字高／字型／對齊；填充多邊形帶解析後的圖樣（前景／背景、顏色、來源）；頂層 `fillPatterns` 表記填充圖樣名稱與線族；視圖座標系、裁剪框、**實際套用的 View Range（各平面絕對高度＋參照樓層）／剖面框**。每條線另有線類別 `cut／projection／symbol／annotation／unknown`：註記由類別判定（信心高），切面／投影由「同類別線寬排序＋類別物件樣式筆號」推定（信心中），`symbol` 沒有可靠證據，一律 `unknown`。
+- 本機服務 `127.0.0.1:8973`（WebSocket＋HTTP POST，協定同 RevitMCP；已登錄 ports.json；被占用時安靜略過）。指令：`ping`、`list_sheets`（含視埠位置）、`export_view_2d`（`export_sheet_2d` 預留，回錯誤說明）。`export_view_2d` 可選覆寫參數 `viewRange`（頂／切／底／視圖深度＝參照樓層＋偏移 mm）與 `section`（原點、方向、寬、高、far clip）：在 TransactionGroup 內複製來源視圖→脫離樣板→套用覆寫→匯出→RollBack，不留改動。格式、API 拿不到的項目與未驗證項目見 `DrawingExport/docs/schema.md`（§15、§16）。
+- **新增 `DrawingExport/tools/`（Python）**：`render2d.py`（JSON→PNG／SVG、依線寬／顏色／虛線／填充／文字畫圖，可輸出像素→元件的 ID map 供抽測）；`compare.py`（對位＋逐類別召回率／多畫率／overlay／各類別裁切圖，支援 JSON 對 PDF 與 JSON 對 JSON，門檻不過 exit 2）；`attrs.py`（向量屬性比對：每條配對成功的線段檢查線寬 ±0.05 mm／線型／顏色／半色調，輸出線寬不符／線型不符／顏色不符／多畫／漏畫的比例與清單，填充比面積 IoU／圖樣／顏色）；`make_fixture.py`（離線假資料，含刻意不符的線寬、線型、顏色、填充圖樣）。
+- `DrawingExport/deploy.ps1`：Revit 開著就拒絕、先備份、雜湊驗證（本次未執行）。
+- 單元測試 `DrawingExport.Tests` 29 通過（線型段長換算、曲線細分、視圖座標投影、JSON 序列化、線類別與筆號推定、填充樣式解析、View Range／剖面框輸出）；R24 建置 0 錯誤。**未部署、未開 Revit 實測**：線寬／線型／文字單位、半色調推定、填充走哪條回呼與圖樣來源、臨時視圖覆寫流程、連結模型行為等皆待實機驗證。
+
 ### 改版 — 功能區分兩塊：江碩濤原版放 Add-Ins「MCP Tools」，黃任遠自己的功能留「黃道資訊」（2026-12-07）
 
 - Add-Ins 頁籤 ›「MCP Tools」面板（江碩濤上游原版）：MCP 服務(開/關)、開啟日誌、MCP 設定；圖示改灰藍（slate），與黃道資訊三組不同色。本 fork 沒有上游的 SwitchConnectionCommand（切換/釋放連線），所以不放。

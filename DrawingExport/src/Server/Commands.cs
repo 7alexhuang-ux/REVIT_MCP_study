@@ -1,0 +1,210 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using Autodesk.Revit.DB;
+using Autodesk.Revit.UI;
+using Newtonsoft.Json.Linq;
+using RevitDrawingExport.Export;
+
+namespace RevitDrawingExport.Server
+{
+    public sealed class CommandRequest
+    {
+        public string CommandName { get; set; }
+        public JObject Parameters { get; set; }
+        public string RequestId { get; set; }
+    }
+
+    public sealed class CommandResponse
+    {
+        public bool Success { get; set; }
+        public object Data { get; set; }
+        public string Error { get; set; }
+        public string RequestId { get; set; }
+    }
+
+    /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
+    public static class CommandRouter
+    {
+        public const string Version = "0.1.0";
+
+        public static CommandResponse Execute(UIApplication app, CommandRequest req)
+        {
+            var resp = new CommandResponse { RequestId = req.RequestId };
+            try
+            {
+                var p = req.Parameters ?? new JObject();
+                switch ((req.CommandName ?? "").Trim().ToLowerInvariant())
+                {
+                    case "ping": resp.Data = Ping(app); break;
+                    case "list_sheets": resp.Data = ListSheets(app); break;
+                    case "export_view_2d": resp.Data = ExportView2D(app, p); break;
+                    case "export_sheet_2d":
+                        // D4 預留：整張圖紙匯出。目前建議做法＝list_sheets 取每個視埠的 viewId，逐一 export_view_2d，
+                        // 網頁依 sheetBox 組合。CustomExporter 能否直接對 ViewSheet 執行尚未實測（見 docs/schema.md）。
+                        resp.Error = "export_sheet_2d 尚未實作（D4）。請用 list_sheets 取視埠，逐一 export_view_2d。";
+                        return resp;
+                    default:
+                        resp.Error = "未知指令：" + req.CommandName + "（可用：ping, list_sheets, export_view_2d）";
+                        return resp;
+                }
+                resp.Success = true;
+            }
+            catch (Exception ex)
+            {
+                resp.Success = false;
+                resp.Error = ex.GetType().Name + ": " + ex.Message;
+                Log.Error("指令失敗 " + req.CommandName, ex);
+            }
+            return resp;
+        }
+
+        private static Document RequireDoc(UIApplication app)
+        {
+            var doc = app.ActiveUIDocument != null ? app.ActiveUIDocument.Document : null;
+            if (doc == null) throw new InvalidOperationException("沒有開啟的文件");
+            return doc;
+        }
+
+        private static object Ping(UIApplication app)
+        {
+            string title = null;
+            try { title = app.ActiveUIDocument != null ? app.ActiveUIDocument.Document.Title : null; } catch { }
+            return new
+            {
+                pong = true,
+                exporter = "RevitDrawingExport",
+                version = Version,
+                schemaVersion = Core.SchemaInfo.Version,
+                revit = app.Application.VersionNumber,
+                revitBuild = app.Application.VersionBuild,
+                document = title,
+                time = DateTime.UtcNow.ToString("o"),
+            };
+        }
+
+        private static string ViewTypeOf(View v) { try { return v.ViewType.ToString(); } catch { return null; } }
+
+        private static object ListSheets(UIApplication app)
+        {
+            var doc = RequireDoc(app);
+            var sheets = new List<object>();
+            var col = new FilteredElementCollector(doc).OfClass(typeof(ViewSheet)).Cast<ViewSheet>()
+                .OrderBy(s => s.SheetNumber, StringComparer.OrdinalIgnoreCase);
+            foreach (var sh in col)
+            {
+                var vps = new List<object>();
+                foreach (var vpId in sh.GetAllViewports())
+                {
+                    var vp = doc.GetElement(vpId) as Viewport;
+                    if (vp == null) continue;
+                    var view = doc.GetElement(vp.ViewId) as View;
+                    object box = null;
+                    try
+                    {
+                        var o = vp.GetBoxOutline(); var c = vp.GetBoxCenter();
+                        box = new
+                        {
+                            center = new[] { c.X, c.Y, c.Z },
+                            min = new[] { o.MinimumPoint.X, o.MinimumPoint.Y },
+                            max = new[] { o.MaximumPoint.X, o.MaximumPoint.Y },
+                        };
+                    }
+                    catch { }
+                    vps.Add(new
+                    {
+                        viewportId = vpId.Value,
+                        viewId = vp.ViewId.Value,
+                        viewUniqueId = view != null ? view.UniqueId : null,
+                        viewName = view != null ? view.Name : null,
+                        viewType = view != null ? ViewTypeOf(view) : null,
+                        scale = view != null ? SafeScale(view) : 0,
+                        sheetBox = box,
+                    });
+                }
+                sheets.Add(new
+                {
+                    sheetNumber = sh.SheetNumber,
+                    name = sh.Name,
+                    uniqueId = sh.UniqueId,
+                    id = sh.Id.Value,
+                    isPlaceholder = sh.IsPlaceholder,
+                    viewports = vps,
+                });
+            }
+            return new { document = doc.Title, count = sheets.Count, sheets };
+        }
+
+        private static int SafeScale(View v) { try { return v.Scale; } catch { return 0; } }
+
+        private static View ResolveView(Document doc, JObject p)
+        {
+            View v = null;
+            JToken t;
+            if (p.TryGetValue("viewId", out t) && t.Type != JTokenType.Null)
+                v = doc.GetElement(new ElementId(t.Value<long>())) as View;
+            else if ((p.TryGetValue("viewUniqueId", out t) || p.TryGetValue("uniqueId", out t)) && t.Type != JTokenType.Null)
+                v = doc.GetElement(t.Value<string>()) as View;
+            else throw new ArgumentException("需要 viewId 或 viewUniqueId");
+            if (v == null) throw new ArgumentException("找不到視圖");
+            if (v.IsTemplate) throw new ArgumentException("視圖樣板不可匯出");
+            return v;
+        }
+
+        private static object ExportView2D(UIApplication app, JObject p)
+        {
+            var doc = RequireDoc(app);
+            var view = ResolveView(doc, p);
+            string outPath = (string)p["outPath"];
+            if (string.IsNullOrWhiteSpace(outPath)) throw new ArgumentException("需要 outPath");
+            if (!Path.IsPathRooted(outPath)) throw new ArgumentException("outPath 必須是絕對路徑");
+            if (!outPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("outPath 副檔名必須是 .json");
+
+            var opt = new ExportOptionsEx();
+            JToken t;
+            if (p.TryGetValue("selfTessellate", out t)) opt.SelfTessellate = t.Value<bool>();
+            if (p.TryGetValue("arcTolerance", out t)) opt.ArcTolerance = t.Value<double>();
+            if (p.TryGetValue("includeGeometricObjects", out t)) opt.IncludeGeometricObjects = t.Value<bool>();
+            if (p.TryGetValue("includeAnnotations", out t)) opt.IncludeAnnotations = t.Value<bool>();
+            if (p.TryGetValue("includePatternLines", out t)) opt.IncludePatternLines = t.Value<bool>();
+            if (p.TryGetValue("includeFaces", out t)) opt.IncludeFaces = t.Value<bool>();
+            if (p.TryGetValue("forceDisplayStyle", out t) && t.Type != JTokenType.Null) opt.ForceDisplayStyle = t.Value<string>();
+
+            var sw = Stopwatch.StartNew();
+            long bytes;
+            var spec = ViewOverrideSpec.FromParams(p);
+            var data = ViewExporter.Export(doc, view, opt, spec, outPath, out bytes);
+            sw.Stop();
+            var s = data.Stats;
+            return new
+            {
+                outPath,
+                bytes,
+                schemaVersion = Core.SchemaInfo.Version,
+                view = new { id = view.Id.Value, uniqueId = view.UniqueId, name = view.Name, viewType = data.View.ViewType, scale = data.View.Scale },
+                elements = s.Elements,
+                polylines = s.Polylines,
+                segments = s.Segments,
+                texts = s.Texts,
+                fills = s.Fills,
+                faceEdges = s.FaceEdges,
+                errors = s.Errors,
+                depthSpanFeet = s.MaxOffPlane,
+                linesByCategory = s.LinesByCategory,
+                linesByClass = s.LinesByClass,
+                callbacks = s.Callbacks,
+                errorSamples = s.ErrorSamples,
+                warnings = s.Warnings,
+                usedTempView = data.View.UsedTempView,
+                overrideLog = data.View.OverrideLog,
+                viewRange = data.View.ViewRange,
+                sectionBox = data.View.Section,
+                fillPatterns = data.FillPatterns.Count,
+                elapsedMs = sw.ElapsedMilliseconds,
+                exporterElapsedMs = s.ElapsedMs,
+            };
+        }
+    }
+}
