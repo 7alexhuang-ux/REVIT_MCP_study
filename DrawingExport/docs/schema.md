@@ -3,6 +3,7 @@
 > 對應程式：`DrawingExport/src/Core/DrawingModel.cs`（寫出）、`DrawingExport/tools/render2d.py`（讀取、渲染）。
 > 狀態：D1／D2 完成建置與離線測試；**尚未在 Revit 實機匯出過**。標「未驗證」者要等主線部署後以實際輸出確認。
 > 版本：`schema="revit-drawing2d"`、`version=1`。格式變更時遞增 `version` 並更新本文。
+> 外掛版本 **0.2.0**（2026-12-08）：新增 §6 元件 `transform`、頂層 `planRegions[]`（§6.1）、`tools/family_symbols.py`（§17）。只新增欄位、不刪舊欄位，所以 `version` 仍為 1。
 
 ## 1. 用途與兩種來源
 
@@ -24,11 +25,12 @@
 ```jsonc
 {
   "schema": "revit-drawing2d", "version": 1,
-  "exporter": "RevitDrawingExport 0.1.0", "revitVersion": "2024", "exportedAtUtc": "...",
+  "exporter": "RevitDrawingExport 0.2.0", "revitVersion": "2024", "exportedAtUtc": "...",
   "units": "feet", "coordinateSystem": "...說明字串...",
   "view": { ... },            // §4
   "linePatterns": { "<patternId>": { ... } },   // §5
   "elements": [ { ... } ],    // §6  元件表（行內以索引引用）
+  "planRegions": [ { ... } ], // §6.1 Plan Region（0.2.0）
   "lines":    [ { ... } ],    // §7  折線
   "fills":    [ { ... } ],    // §8  填充多邊形
   "texts":    [ { ... } ],    // §9  文字
@@ -77,9 +79,32 @@ key＝`PatternId`（`LinePatternElement` 的 ElementId.Value）。
 | `fillOverride`、`categoryFillOverride` | 視圖對此元件／其類別的**切面**前景／背景圖樣與顏色覆寫（`source:"elementOverride"`／`"categoryOverride"`） |
 | `materials[]` | 元件使用的材料（最多 6 個）：`{id, name, cut:{…}, surface:{…}}`，圖樣欄同上，`source:"materialCut"`／`"materialSurface"` |
 
+| `transform` | **0.2.0**，只有 `FamilyInstance` 才有：`{origin, basisX, basisY, basisZ, facingFlipped, handFlipped, mirrored, typeId, typeUniqueId, familyName, typeName, hostId}`。`origin／basis*`＝`FamilyInstance.GetTotalTransform()`（模型座標，英呎；連結模型內的實例是連結文件座標，需搭配 `link`）；三個旗標＝`FacingFlipped／HandFlipped／Mirrored`；`typeId／typeUniqueId`＝`FamilyInstance.Symbol`；`hostId`＝`Host.Id`，無宿主為 -1。**`GetTotalTransform` 是否已含鏡射（基底行列式 −1）：未驗證**——`family_symbols.py` 兩種都處理（見 §17） |
+
 圖樣 ID（`fgPattern`／`bgPattern`）指向頂層 `fillPatterns` 表（`FillPatternElement` 的 ElementId.Value）。
 
 沒有歸屬元件的圖元（回呼順序導致的孤兒線）`e = -1`。
+
+### 6.1 `planRegions[]`（0.2.0）
+
+只有平面視圖（`ViewPlan`）才輸出，從**來源視圖**（非臨時複製視圖）收集 `OST_PlanRegion` 元件。
+
+| 欄位 | 說明 |
+|---|---|
+| `id`、`uid`、`name` | 元件識別 |
+| `loops` | 邊界迴圈陣列，每個為 `[x0,y0,x1,y1,…]`（**模型座標 XY、英呎**，曲線已 `Tessellate`；首尾點不重複） |
+| `loopsUv` | 同一組邊界換成本視圖座標 `[u0,v0,…]`（英呎，+v 向上），網頁直接與 `lines` 對位用 |
+| `boundarySource`、`boundaryApprox` | `sketch`＝讀到 Sketch 輪廓（`Element.GetDependentElements(ElementClassFilter(Sketch))` → `Sketch.Profile`）；`bbox`＝退回外框矩形且 `boundaryApprox:true`；`none`＝都讀不到。`sketchZFt`＝草圖平面高度（讀得到才有） |
+| `viewRangeRaw` | `PLAN_REGION_VIEW_RANGE`（"View Range"）參數原值：`{storage, asString, asValueString, asElementId?, asInteger?}` |
+| `viewRange` | 與 `view.viewRange` 同格式的四平面＋絕對高度；**目前一律 `null`** |
+| `viewRangeNote` | 為何 `viewRange` 為 null 的說明 |
+| `params` | 該元件全部參數 `[[名稱 [StorageType], 值字串], …]`，實機探查用 |
+
+**Plan Region View Range 的 API 查證結果（Revit 2024，來源：`Nice3point.Revit.Api.RevitAPI 2024.0.0` 的 `RevitAPI.xml`）**：
+- 沒有 `PlanViewRegion`（或同義）類別；`RevitAPI.xml` 中 plan region 只出現在 `BuiltInFailures.PlanRegionFailures`、`BuiltInParameter.PLAN_REGION_VIEW_RANGE`／`ParameterTypeId.PlanRegionViewRange`（皆為 "View Range"），以及 `PlanViewRange` 類別說明「the view range of a plan view or a plan region」。
+- `PlanViewRange` 只能由 `ViewPlan.GetViewRange()` 取得（視圖本身），**沒有任何方法能由 Plan Region 元件取得它**，所以四平面（樓層 id＋偏移）**查不到可靠作法**；只能讀 `PLAN_REGION_VIEW_RANGE` 參數的 `AsString／AsValueString` 等原值，格式要等實機輸出才知道能不能解析。
+- 因此 `viewRange` 為 null，原值在 `viewRangeRaw`。**實機驗證（主線）**：看 `planRegions[0].viewRangeRaw` 與 `params`；若 `asValueString` 有可解析的文字（例如含 Top／Cut／Bottom／View Depth 與樓層名＋偏移），再補解析；否則備案＝以 Computer Use 開各 Plan Region 的「View Range」對話框逐個抄值，或以 `export_view_2d` 的 `viewRange` 覆寫做「臨時視圖」以外的對照。
+- 邊界（Sketch 路徑）的可行性：未驗證。`Sketch.Profile` 對 Plan Region 是否有值要實機看 `boundarySource`。
 
 ## 7. `lines[]`（折線）
 
@@ -144,7 +169,7 @@ key＝`PatternId`（`LinePatternElement` 的 ElementId.Value）。
 |---|---|---|
 | `ping` | — | `{pong, exporter, version, schemaVersion, revit, revitBuild, document, time}` |
 | `list_sheets` | — | `{document, count, sheets:[{sheetNumber, name, uniqueId, id, isPlaceholder, viewports:[{viewportId, viewId, viewUniqueId, viewName, viewType, scale, sheetBox:{center,min,max}}]}]}` |
-| `export_view_2d` | `viewId`（long）或 `viewUniqueId`；`outPath`（絕對路徑，.json）；選用 `selfTessellate`、`arcTolerance`、`includeGeometricObjects`、`includeAnnotations`、`includePatternLines`、`includeFaces`、`forceDisplayStyle`（`Wireframe`／`HLR`…）；選用覆寫 `viewRange`、`section`（見 §16） | `{outPath, bytes, schemaVersion, view, elements, polylines, segments, texts, fills, faceEdges, errors, depthSpanFeet, linesByCategory, linesByClass, callbacks, errorSamples, warnings, usedTempView, overrideLog, viewRange, sectionBox, fillPatterns, elapsedMs}` |
+| `export_view_2d` | `viewId`（long）或 `viewUniqueId`；`outPath`（絕對路徑，.json）；選用 `selfTessellate`、`arcTolerance`、`includeGeometricObjects`、`includeAnnotations`、`includePatternLines`、`includeFaces`、`forceDisplayStyle`（`Wireframe`／`HLR`…）；選用覆寫 `viewRange`、`section`（見 §16） | `{outPath, bytes, schemaVersion, view, elements, polylines, segments, texts, fills, faceEdges, errors, depthSpanFeet, linesByCategory, linesByClass, callbacks, errorSamples, warnings, usedTempView, overrideLog, viewRange, sectionBox, fillPatterns, planRegions, familyInstances, elapsedMs}`（`planRegions`＝輸出的 Plan Region 數；`familyInstances`＝帶 `transform` 的元件數） |
 | `export_sheet_2d` | （D4 預留） | 目前回錯誤，要求改用 `list_sheets` ＋ 逐視埠 `export_view_2d` |
 
 `sheetBox`（`Viewport.GetBoxCenter／GetBoxOutline`，圖紙座標英呎）是 D4 網頁依視埠組合圖紙所需。
@@ -170,6 +195,7 @@ key＝`PatternId`（`LinePatternElement` 的 ElementId.Value）。
 7. 大視圖效能與記憶體。
 8. 回呼內元件歸屬（tag 文字錯位）。
 9. §15、§16 的所有項目（線寬單位、半色調推定、填充圖樣來源、臨時視圖覆寫流程）。
+10. **0.2.0**：`Plan Region` 的邊界（Sketch 是否有值）與 View Range（API 無法取得，見 §6.1）；`GetTotalTransform` 是否已含鏡射；族群符號實際一致率（§17）。
 
 ## 15. 線寬／線型／顏色／半色調／填充：API 拿得到與拿不到（2026-12-08 22:34 加嚴需求）
 
@@ -203,3 +229,18 @@ key＝`PatternId`（`LinePatternElement` 的 ElementId.Value）。
 - `viewDir` 改向對 Elevation 視圖是否允許：未驗證。
 - `CustomExporter.Export` 能否在開啟的 `TransactionGroup`（內部 Transaction 已提交）之內執行：未驗證。若 Revit 拒絕，錯誤訊息會直接回傳，且 `finally` 仍 RollBack。
 - 整段在同一個 ExternalEvent 內完成，使用者畫面不會看到複製視圖；匯出期間 Revit 主執行緒忙碌。
+
+## 17. 族群符號反算 `tools/family_symbols.py`（0.2.0）
+
+目的：門弧、設備、衛浴等族群的平面符號不在 3D 網格裡。外掛把每個 `FamilyInstance` 的實例變換（§6 `transform`）與它的 2D 線一起輸出，`family_symbols.py` 反算成「族群類型在自身座標下的符號」，網頁之後可在任何剖切設定下依實例變換貼回。
+
+```
+python tools/family_symbols.py <export.json> [-o symbols.json] [--tol-mm 1.0] [--include-annotation]
+python tools/family_symbols.py --selftest
+```
+
+- 只支援平面視圖（`FloorPlan／CeilingPlan／EngineeringPlan／AreaPlan`）。`(u,v)→模型 xy`：`P = view.origin + u·right + v·up`；本地 `lx=(P−origin)·basisX`、`ly=(P−origin)·basisY`。`basisX／basisY` 的 z 分量須 ≈ 0（否則該實例略過，計入 `stats.skippedNonVertical`），因為深度已在 (u,v) 丟掉。
+- 依 `typeUniqueId` 分組。同型多個實例：以每個候選實例當參考，數有幾個實例的線集合一一對得上（端點 ≤ 容差、頂點貼在對方折線 ≤ 2 倍容差，容許細分不同），取最多者為該型符號；`consistency`＝一致實例數／可用實例數。實例的 transform 若沒帶鏡射但線是鏡射的，會再試「本地 x 取負」變體，計入 `variants.flipX`。
+- 輸出 `symbols.json`（`schema="revit-family-symbols"`）：`symbols[]`＝`{typeUniqueId, typeId, familyName, typeName, category, instances, consistentInstances, consistency, variants:{asIs,flipX}, referenceElementId, lines:[{p:[lx0,ly0,…], cls, w, wmm, c, pat, patName, t, ht, pen, src}]}`，座標＝本地英呎，線屬性為匯出原值。
+- 自測 `--selftest`：手造 5 個同型實例（0°、90°＋一條線反向、鏡射基底行列式 −1、transform 沒帶鏡射且整體偏 0.03 mm、缺一條線）＋ 1 個別型，確認反算回同一組本地符號、一致率 4/5、flipX 變體 1 個、非平面視圖拒絕。
+- 限制：符號含「剖切高度相關」的線（例如門在不同 cut plane 下顯示不同）時，同型實例會不一致，`consistency` 會反映；同一視圖內剖切高度是固定的，要得到完整符號需用不同 View Range 重匯出再合併（本工具未做合併）。

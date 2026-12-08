@@ -121,6 +121,8 @@ namespace RevitDrawingExport.Export
                     ce.Export2DForceDisplayStyle = ds;
                 ce.Export(view);
             }
+            // Plan Region 屬於來源視圖（臨時複製視圖不一定帶 plan region），一律從來源視圖讀
+            if (source is ViewPlan) PlanRegionReader.Read(doc, source, frame, ctx.Data);
             bytes = 0;
             if (!string.IsNullOrEmpty(outPath))
             {

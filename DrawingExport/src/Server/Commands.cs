@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.1.0";
+        public const string Version = "0.2.0";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -202,6 +202,8 @@ namespace RevitDrawingExport.Server
                 viewRange = data.View.ViewRange,
                 sectionBox = data.View.Section,
                 fillPatterns = data.FillPatterns.Count,
+                planRegions = data.PlanRegions.Count,
+                familyInstances = data.Elements.Count(x => x.Xform != null),
                 elapsedMs = sw.ElapsedMilliseconds,
                 exporterElapsedMs = s.ElapsedMs,
             };

@@ -105,6 +105,43 @@ namespace RevitDrawingExport.Core
         public FillStyleRec CatFillOverride;
         /// <summary>元件使用的材料（最多 6 個）與其切面／表面填充圖樣。</summary>
         public List<MaterialFillRec> Materials = new List<MaterialFillRec>();
+        /// <summary>FamilyInstance 的放置變換與型別識別（0.2.0）；非 FamilyInstance 為 null。</summary>
+        public InstanceXformRec Xform;
+    }
+
+    /// <summary>FamilyInstance 的 GetTotalTransform 與翻轉旗標（族群符號的實例變換）。</summary>
+    public sealed class InstanceXformRec
+    {
+        public Vec3 Origin, BasisX, BasisY, BasisZ;
+        public bool FacingFlipped, HandFlipped, Mirrored;
+        public long TypeId = -1;
+        public string TypeUniqueId, FamilyName, TypeName;
+        public long HostId = -1;
+    }
+
+    /// <summary>Plan Region（OST_PlanRegion）：邊界與各自的 View Range。</summary>
+    public sealed class PlanRegionRec
+    {
+        public long Id;
+        public string Uid;
+        public string Name;
+        /// <summary>邊界迴圈，每個為 x0,y0,x1,y1,...（模型座標英呎，已細分曲線）。</summary>
+        public List<double[]> Loops = new List<double[]>();
+        /// <summary>同上，改成視圖座標 u,v（英呎）。</summary>
+        public List<double[]> LoopsUv = new List<double[]>();
+        /// <summary>true＝沒讀到 Sketch，邊界是 BoundingBox 外框。</summary>
+        public bool BoundaryApprox;
+        public string BoundarySource;   // sketch｜bbox｜none
+        public double SketchZ = double.NaN;
+        /// <summary>PLAN_REGION_VIEW_RANGE 參數的原始值（API 沒有 PlanViewRange 取得途徑，見 docs/schema.md）。</summary>
+        public string VrStorage, VrString, VrValueString;
+        public long VrElementId = -1;
+        public int VrInteger = int.MinValue;
+        /// <summary>解析後的 View Range；null＝沒有可靠作法取得。</summary>
+        public ViewRangeRec ViewRange;
+        public string ViewRangeNote;
+        /// <summary>實例上全部參數（名稱→值字串），供實機探查。</summary>
+        public List<string[]> Params = new List<string[]>();
     }
 
     /// <summary>前景／背景填充圖樣（FillPatternElement 的 ElementId.Value，-1＝無）與顏色。</summary>
@@ -239,8 +276,9 @@ namespace RevitDrawingExport.Core
         public List<FillRec> Fills = new List<FillRec>();
         public Dictionary<long, PatternRec> Patterns = new Dictionary<long, PatternRec>();
         public Dictionary<long, FillPatternRec> FillPatterns = new Dictionary<long, FillPatternRec>();
+        public List<PlanRegionRec> PlanRegions = new List<PlanRegionRec>();
         public ExportStats Stats = new ExportStats();
-        public string Exporter = "RevitDrawingExport 0.1.0";
+        public string Exporter = "RevitDrawingExport 0.2.0";
         public string RevitVersion;
         public string ExportedAtUtc;
     }
@@ -386,8 +424,24 @@ namespace RevitDrawingExport.Core
                         Prop(w, "id", e.LinkInstanceId); Prop(w, "uid", e.LinkInstanceUid); Prop(w, "name", e.LinkName);
                         w.WriteEndObject();
                     }
+                    if (e.Xform != null)
+                    {
+                        var x = e.Xform;
+                        w.WritePropertyName("transform"); w.WriteStartObject();
+                        PropVec(w, "origin", x.Origin); PropVec(w, "basisX", x.BasisX); PropVec(w, "basisY", x.BasisY); PropVec(w, "basisZ", x.BasisZ);
+                        Prop(w, "facingFlipped", x.FacingFlipped); Prop(w, "handFlipped", x.HandFlipped); Prop(w, "mirrored", x.Mirrored);
+                        Prop(w, "typeId", x.TypeId); Prop(w, "typeUniqueId", x.TypeUniqueId);
+                        Prop(w, "familyName", x.FamilyName); Prop(w, "typeName", x.TypeName);
+                        Prop(w, "hostId", x.HostId);
+                        w.WriteEndObject();
+                    }
                     w.WriteEndObject();
                 }
+                w.WriteEndArray();
+
+                // plan regions
+                w.WritePropertyName("planRegions"); w.WriteStartArray();
+                foreach (var pr in d.PlanRegions) WritePlanRegion(w, pr);
                 w.WriteEndArray();
 
                 // lines
@@ -477,6 +531,51 @@ namespace RevitDrawingExport.Core
             var sb = new StringBuilder();
             using (var sw = new StringWriter(sb, CultureInfo.InvariantCulture)) Write(d, sw);
             return sb.ToString();
+        }
+
+        private static void WritePlanRegion(JsonWriter w, PlanRegionRec pr)
+        {
+            w.WriteStartObject();
+            Prop(w, "id", pr.Id); Prop(w, "uid", pr.Uid); Prop(w, "name", pr.Name);
+            Prop(w, "boundarySource", pr.BoundarySource);
+            if (pr.BoundaryApprox) Prop(w, "boundaryApprox", true);
+            if (!double.IsNaN(pr.SketchZ)) { w.WritePropertyName("sketchZFt"); WriteNum(w, pr.SketchZ, 6); }
+            w.WritePropertyName("loops"); w.WriteStartArray();
+            foreach (var l in pr.Loops) { w.WriteStartArray(); foreach (var x in l) WriteNum(w, x); w.WriteEndArray(); }
+            w.WriteEndArray();
+            w.WritePropertyName("loopsUv"); w.WriteStartArray();
+            foreach (var l in pr.LoopsUv) { w.WriteStartArray(); foreach (var x in l) WriteNum(w, x); w.WriteEndArray(); }
+            w.WriteEndArray();
+            w.WritePropertyName("viewRangeRaw"); w.WriteStartObject();
+            Prop(w, "storage", pr.VrStorage); Prop(w, "asString", pr.VrString); Prop(w, "asValueString", pr.VrValueString);
+            if (pr.VrElementId >= 0) Prop(w, "asElementId", pr.VrElementId);
+            if (pr.VrInteger != int.MinValue) Prop(w, "asInteger", pr.VrInteger);
+            w.WriteEndObject();
+            w.WritePropertyName("viewRange");
+            if (pr.ViewRange == null) w.WriteNull(); else WriteViewRange(w, pr.ViewRange);
+            Prop(w, "viewRangeNote", pr.ViewRangeNote);
+            w.WritePropertyName("params"); w.WriteStartArray();
+            foreach (var kv in pr.Params) { w.WriteStartArray(); w.WriteValue(kv[0]); w.WriteValue(kv[1]); w.WriteEndArray(); }
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+
+        private static void WriteViewRange(JsonWriter w, ViewRangeRec vr)
+        {
+            w.WriteStartObject();
+            Prop(w, "genLevelId", vr.GenLevelId); Prop(w, "genLevelName", vr.GenLevelName);
+            w.WritePropertyName("genLevelElevFt"); WriteNum(w, vr.GenLevelElevFt, 6);
+            foreach (var p in vr.Planes)
+            {
+                w.WritePropertyName(p.Name); w.WriteStartObject();
+                Prop(w, "mode", p.Mode);
+                if (p.LevelId >= 0) { Prop(w, "levelId", p.LevelId); Prop(w, "levelName", p.LevelName); w.WritePropertyName("levelElevFt"); WriteNum(w, p.LevelElevFt, 6); }
+                w.WritePropertyName("offsetFt"); WriteNum(w, p.OffsetFt, 6);
+                w.WritePropertyName("offsetMm"); WriteNum(w, p.OffsetFt * PaperMm.MmPerFoot, 2);
+                if (p.HasAbs) { w.WritePropertyName("absFt"); WriteNum(w, p.AbsFt, 6); w.WritePropertyName("absMm"); WriteNum(w, p.AbsFt * PaperMm.MmPerFoot, 2); }
+                w.WriteEndObject();
+            }
+            w.WriteEndObject();
         }
 
         private static void WriteFillStyle(JsonWriter w, string name, FillStyleRec f)

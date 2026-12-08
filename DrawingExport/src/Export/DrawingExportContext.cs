@@ -145,6 +145,7 @@ namespace RevitDrawingExport.Export
                     {
                         rec.Type = fi.Symbol.Name;
                         rec.Family = fi.Symbol.Family != null ? fi.Symbol.Family.Name : fi.Symbol.FamilyName;
+                        try { rec.Xform = BuildXform(fi, rec); } catch (Exception exx) { Fail("InstanceXform", exx); }
                     }
                     else
                     {
@@ -171,6 +172,28 @@ namespace RevitDrawingExport.Export
             _elemIndex[key] = rec.Index;
             Data.Stats.Elements = Data.Elements.Count;
             return rec.Index;
+        }
+
+        /// <summary>FamilyInstance 放置變換（模型座標，英呎）。連結模型內的實例為連結文件座標，需搭配 link 欄位。</summary>
+        private static InstanceXformRec BuildXform(FamilyInstance fi, ElementRec rec)
+        {
+            var t = fi.GetTotalTransform();
+            var x = new InstanceXformRec
+            {
+                Origin = new Vec3(t.Origin.X, t.Origin.Y, t.Origin.Z),
+                BasisX = new Vec3(t.BasisX.X, t.BasisX.Y, t.BasisX.Z),
+                BasisY = new Vec3(t.BasisY.X, t.BasisY.Y, t.BasisY.Z),
+                BasisZ = new Vec3(t.BasisZ.X, t.BasisZ.Y, t.BasisZ.Z),
+                FacingFlipped = fi.FacingFlipped,
+                HandFlipped = fi.HandFlipped,
+                Mirrored = fi.Mirrored,
+                TypeId = fi.Symbol.Id.Value,
+                TypeUniqueId = fi.Symbol.UniqueId,
+                FamilyName = rec.Family,
+                TypeName = rec.Type,
+            };
+            try { if (fi.Host != null) x.HostId = fi.Host.Id.Value; } catch { }
+            return x;
         }
 
         // ---------- 半色調／填充樣式 ----------
