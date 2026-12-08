@@ -85,3 +85,10 @@ pwsh -NoProfile -File DrawingExport\tools\run_probe.ps1 -ViewId 1350631 -OutPath
 ## 5. 回報內容
 
 各步驟的「實測」欄、`check_*.py` 輸出、`stats.coverage`、`regions.<id>.reason`、`apiGeometry` 的值貼回，並更新 `docs/schema.md` §32 的「未驗證」項與 `CHANGELOG.md`。
+
+## 主線實測（2026-12-09 06:29，Snowdon 實例 port 8974）
+- 部署：關 Snowdon、備份 backup/20261209_062506、直接覆蓋（雜湊一致）、重開按 Always Load 與 Rhino 8；ping 0.7.13。
+- 標籤符號：L2 標籤 69／類型 4（Door 15、Room 11、Wall 26、Window 17）全部通過；L1 標籤 89／類型 4 全部通過；typesWithoutLines 0、tagsNotIn2dExport 0。
+- 詳圖線：L2 8 條（Medium 6、Thin 2）、L1 2 條，與 export_view_2d 的 Lines 類別對帳一致，全部通過。
+- 族群符號涵蓋率（L2）：預設 267／1235（host 113、linked 154）；開 FootprintForNoCurves 後 459（host 254、linked 205、footprint 386）。未用原因：子元件（Furniture 38 等）、視圖專屬 Generic Annotations 17、無曲線（Duct Fittings 76 等）。
+- 探針（L2）：已回滾、元件數不變；兩個量不到的區域原因＝區域內格點全被既有元件外框占住（樓梯 881948、746421），找不到放探針的空地。
