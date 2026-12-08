@@ -2,6 +2,16 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
+## 0.7.12（2026-12-09，未部署、未實機驗證）
+
+0.7.11 主線實測（`verify_0.7.11.md` 最後一節，Snowdon A101 L1）：A 通過（41／41）；B 無法判定（`get_Geometry` 對 41 個標記元件一條曲線都沒回）；D 未通過 27／41。
+
+- **標記線與文字改取自 2D 匯出管線（B 項）**：`export_view_markers` 內部跑一次 `ViewExporter.ExportData`（`CustomExporter`＋`IExportContext2D`，同 `export_view_2d`），依元件 id 把線與文字歸到各記錄的 `lines[]`（`uv`、`w／wmm／pen／c／linePattern／cls／src`）與 `texts[]`；立面標記各方向的 `slots[].viewer` 同樣有。移除 `geometry`／`get_Geometry` 路徑，輸出 `version`＝3，`stats` 改 `lineCount／textCount／recordsWithLines／recordsWithoutLines／export2dElements／export2dLines`。代價：整張視圖匯出一次（CustomExporter 不能只針對部分元件），耗時約等於一次 `export_view_2d`（A101 L1 約 1.6 秒）。離線資料這 41 個元件共 675 條線、86 段文字。
+- **編號文字歸屬（D 項）**：離線查出 D 失敗的 14 筆全是立面標記各方向的 Viewer；圖面文字不一定畫在 Viewer 上——立面標記的 `sheetNumber`（A201、A404…）一律畫在標記圓（`OST_Elev`），外部立面（單方向）的 `detailNumber` 也在標記圓、其 Viewer 文字為空，室內立面（四方向）各方向的 `detailNumber` 才在各自的 Viewer。立面標記記錄新增 `labelTexts[]`（標記圓＋各方向 Viewer 文字合併，附 `ownerId`）。`check_markers.py` D 改依實際歸屬比對（文字聯集＝本元件＋所屬標記圓＋各方向 Viewer），另核對外掛 `texts[]` 與匯出同元件文字一致；離線以 0.7.11 實測檔重算 D＝41／41。詳見 schema §31.7。
+- **check_markers.py**：B 改為「匯出圖面有線的元件都帶 `lines[]` 且頂點命中率 ≥95%（`--min-ratio`）」；`--selftest` 合成 `lines[]／texts[]`（A、B 2096／2096、D 全過，只證明腳本邏輯）。
+- **0.7.10 審查文件小修**：schema §28.2／§28.4（Room Tag 收集敘述；`OfClass(SpatialElementTag)` 失敗現在也記 `warnings`，`TagExporter` notes 同步）、§29.3／§29.4（單段 `numberOfSegments`＝0 實測 6／6、`hasLeader` 15／15 全 true 不可靠、`globalPoint` 63／63 null 死欄位、Grid 參照 17 筆無點、`SpotDimension` 未驗）、§30.2（`points` 是尺寸線本體，圖面線兩端各再長 0.375 ft，15／15 離線實證）、§30.3（`ValueString` 用專案預設 1/32"、類型覆寫 1/16"，已驗證）；0.7.10 CHANGELOG 同步。`check_annot.py`：curve 沒有 points 時用 `origin／direction／各段` 備援（標「備援」）；`valueStringDisplay` 缺或 null 退回 `valueString` 時逐筆印出（離線以去掉 points 與 valueStringDisplay 的 dims.json 驗過備援與退回清單）。
+- 版本 0.7.12；`run_markers.ps1` 只認 0.7.12，其他 run 腳本接受 0.7.12；單元測試 105 項（無變動，新增程式依賴 Revit 執行環境）；R24 建置 0 錯誤。規格 `docs/schema.md` §31.7，步驟 `docs/verify_0.7.12.md`。
+
 ## 0.7.11（2026-12-09，未部署、未實機驗證）
 
 網頁端 cmp_annot 第 9 節（Views 類別：剖面線、立面標記、詳圖框）的外掛待辦。A101 L1 的 Views 類別約 2750 ft 線，34% 剖面線本體、66% 標頭符號；網頁只能由視圖定義推 1 條剖面線，長度與斷開是猜的，立面標記圓心不是視圖 origin 的函數。
@@ -18,7 +28,7 @@
 
 - **標籤漏 14 個＝全是 Room Tag**：`tags.json` 的 `warnings` 已有 `RoomTag／AreaTag／SpaceTag` 的 `ArgumentException`（`OfClass(具體類別)` 不被 Revit 接受，建議改 `SpatialElementTag`）。`TagExporter` 改：`OfClass(IndependentTag)`＋`OfClass(SpatialElementTag)`＋`OfCategory(OST_RoomTags／OST_AreaTags／OST_MEPSpaceTags)` 補收，依 id 去重，只留 `IndependentTag`／`SpatialElementTag`。
 - **尺寸 curve 沒有 points＝輸出缺欄位（不是核對腳本錯）**：線性尺寸的 `Dimension.Curve` 是無限長直線（`IsBound＝false`），0.7.9 只在已綁定時輸出端點。`curve` 新增 `isBound／pointsKind／origin／direction`；未綁定直線以各段 `Origin` 沿線方向的位置 ± 該段長度／2 的最小最大值補 `points`（`pointsKind＝spanExtent`，純函式 `AnnotationExportMath.SpanExtent`）；`stats` 新增 `curveSpanExtent／curveNoPoints`。離線模擬同公式：15 條尺寸兩端點到匯出線距離全 0.000 ft。
-- **尺寸顯示字串**：2249020 的 `Dimension.ValueString`＝`44' - 4 13/32"`，圖面＝`44' - 4 3/8"`（值 4.3921"：1/16" 取 3/8、1/32" 取 13/32；其餘 14 筆都是 1/16" 倍數且一致，**這一筆為何不同原因未查證**）。新增 `valueStringDisplay`（尺寸與各段）：`DimensionType.GetUnitsFormatOptions`（`UseDefault` 用專案單位）＋`GetSpecTypeId`＋`UnitFormatUtils.Format`；`valueString` 保留；類型新增 `unitsFormat` 診斷。是否等於圖面**待實機**。
+- **尺寸顯示字串**：2249020 的 `Dimension.ValueString`＝`44' - 4 13/32"`，圖面＝`44' - 4 3/8"`（值 4.3921"：1/16" 取 3/8、1/32" 取 13/32；其餘 14 筆都是 1/16" 倍數且一致；**原因已於 0.7.12 查明**：`Dimension.ValueString` 用專案預設精度 1/32"，類型 `Linear - 3/32" Trebuchet MS` 覆寫為 1/16"（`dims.json` 的 `unitsFormat`），圖面走覆寫，見 schema §30.3）。新增 `valueStringDisplay`（尺寸與各段）：`DimensionType.GetUnitsFormatOptions`（`UseDefault` 用專案單位）＋`GetSpecTypeId`＋`UnitFormatUtils.Format`；`valueString` 保留；類型新增 `unitsFormat` 診斷。是否等於圖面：**0.7.10 主線實測已驗證 15／15 等於圖面**。
 - **工具**：`check_annot.py` 優先比 `valueStringDisplay`、curve 缺 points 時印「無 points」；`run_annot／run_grids` 只認 0.7.10，其他 run 腳本接受 0.7.10。
 - 版本 0.7.10；`AnnotationExportMath.SpanExtent` 以專案外暫存測試驗證 7 項；單元測試 99 項（既有，全過）；R24 建置 0 錯誤。步驟見 `docs/verify_0.7.10.md`。
 

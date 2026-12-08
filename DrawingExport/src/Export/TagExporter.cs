@@ -38,7 +38,7 @@ namespace RevitDrawingExport.Export
                 catch (Exception ex) { if (warnOnFail) warnings.Add("列舉 " + label + " 失敗：" + ex.GetType().Name + " " + ex.Message); }
             };
             collect("IndependentTag", () => new FilteredElementCollector(doc, view.Id).OfClass(typeof(IndependentTag)).ToElements(), true);
-            collect("SpatialElementTag", () => new FilteredElementCollector(doc, view.Id).OfClass(typeof(SpatialElementTag)).ToElements(), false);
+            collect("SpatialElementTag", () => new FilteredElementCollector(doc, view.Id).OfClass(typeof(SpatialElementTag)).ToElements(), true);
             foreach (var bic in new[] { BuiltInCategory.OST_RoomTags, BuiltInCategory.OST_AreaTags, BuiltInCategory.OST_MEPSpaceTags })
             {
                 var b = bic;
@@ -86,6 +86,7 @@ namespace RevitDrawingExport.Export
 
             notes.Add("標籤頭位置 tagHead＝TagHeadPosition（標籤元件的定位點，不一定是文字或框的中心；框的大小請用 symbolId 對應 export_family_symbols 資料包，或 bbox）。bbox＝Element.get_BoundingBox(view) 的 Min／Max（座標系未用實機驗證）。");
             notes.Add("引線：IndependentTag 只有 LeaderEndCondition＝Free 才有 leaderEnd（GetLeaderEnd）；Attached（貼附被標元件）的引線端點 Revit API 不提供，leaderEnd＝null。leaderElbow 只有該引線有折點（HasLeaderElbow）才有。RoomTag／AreaTag／SpaceTag 用 LeaderEnd／LeaderElbow（HasLeader／HasElbow 為 true 才輸出）。");
+            notes.Add("標籤收集（0.7.10 起）：OfClass(IndependentTag)＋OfClass(SpatialElementTag)＋OfCategory(OST_RoomTags／OST_AreaTags／OST_MEPSpaceTags) 補收，依 id 去重（0.7.9 對 RoomTag／AreaTag／SpaceTag 用 OfClass(具體類別) 被 Revit 拒絕而漏收）。0.7.12 起 OfClass(SpatialElementTag) 失敗也記 warnings；0.7.10 實測 Room Tags 14 個都收到、warnings 空，但當時該路徑失敗不記警告，無法分辨是 OfClass(SpatialElementTag) 還是 OfCategory 收到的。");
             notes.Add("顯示文字 text＝TagText（IndependentTag 沒有 tag behavior 或 RoomTag 等讀取失敗時為 null，並計入 stats.noText）；多行文字以換行串接。");
             notes.Add("被標元件 targets[]：IndependentTag＝GetTaggedReferences（每個參照一筆；多參照標籤有多筆）；RoomTag 等＝SpatialElement。連結模型內的被標元件有 linkInstanceId／linkedElementId，uniqueId 取自連結文件。");
 

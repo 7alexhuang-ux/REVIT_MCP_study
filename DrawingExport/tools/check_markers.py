@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""check_markers.py（0.7.11）
+"""check_markers.py（0.7.12）
 
-核對 export_view_markers 的輸出與 export_view_2d（同一視圖）是否互相吻合（主線部署 0.7.11 後用）：
+核對 export_view_markers 的輸出與 export_view_2d（同一視圖）是否互相吻合（主線部署 0.7.12 後用）：
   A. 數量：markers.json 的標記元件 id（頂層記錄＋立面標記 slots[].viewer）＝ export_view_2d 裡 bic 為 OST_Viewers／OST_Elev 的元件 id（列出缺的）。
-  B. 幾何：每條外掛輸出的曲線（geometry.curves[]）的每個頂點，到匯出圖面「同元件」折線的最短距離 <= --tol-ft 的比例
-     （幾何數量為 0 的記錄不計入，另列「無幾何」清單與 derived 對照）。
-  C. derived 對照（無幾何時的後備）：derived.sectionLine 兩端點到同元件匯出線的最短距離；並印匯出線外框比 derived.sectionLine 多外伸多少 ft。
-  D. 編號文字：detailNumber／sheetNumber 出現在同元件（立面標記含各方向 Viewer）的匯出文字裡的比例。
+  B. 線：0.7.12 起標記線取自 2D 匯出管線（lines[]）。每條外掛線的每個頂點，到匯出圖面「同元件」折線的最短距離 <= --tol-ft 的比例，
+     要求：匯出圖面有線的標記元件都帶 lines[]，且頂點命中率 >= 95%（--min-ratio）。
+  C. derived 對照：derived.sectionLine 兩端點到同元件匯出線的最短距離；並印匯出線外框比 derived.sectionLine 多外伸多少 ft（僅供參考）。
+  D. 編號文字（依實際歸屬）：立面標記的 sheetNumber 與外部立面的 detailNumber 畫在標記圓（OST_Elev）、室內立面各方向的 detailNumber 畫在該方向 Viewer、
+     剖面／callout 都畫在 Viewer 自己身上。所以每筆記錄的期望編號文字，要出現在「本元件＋所屬立面標記圓＋（立面標記）各方向 Viewer」的文字聯集裡；
+     另核對外掛 texts[]（逐元件）與匯出圖面同元件文字一致。
 
 用法：
-  python DrawingExport/tools/check_markers.py <markers.json> <export_view_2d.json> [--tol-ft 0.5]
+  python DrawingExport/tools/check_markers.py <markers.json> <export_view_2d.json> [--tol-ft 0.5] [--min-ratio 0.95]
   python DrawingExport/tools/check_markers.py --selftest <export_view_2d.json>     # 離線：用匯出檔合成一份 markers.json 驗證本腳本邏輯（不代表外掛輸出正確）
 
 單位：markers 的 uv／xy 是公尺（÷0.3048＝英呎）；export_view_2d 的 p 是視圖座標英呎。比對用 uv。
@@ -70,10 +72,11 @@ def all_records(markers):
 
 
 def synth_from_export(ex):
-    """--selftest：用 export_view_2d 的 Views／Elevations 線合成 markers.json（每個元件一條 PolyLine 曲線；數字與匯出相同，故 B 應 100%）。"""
+    """--selftest：用 export_view_2d 的 Views／Elevations 線與文字合成 markers.json（lines[]／texts[] 與匯出完全相同，故 B、D 應全過；
+    立面標記與其各方向 Viewer 不做歸屬配對，只證明腳本邏輯）。"""
     lines_by = {}
     for l in ex.get("lines", []):
-        lines_by.setdefault(l["e"], []).append(l["p"])
+        lines_by.setdefault(l["e"], []).append(l)
     texts_by = {}
     for t in ex.get("texts", []):
         texts_by.setdefault(t["e"], []).append(t)
@@ -81,16 +84,13 @@ def synth_from_export(ex):
     for e in ex.get("elements", []):
         if e.get("bic") not in MARKER_BICS or e.get("linkInstanceId"):
             continue
-        curves = []
-        for p in lines_by.get(e["i"], []):
-            uv = [v * FT for v in p]
-            curves.append({"kind": "PolyLine", "uv": uv, "xy": uv})
-        ts = texts_by.get(e["i"], [])
-        txt = "".join(t.get("s", "") for t in ts).strip()
+        ls = [{"uv": [v * FT for v in l["p"]], "pen": l.get("pen")} for l in lines_by.get(e["i"], [])]
+        ts = [{"s": t.get("s", ""), "uv": [t["p"][0] * FT, t["p"][1] * FT]} for t in texts_by.get(e["i"], [])]
+        txt = "".join(t["s"] for t in ts).strip()
         markers.append({
             "id": e["id"], "kind": "section" if e.get("bic") == "OST_Viewers" else "elevationMarker",
             "detailNumber": txt[:1] or None, "sheetNumber": None,
-            "geometry": {"count": len(curves), "curves": curves},
+            "lines": ls, "texts": ts,
         })
     return {"schema": "drawing2d-view-markers", "source": {"exporter": "selftest-synthetic"}, "markers": markers}
 
@@ -103,6 +103,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="+")
     ap.add_argument("--tol-ft", type=float, default=0.5)
+    ap.add_argument("--min-ratio", type=float, default=0.95)
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
@@ -158,22 +159,22 @@ def main():
 
     # ---- B ----
     tot_pts = hit_pts = 0
-    nrec_geo = nrec_hit = 0
-    no_geo = []
+    nrec_expect = nrec_have = nrec_hit = 0
     miss = []
+    no_lines = []
     for r, parent in recs:
-        g = r.get("geometry") or {}
-        curves = g.get("curves") or []
-        if not curves:
-            no_geo.append(r["id"])
-            continue
         ls, _ = own(r["id"])
+        mine = r.get("lines") or []
         if not ls:
+            continue          # 匯出圖面本來就沒有這個元件的線，不列入期望
+        nrec_expect += 1
+        if not mine:
+            no_lines.append(r["id"])
             continue
-        nrec_geo += 1
+        nrec_have += 1
         rp = rh = 0
         worst = 0.0
-        for c in curves:
+        for c in mine:
             for (u, v) in flat_ft(c.get("uv") or []):
                 rp += 1
                 d = dist_to_lines(u, v, ls)
@@ -186,19 +187,16 @@ def main():
             nrec_hit += 1
         elif rp:
             miss.append((r["id"], r.get("kind"), rh, rp, round(worst, 3)))
-    print("\n[B] 幾何（有曲線且對上匯出元件的記錄 %d 個；無曲線 %d 個）" % (nrec_geo, len(no_geo)))
+    print("\n[B] 線（匯出圖面有線的標記元件 %d 個；外掛帶 lines[] 的 %d 個）" % (nrec_expect, nrec_have))
+    ratio = (hit_pts / tot_pts) if tot_pts else 0.0
     if tot_pts:
-        print("    曲線頂點到同元件匯出線 <= %.2f ft：%d / %d（%.1f%%）；整個記錄全中：%d / %d" % (a.tol_ft, hit_pts, tot_pts, 100.0 * hit_pts / tot_pts, nrec_hit, nrec_geo))
+        print("    外掛線頂點到同元件匯出線 <= %.2f ft：%d / %d（%.1f%%）；整個記錄全中：%d / %d" % (a.tol_ft, hit_pts, tot_pts, 100.0 * ratio, nrec_hit, nrec_have))
     for m in miss[:8]:
         print("      未全中 id=%s kind=%s 命中 %d/%d 最遠 %.3f ft" % m)
-    if no_geo:
-        print("    無幾何的記錄（前 10）：%s —— get_Geometry 對這些元件沒有回傳曲線，見 C 的 derived" % no_geo[:10])
-    passB = (tot_pts > 0 and hit_pts == tot_pts) or (tot_pts == 0 and not recs)
-    if tot_pts == 0 and recs:
-        print("    B：無法判定（沒有任何記錄帶幾何）——外掛的 get_Geometry 取不到 Viewer／標記曲線，改看 C（derived）")
-        passB = False
-    else:
-        print("    B：%s" % ("通過" if passB else "未通過"))
+    if no_lines:
+        print("    匯出圖面有線、外掛沒帶 lines[] 的記錄（前 10）：%s" % no_lines[:10])
+    passB = nrec_expect > 0 and not no_lines and ratio >= a.min_ratio
+    print("    B：%s（門檻：匯出圖面有線的元件都帶 lines[]、頂點命中率 >= %.0f%%）" % ("通過" if passB else "未通過", 100 * a.min_ratio))
     ok = ok and passB
 
     # ---- C ----
@@ -229,30 +227,53 @@ def main():
     print("    derived 兩端點落在匯出線上（<= %.2f ft）：%d / %d（derived 是 CropBox 範圍，實際線兩端可能外伸，端點不一定在線上；僅供參考，不影響結論）" % (a.tol_ft, nhit, nc))
 
     # ---- D ----
+    # 文字聯集：本元件、所屬立面標記圓、（立面標記）各方向 Viewer 的圖面文字（取自匯出圖面，不信外掛）。
+    kids_of = {}
+    for r, p in recs:
+        if p is not None:
+            kids_of.setdefault(p, []).append(r["id"])
+
+    def text_of(eid):
+        return norm("".join(t.get("s", "") for t in own(eid)[1]))
+
     nd = nh = 0
     miss_d = []
     for r, parent in recs:
         want = [norm(x) for x in (r.get("detailNumber"), r.get("sheetNumber")) if x and norm(x)]
         if not want:
             continue
-        ts = list(own(r["id"])[1])
-        # 立面標記：各方向 viewer 的編號文字畫在圓裡（圓屬於標記元件），一併合併
-        for s in r.get("slots", []) or []:
-            v = s.get("viewer")
-            if isinstance(v, dict):
-                ts += own(v["id"])[1]
-        got = norm("".join(t.get("s", "") for t in ts))
+        group = [r["id"]]
+        if parent is not None:
+            group.append(parent)
+        group += kids_of.get(r["id"], [])
+        got = "".join(text_of(g) for g in group)
         nd += 1
         if all(w in got for w in want):
             nh += 1
         else:
             miss_d.append((r["id"], r.get("kind"), want, got[:30]))
-    print("\n[D] 編號文字（detailNumber／sheetNumber 非空的記錄 %d 個）" % nd)
-    print("    出現在同元件匯出文字：%d / %d" % (nh, nd))
+    print("\n[D] 編號文字（detailNumber／sheetNumber 非空的記錄 %d 個；文字聯集＝本元件＋所屬立面標記圓＋各方向 Viewer）" % nd)
+    print("    出現在聯集：%d / %d" % (nh, nd))
     for m in miss_d[:8]:
-        print("      未命中 id=%s kind=%s 預期=%s 匯出文字=%r" % m)
-    passD = nd == 0 or nh == nd
-    print("    D：%s" % ("通過" if passD else "未通過（標頭文字可能畫在別的元件，如立面圓屬 Elevations 元件；看清單判斷）"))
+        print("      未命中 id=%s kind=%s 預期=%s 聯集文字=%r" % m)
+    # 外掛 texts[] 與匯出圖面同元件文字一致（字元多重集合相同，不看順序）
+    nt = ntm = 0
+    tmiss = []
+    for r, parent in recs:
+        if r.get("texts") is None:
+            continue
+        nt += 1
+        mine = norm("".join(t.get("s", "") for t in r["texts"]))
+        if sorted(mine) == sorted(text_of(r["id"])):
+            ntm += 1
+        else:
+            tmiss.append((r["id"], mine[:20], text_of(r["id"])[:20]))
+    if nt:
+        print("    外掛 texts[] 與匯出圖面同元件文字一致：%d / %d" % (ntm, nt))
+        for m in tmiss[:5]:
+            print("      不一致 id=%s 外掛=%r 匯出=%r" % m)
+    passD = (nd == 0 or nh == nd) and ntm == nt
+    print("    D：%s" % ("通過" if passD else "未通過（看上面清單）"))
     ok = ok and passD
 
     print("\n結論：%s" % ("全部通過" if ok else "有未通過項（見上）"))

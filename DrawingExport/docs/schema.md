@@ -850,7 +850,7 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 
 ### 28.2 指令
 
-`export_tags`，Parameters：`viewId`（或 `viewUniqueId`；必填）、選用 `outPath`（絕對路徑 .json；有給就寫檔並回傳 `{outPath, bytes, stats, view, notes, warnings, elapsedMs}`）。唯讀、不開 Transaction。收集視圖內 `IndependentTag`、`Architecture.RoomTag`、`AreaTag`、`Mechanical.SpaceTag`（`FilteredElementCollector(doc, view.Id).OfClass(...)`；子類別各自列舉，不對抽象基底 `SpatialElementTag` 列舉）。
+`export_tags`，Parameters：`viewId`（或 `viewUniqueId`；必填）、選用 `outPath`（絕對路徑 .json；有給就寫檔並回傳 `{outPath, bytes, stats, view, notes, warnings, elapsedMs}`）。唯讀、不開 Transaction。收集視圖內全部標籤（`IndependentTag`、`Architecture.RoomTag`、`AreaTag`、`Mechanical.SpaceTag`）。**0.7.10 起的做法**（0.7.9 對 `RoomTag`／`AreaTag`／`SpaceTag` 用 `OfClass(具體類別)`，Revit 拒絕，漏掉全部 14 個 Room Tag，見 §30.1）：`FilteredElementCollector(doc, view.Id)` 的 ①`OfClass(IndependentTag)` ②`OfClass(SpatialElementTag)`（例外訊息建議的基底類別）③`OfCategory(OST_RoomTags／OST_AreaTags／OST_MEPSpaceTags)` 補收，依 id 去重，只留 `IndependentTag`／`SpatialElementTag`。
 
 輸出頂層：`schema`＝`drawing2d-tags`、`version`＝1、`units`＝`m`、`source{kind:"plugin-export_tags", exporter, document, note}`、`view{id, uniqueId, name, viewType, scale, origin}`、`tags[]`、`stats`、`notes`、`warnings`。
 
@@ -883,6 +883,7 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 | 項目 | 狀況 |
 |---|---|
 | `SpatialElementTag.SpatialElement` | RevitAPI 2024.3.60 的 XML 文件有，**編譯不到**；改用 `RoomTag.Room`／`AreaTag.Area`／`SpaceTag.Space` |
+| Room Tag 實際由哪條路徑收到 | 0.7.10 實測 Room Tags 14 個都收到、`warnings` 空；但 ②`OfClass(SpatialElementTag)` 當時失敗不記警告，**無法分辨是 ② 還是 ③（`OfCategory`）收到的**。0.7.12 起 ② 失敗也記警告，下次實測 `warnings` 有無 `SpatialElementTag` 即可判斷 |
 | `Attached` 引線的端點 | Revit API 不提供（`GetLeaderEnd` 文件：Attached／無引線不支援）→ `leaderEnd＝null`。附著點通常在被標元件上，網頁端用被標元件位置推 |
 | 標籤文字高度、框的實際大小 | API 沒有；用 `symbolId` 對應 `export_family_symbols`，或 `bbox` |
 | `bbox` 座標系、`tagHead` 與文字／框中心的關係 | 未實機驗證（`verify_0.7.9.md` 以 `check_annot.py` B 項檢查 tagHead 是否落在匯出元件外框內） |
@@ -909,15 +910,15 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 | `shape` | `DimensionShape`（Linear／Angular／Radial／Diameter／ArcLength／Spot／Unknown） |
 | `typeId／typeName／styleType` | `DimensionType` 與 `DimensionStyleType`（Linear／LinearFixed／Angular／Radial／…）；類型樣式與全部參數在頂層 `dimensionTypes[]` |
 | `curve{kind, isBound, pointsKind, points[], lengthM, origin, direction}` | `Dimension.Curve`（整條尺寸線）；點為 `{xy,uv}`。**0.7.10 修正**：線性尺寸的 Curve 是無限長直線（`isBound＝false`），0.7.9 沒有 `points`；0.7.10 起未綁定直線以各段範圍補 `points`（`pointsKind＝spanExtent`），已綁定＝端點（`endpoints`），見 §30.2 |
-| `numberOfSegments／isMultiSegment` | `NumberOfSegments`（單段尺寸 Revit 可能回 0 或 1，以 `segments` 是否為空判斷） |
+| `numberOfSegments／isMultiSegment` | `NumberOfSegments`。**實測（0.7.10，Snowdon A101 L1）：單段尺寸 6／6 回 0**（多段 9 個為 2～9）；`isMultiSegment`＝`Segments.Size > 0`，所以單段＝0 是常態、不是錯誤 |
 | `isLocked／areSegmentsEqual／areReferencesAvailable` | `IsLocked`、`AreSegmentsEqual`（等分）、`AreReferencesAvailable`（參照可解析） |
 | `valueM／valueString／valueStringDisplay` | `Value`（英呎→公尺；多段與 Spot 為 `null`）、`ValueString`（Revit 顯示字串）、`valueStringDisplay`（0.7.10：依尺寸類型單位格式重新格式化 `Value`，見 §30.3；各段同） |
 | `origin／textPosition／leaderEndPosition` | `Origin`（單段尺寸線中點）、`TextPosition`（文字拖曳點）、`LeaderEndPosition`；不適用的尺寸（多段、Spot Slope…）API 丟例外 → `null` |
-| `hasLeader／valueOverride／prefix／suffix／above／below` | 引線、覆寫文字（`ValueOverride`，空字串輸出 `null`）、前後綴、上下文字 |
+| `hasLeader／valueOverride／prefix／suffix／above／below` | 引線、覆寫文字（`ValueOverride`，空字串輸出 `null`）、前後綴、上下文字。**`hasLeader` 不可靠**：0.7.10 實測 15／15 全為 `true`（6 個單段、9 個多段都是），0.7.10 審查對照圖面實際只有約 1 個有引線；請勿用它判斷圖面有無引線，改看 `leaderEndPosition`／圖面線 |
 | `references[]` | 見下 |
 | `segments[]` | 見下（單段尺寸為空陣列） |
 
-**`references[]`**（`Dimension.References` 的順序）：`index`、元件摘要（`id／uniqueId／category／bic／typeId／typeName／familyName`；連結模型內為 `linkInstanceId／linkedElementId`；Level 另有 `elevationM`）、`referenceType`（`Reference.ElementReferenceType`：`REFERENCE_TYPE_LINEAR`／`SURFACE`／`INSTANCE`／`NONE`…）、`globalPoint`（`Reference.GlobalPoint`，取不到為 `null`）；本文件元件另有 `geometryKind`（`GetGeometryObjectFromReference` 的物件型別：`PlanarFace`／`Line`／`Edge`／…）、`normal`（平面的法向量，XYZ 單位向量）與 `faceOrigin`、或 `direction`＋`start`／`end`（線／邊）。**Revit API 不直接給「牆中心線／牆面 A／牆面 B／柱心」這類語意**（對應 `annotations2d` 的 `RefKind`），網頁端需用 `normal` 與被標牆位置自行判斷。
+**`references[]`**（`Dimension.References` 的順序）：`index`、元件摘要（`id／uniqueId／category／bic／typeId／typeName／familyName`；連結模型內為 `linkInstanceId／linkedElementId`；Level 另有 `elevationM`）、`referenceType`（`Reference.ElementReferenceType`：`REFERENCE_TYPE_LINEAR`／`SURFACE`／`INSTANCE`／`NONE`／`CUT_EDGE`…）、`globalPoint`（`Reference.GlobalPoint`；**實測 63／63 為 `null`，死欄位**，不要依賴）；本文件元件另有 `geometryKind`（`GetGeometryObjectFromReference` 的物件型別：`PlanarFace`／`Line`／`Edge`／…）、`normal`（平面的法向量，XYZ 單位向量）與 `faceOrigin`、或 `direction`＋`start`／`end`（線／邊）。**Revit API 不直接給「牆中心線／牆面 A／牆面 B／柱心」這類語意**（對應 `annotations2d` 的 `RefKind`），網頁端需用 `normal` 與被標牆位置自行判斷。
 
 **`segments[]`**：`index`、`valueM／valueString`、`origin`（該段尺寸線中點）、`textPosition`、`leaderEndPosition`、`isLocked`、`valueOverride／prefix／suffix／above／below`、`fromRefIndex／toRefIndex`＝該段量的兩個參照在 `references[]` 的索引。**鏈式尺寸的慣例推定**：n 段有 n＋1 個參照，第 i 段量第 i 與 i＋1（`AnnotationExportMath.SegmentRefIndices`，有單元測試）；參照數不是段數＋1 時為 `null`；此對應未逐一用 Revit 驗證，`check_annot.py` 不驗它，請在 `verify_0.7.9.md` 步驟以「兩參照距離＝`valueM`」抽驗。`DimensionSegment` 沒有自己的曲線或端點屬性，各段端點由參照＋`resolveDimension` 重算。
 
@@ -938,7 +939,9 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 | 各段尺寸線端點 | `DimensionSegment` 沒有曲線／端點屬性 → 只有 `origin`（中點）與 `textPosition`；段端點由參照重算 |
 | 參照的語意（牆中心／牆面／柱心…） | API 不給；只給 `geometryKind`＋`normal`／`direction`（網頁自行判斷） |
 | `witnessLine*`／`dimensionLineExtension` 的 BuiltInParameter | 2024 文件沒有列舉，改依英文名稱；非英文 UI 為 `null`，見 `typeParams` |
-| 單段尺寸的 `NumberOfSegments` 是 0 還是 1 | 未實機驗證；程式以 `Segments.Size > 0` 判斷是否輸出 `segments[]` |
+| 單段尺寸的 `NumberOfSegments` 是 0 還是 1 | **已驗證：0**（6／6）；程式以 `Segments.Size > 0` 判斷是否輸出 `segments[]` |
+| 以 Grid 為參照的尺寸 | 0.7.10 實測 63 個參照中 17 筆是 Grid（`bic＝OST_Grids`），**17 筆全無 `geometryKind` 與任何點／法向／方向**（`GetGeometryObjectFromReference` 對 Grid 參照沒有給可用幾何）；網頁端要用 Grid 自己的位置（`export_grids`）補 |
+| `SpotDimension` 是否被 `OfClass(Dimension)` 收到 | **未驗證**：Snowdon A101 L1 的 15 件尺寸全是 `Linear`，沒有 Spot。換有高程點／坡度標註的視圖才能驗 |
 | `Origin`／`TextPosition`／`LeaderEndPosition` 在多段尺寸 | API 文件：不適用 → 例外 → `null`；各段值在 `segments[]` |
 | `fromRefIndex／toRefIndex` 對應 | 慣例推定，未逐一驗證（見上） |
 | `Value` 英呎→公尺 | 內部單位英呎；`valueString` 受專案單位與取整影響，兩者不一定相等 |
@@ -966,19 +969,21 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 - 修法：`curve` 新增 `isBound`、`pointsKind`。已綁定＝端點（`pointsKind＝endpoints`，同 0.7.9）；未綁定直線＝輸出 `origin`（`Line.Origin`）、`direction`（`Line.Direction`），並以「各段（單段尺寸＝整體）`Origin` 沿 `direction` 的位置 ± 該段長度／2」的最小與最大值算兩端點（`pointsKind＝spanExtent`，純函式 `AnnotationExportMath.SpanExtent`，專案外暫存測試 7 項過）。`stats` 多 `curveSpanExtent`、`curveNoPoints`。
 - 離線驗證：用 `annot079` 現有欄位（段 `origin`、`valueM`、參照法向）模擬同一公式，15 條尺寸兩端點到匯出圖面同元件線的最短距離全為 **0.000 ft**（`check_annot.py` C 項 curve：15／15）。這是公式驗證；外掛實際輸出的 `Line.Origin／Direction` 與 `Segment.Origin` 是否與模擬一致，**待實機**（`verify_0.7.10.md`）。
 - 注意：這個範圍是「尺寸線本體（含各段）」，不含延伸線（witness line）與引線；延伸線仍由參照重算。
+- **points（參照到參照）與圖面尺寸線端點的差（0.7.10 審查發現、0.7.12 以 `annot0710` 離線實證）**：`points` 是參照到參照的尺寸線本體；圖面同一垂直位置的尺寸線在沿線方向兩端各再長 **0.375 ft**（15／15 條，起端、末端都是 0.375，量法：`export_plan` 同元件、與 points 同垂直位置的線沿線方向外框 − points 外框）。這 0.375 ft 是尺寸線兩端的延伸（tick／箭頭外的 Dimension Line Extension 之類），來源參數未查證；要貼圖面線端點請在 `points` 兩端各外延 0.375 ft（本 Revit 檔、本類型 `Linear - 3/32" Trebuchet MS` 的觀察值，換類型要重量）。
 
 ### 30.3 尺寸顯示字串 `valueStringDisplay`
 
-- 證據：id 2249020（單段）`valueString＝44' - 4 13/32"`、`valueM＝13.522762`（＝44' - 4.3921"），圖面文字 `44' - 4 3/8"`。4.3921" 取 1/16" 為 4 3/8"、取 1/32" 為 4 13/32"；同一份檔其他 14 筆（含 `3 1/16"`、`15/16"`、`11/16"`）都是 1/16" 的倍數且與圖面一致，所以只有這一筆的 `Dimension.ValueString` 精度與圖面不同。為何這一筆不同**原因未查證**（猜測：圖面文字與 `Dimension.ValueString` 走不同的單位格式；未驗證）。
+- 證據：id 2249020（單段）`valueString＝44' - 4 13/32"`、`valueM＝13.522762`（＝44' - 4.3921"），圖面文字 `44' - 4 3/8"`。4.3921" 取 1/16" 為 4 3/8"、取 1/32" 為 4 13/32"。
+- **原因（0.7.12 以 `annot0710/dims.json` 的 `unitsFormat` 實證，取代 0.7.10 的「原因未查證」）**：專案預設單位格式 `projectDefault.accuracy＝0.00260417` ft＝**1/32"**；這 15 個尺寸共用的類型 `Linear - 3/32" Trebuchet MS` 覆寫 `useDefault＝false`、`override.accuracy＝0.00520833` ft＝**1/16"**。`Dimension.ValueString` 走專案預設（1/32"），圖面文字與 `valueStringDisplay` 走類型覆寫（1/16"）。其餘 14 筆（含各段）的 `valueString` 與 `valueStringDisplay` 逐字相同，是因為它們的值剛好是 1/16" 的倍數，兩種精度顯示一樣；只有 2249020 的 4.3921" 落在兩種精度之間。
 - 官方方法（RevitAPI 2024.3.60 XML 文件）：`DimensionType.GetUnitsFormatOptions()`（類型的單位格式覆寫，`UseDefault＝true` 表示用專案單位）＋`DimensionType.GetSpecTypeId()`＋`Document.GetUnits()`＋`UnitFormatUtils.Format(units, spec, value, forEditing=false, FormatValueOptions)`（覆寫時 `FormatValueOptions.SetFormatOptions`）。
 - 修法：每個尺寸與每段新增 `valueStringDisplay`（用上述方法對 `Value`／`Segment.Value` 格式化，失敗＝`null`）；`valueString` 原值保留。`dimensionTypes[].unitsFormat`＝`{specTypeId, useDefault, override{unitTypeId, accuracy, roundingMethod, suppress*…}, projectDefault{…}}` 供除錯。
-- **未驗證**：`valueStringDisplay` 對 2249020 是否＝圖面 `44' - 4 3/8"`。若實機仍不同，貼回該尺寸的 `valueStringDisplay` 與其類型的 `unitsFormat`，再決定是否以 `accuracy` 自行捨入（1/16" 之類）。`check_annot.py` C 項改為優先比 `valueStringDisplay`，沒有該欄位才比 `valueString`。
+- **已驗證（0.7.10 主線實測，2026-12-09 05:31）**：`valueStringDisplay` 15／15 等於圖面文字，2249020 為 `44' - 4 3/8"`。結論：要與圖面一致請用 `valueStringDisplay`，不要用 `valueString`（受專案預設精度影響）。`check_annot.py` C 項改為優先比 `valueStringDisplay`，沒有該欄位才比 `valueString`。
 
 ### 30.4 版本與工具（0.7.10）
 
 版本 0.7.10：`ping.version`、`exporter`（`RevitDrawingExport 0.7.10`）；`run_annot.ps1`／`run_grids.ps1` 只認 0.7.10，`run_probe／run_styles／run_section_override` 接受 0.7.10。`check_annot.py`：curve 缺 points 時印「無 points」；數值字串優先比 `valueStringDisplay`。單元測試 99 項（既有，全過）；R24 建置 0 錯誤。步驟見 `verify_0.7.10.md`。
 
-## 31. 0.7.11：`export_view_markers`（唯讀，2026-12-09）
+## 31. 0.7.11：`export_view_markers`（唯讀，2026-12-09；0.7.12 改線與文字來源，見 §31.7）
 
 ### 31.1 為什麼要做
 
@@ -988,7 +993,7 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 
 `export_view_markers`，Parameters：`viewId`（或 `viewUniqueId`；必填）、選用 `outPath`（絕對路徑 .json；有給就寫檔並回傳 `{outPath, bytes, stats, view, notes, warnings, elapsedMs}`）。唯讀、不開 Transaction。
 
-輸出頂層：`schema`＝`drawing2d-view-markers`、`version`＝2（網頁端預留的 v1 是 `views[]` 版，本版改為 `markers[]`，網頁端需改吃）、`units`＝`m`、`source{kind:"plugin-export_view_markers", exporter, document, note}`、`view{id, uniqueId, name, viewType, scale, origin}`、`markers[]`、`types[]`、`stats`、`notes`、`warnings`。
+輸出頂層：`schema`＝`drawing2d-view-markers`、`version`＝3（0.7.11 是 2：幾何走 `geometry.curves[]`；0.7.12 改 `lines[]`／`texts[]`，見 §31.7；網頁端預留的 v1 是 `views[]` 版）、`units`＝`m`、`source{kind:"plugin-export_view_markers", exporter, document, note}`、`view{id, uniqueId, name, viewType, scale, origin}`、`markers[]`、`types[]`、`stats`、`notes`、`warnings`。
 
 **座標慣例**同 `export_grids`／`export_tags`：點與曲線輸出世界 XY（`xy`，公尺）與視圖座標（`uv`，u 向右、v 向上，相對視圖原點，公尺；÷0.3048＝英呎＝`export_view_2d` 的 `p`）。曲線用 flat 陣列 `[x0,y0,x1,y1,…]`；單點用 `{xy:[x,y], uv:[u,v]}`。
 
@@ -1003,8 +1008,8 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 | 立面標記四個方向 | `ElevationMarker.MaximumViewCount`、`GetViewId(i)`（有視圖＝`enabled`） |
 | callout 與父視圖 | `View.IsCallout`、`View.GetCalloutParentId()` |
 | 編號文字 | 元件參數 `VIEWER_DETAIL_NUMBER`、`VIEWER_SHEET_NUMBER`；沒有時退回視圖的 `VIEWPORT_DETAIL_NUMBER`、`VIEWPORT_SHEET_NUMBER` |
-| 在本視圖的實際幾何 | `Element.get_Geometry(new Options{View=本視圖, ComputeReferences=false, IncludeNonVisibleObjects=false})`，遞迴展開 `GeometryInstance.GetInstanceGeometry()`，收 `Curve`（直線端點、其他離散化 `Tessellate()`）與 `PolyLine`；`Solid`／`Face` 只計數（`geometry.ignored`） |
-| 線樣式 | `GeometryObject.GraphicsStyleId` → `GraphicsStyle` → `GraphicsStyleCategory`：類別／子類別名、`Category.GetLineWeight(type)`（筆號）、`LineColor`、`GetLinePatternId(type)`（名稱；`<=0`＝`Solid`） |
+| 在本視圖的線與文字（**0.7.12 改**） | 0.7.11 用 `Element.get_Geometry(Options{View})`，實測對 Viewer／ElevationMarker **41／41 一條曲線都沒回**（見 §31.7）。0.7.12 改跑一次 2D 匯出（`ViewExporter.ExportData`＝`CustomExporter`＋`IExportContext2D`，與 `export_view_2d` 同一套），依元件 id 把線與文字歸到各記錄的 `lines[]`／`texts[]` |
+| 線樣式（0.7.12） | 同 `export_view_2d`：`w／wmm`（Revit 實際輸出線寬）、`pen`（由 cls 與類別物件樣式推定）、`c`、`linePattern`、`cls`、`src` |
 | 剖面標頭、斷開顯示等 | 元件類型與視圖的 `ViewFamilyType` 的類型參數（`types[].typeParams` 全部；`types[].known` 取 `SECTION_ATTR_HEAD_TAG／TAIL_TAG／TAIL_LENGTH／TAIL_WIDTH`、`SECTION_BROKEN_DISPLAY_STYLE`、`SECTION_TAG`、`CALLOUT_ATTR_HEAD_TAG`、`CALLOUT_TAG`、`CALLOUT_CORNER_SHEET_RADIUS`、`ELEV_SHAPE`、`ELEV_SYMBOL_ID`、`ELEV_ARROW_FILLED`、`ELEV_ARROW_ANGLE`，值＝`{ft, mm, display}` 或 `{id, name}`；沒有該參數就省略） |
 
 ### 31.4 `markers[]` 欄位
@@ -1019,24 +1024,24 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 | `detailNumber／sheetNumber` | 編號文字（標頭裡的字，如 `1`／`A201`）；查不到為 `null`。`parentViewName`（`SECTION_PARENT_VIEW_NAME`）有才輸出 |
 | `params` | 元件全部參數（同 export_grids 的 `DumpParams`） |
 | `bbox{min,max}` | `Element.get_BoundingBox(本視圖)`（同 export_tags，座標系未驗證） |
-| `geometry{count, curves[], ignored?, error?}` | 見下 |
+| `lines[]`／`texts[]`（0.7.12；取代 0.7.11 的 `geometry`） | 該元件在本視圖畫出的線與文字，見 §31.7 |
 | `derived{…}` | 由視圖定義推出的後備幾何，見下 |
 
-`geometry.curves[]`：`kind`（`Line`／`Arc`／`PolyLine`／其他曲線類名）、`xy`、`uv`（flat 陣列）、`arc{center{xy,uv}, radiusM, isCircle}`（僅 Arc）、`style{graphicsStyleId, name, styleType, category, subCategory, pen, color, linePattern}`（沒有樣式＝`null`）。
+`lines[]`／`texts[]`（0.7.12）：見 §31.7。
 
 `derived`（**不是 Revit 實際畫的線**）：`cropBox{originM, basisX, basisY, basisZ, minM, maxM, active}`（視圖 `CropBox` 原樣）；剖面／詳圖＝`sectionLine{xy,uv}`（`CropBox.Min.X～Max.X` 在原點線上的兩端點，純函式 `ViewMarkerMath.SectionLineFromCrop`）；callout＝`cropPolygon`（`CropBox` 四角，`ViewMarkerMath.RectCorners`）與 `cropShape.loops[]`（`GetCropRegionShapeManager().GetCropShape()` 曲線起點經 `CropBox.Transform` 轉世界；**座標系未實機驗證**）。網頁端實測剖面線實際比 crop 範圍兩端外伸 2.6／9.0 ft，所以 `sectionLine` 只是下限。
 
 立面標記（`kind＝elevationMarker`）另有：`center{xy,uv}`（`Location(LocationPoint)`；沒有就用 `bbox` 中心，`centerSource＝bboxCenter(approx)`）、`isReference`、`maximumViewCount`、`currentViewCount`、`slots[]`＝`{index, enabled, view, viewDir, lookDirXY, lookAngleDeg, lookDirUv, viewerId, viewer}`。`lookDirXY`＝該立面視圖 `ViewDirection` 取反（`ViewDirection` 指向觀看者，看的方向相反；純函式 `ViewMarkerMath.LookDirectionXY`），`lookAngleDeg` 0＝+X、逆時針。`viewer`＝該方向箭頭 Viewer 的完整記錄（有幾何）；`viewerId＝null`＝這個方向的 Viewer 不在本視圖可見清單。
 
-`stats`：`markers`、各 `kind` 數、`geometryCurves`、`recordsWithGeometry`／`recordsWithoutGeometry`、`viewLinkInferred`、`viewerWithoutView`、`extraCategory:*`。
+`stats`：`markers`、各 `kind` 數、`lineCount`、`textCount`、`recordsWithLines`／`recordsWithoutLines`、`recordsNotIn2dExport`（有才出現）、`export2dElements`、`export2dLines`、`viewLinkInferred`、`viewerWithoutView`、`extraCategory:*`。（0.7.11 的 `geometryCurves`／`recordsWithGeometry`／`recordsWithoutGeometry` 已移除。）
 
 ### 31.5 查不到／未驗證（誠實清單）
 
 | 項目 | 狀況 |
 |---|---|
-| **Viewer／ElevationMarker 的 `get_Geometry(View)` 是否回傳剖面線、標頭圓、箭頭、callout 框** | **未驗證，最大風險**。API 文件沒保證；取不到時 `geometry.count＝0`，網頁端退回 `derived` 與 `bbox`。主線實測看 `stats.recordsWithoutGeometry`（`verify_0.7.11.md` 步驟 3） |
-| 標頭裡的文字 | 不是幾何（`get_Geometry` 不含文字）；只能由參數得到 `detailNumber`／`sheetNumber` |
-| 剖面線「斷開」的位置與長度 | API 沒有直接屬性；若 `geometry` 有兩段本體線就是實際斷開；沒有則只剩 `types[].known.brokenSectionDisplayStyle`（Broken Section Display Style）與 `sectionTailLength` 供推算 |
+| Viewer／ElevationMarker 的 `get_Geometry(View)` | **已驗證：取不到**（0.7.11 主線實測 41／41 無曲線）。0.7.12 改用 2D 匯出管線，見 §31.7 |
+| 標頭裡的文字 | 不是幾何（`get_Geometry` 不含文字）；0.7.12 起由 2D 匯出的 `texts[]` 取得實際畫在圖面上的字，`detailNumber`／`sheetNumber` 仍來自參數 |
+| 剖面線「斷開」的位置與長度 | API 沒有直接屬性；若 `lines[]` 有兩段本體線就是實際斷開；沒有則只剩 `types[].known.brokenSectionDisplayStyle`（Broken Section Display Style）與 `sectionTailLength` 供推算 |
 | Viewer→視圖對照 | 沒有直接 API，用 `GetDependentElements` 反查（**未實機驗證**能否對到 `OST_Viewers`）；退回 `idPlusOne` 是觀察不是保證 |
 | 立面箭頭「是否在本視圖顯示」 | 沒有直接屬性；以 Viewer 是否在本視圖可見清單近似（未驗證）。網頁端 SCHEMA 第 8 節期待的 `IsViewerVisible` 在 RevitAPI 2024.3.60 XML 文件**查不到** |
 | `bbox` 座標系、callout `cropShape` 座標系 | 未實機驗證 |
@@ -1046,3 +1051,29 @@ Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`�
 ### 31.6 版本與工具（0.7.11）
 
 版本 0.7.11：`ping.version`、`exporter`（`RevitDrawingExport 0.7.11`）。新增 `tools/run_markers.ps1`（`-Port 8974`；只認 0.7.11）、`tools/check_markers.py`（A 數量、B 幾何頂點到匯出同元件線 ≤0.5 ft 的比例、C derived 對照、D 編號文字；`--selftest <export_view_2d.json>` 離線用匯出檔合成輸入驗腳本邏輯）。`run_annot／run_grids` 版本檢查接受 0.7.10 與 0.7.11，`run_probe／run_styles／run_section_override` 接受 0.7.11。單元測試 105 項（新增 `ViewMarkerMathTests` 6 項，其餘既有全過）；R24 建置 0 錯誤。步驟見 `verify_0.7.11.md`。
+
+### 31.7 0.7.12：標記線與文字改取自 2D 匯出管線、編號文字歸屬（2026-12-09）
+
+**0.7.11 主線實測（Snowdon A101 L1，`C:/Temp/drawing2d/mark0711`，`verify_0.7.11.md` 最後一節）**：A 通過（41／41）；B 無法判定——`Element.get_Geometry(Options{View})` 對 41 個 Viewer／ElevationMarker 全部沒有回傳曲線（`recordsWithGeometry＝0`）；D 未通過 27／41。同一視圖的 `export_view_2d` 卻有這 41 個元件的線（共 2096 個頂點）與文字。
+
+**線（B 項）**：`export_view_markers` 內部呼叫 `ViewExporter.ExportData(doc, view, new ExportOptionsEx())`（與 `export_view_2d` 同一套 `DrawingExportContext`、預設選項、同一個 `LineClassifier`），再依元件 id（排除連結模型內元件）把線與文字分給各記錄（含立面標記各方向的 `slots[].viewer`）。
+- 代價：`CustomExporter` 不能只針對部分元件，所以**整張視圖都會匯出一次**，耗時約等於一次 `export_view_2d`（A101 L1：15111 條線、export_view_2d 約 1.6 秒）；不寫檔、不開交易、不改模型。2D 匯出失敗時 `warnings` 有一筆、`lines／texts` 為空。
+- 每筆記錄新增 `lines[]`：`{uv（flat 視圖座標，公尺；÷0.3048＝export_view_2d 的 p）, w, wmm, pen, c, patternId, linePattern, t, src, cls}`；沒有世界 XY（2D 匯出只給視圖座標）。`texts[]`：`{s（原樣，含結尾 \r）, uv（公尺）, dir, up, h, fh, font, c, ha, va}`（`h`／`fh` 同 export_view_2d，英呎）。
+- 移除 0.7.11 的 `geometry` 與 `ReadGeometry`（`get_Geometry` 路徑）。`derived`、`bbox`、`params`、`types` 不變。
+- 巢狀元件：只收 id 等於標記元件（含各方向 Viewer）的線與文字。離線資料（`mark0711/export_plan.json`）41 個元件各自都有線、文字也在自己 id 下，沒有看到標頭符號歸在別的元件 id；若實機 `stats.recordsWithoutLines` 不為 0 再查巢狀歸屬。
+
+**編號文字歸屬（D 項，離線以 `mark0711` 實證）**：D 未通過的 14 筆都是「立面標記的各方向 Viewer」，原因是 0.7.11 的 check 把每個方向 Viewer 單獨拿去比自己的文字，但圖面文字不一定畫在 Viewer 上：
+
+| 標記 | 文字畫在哪個元件 | 例（`export_plan.json`） |
+|---|---|---|
+| 剖面、callout | Viewer 自己（`detailNumber`＋`sheetNumber`，剖面兩端標頭各一份共 4 段） | 677683：`1`／`A301`／`1`／`A301` |
+| 立面標記，**外部立面（單方向）** | **標記圓（ElevationMarker，`OST_Elev`）**：`detailNumber\rsheetNumber\r` 與一段 `____`；該方向的 Viewer 文字為空 | 854986（標記）`2\rA201\r`、854987（Viewer，13 線）無文字 |
+| 立面標記，**室內立面（四方向）** | `sheetNumber` 在標記圓（`A404\r`）；各方向的 `detailNumber` 在**該方向的 Viewer**（`5\r`、`2\r`、`3\r`、`4\r`） | 1175905（標記）`A404`；2331649／2306133／2331658／1175906 各一位數 |
+
+所以立面標記圓不是「沒有文字」，是方向 Viewer 的 `sheetNumber`／（外部立面的）`detailNumber` 畫在標記圓上。外掛輸出：每筆記錄自己的 `texts[]` 是該元件 id 下實際畫的字；立面標記記錄另附 `labelTexts[]`＝標記圓＋各方向 Viewer 的 `texts` 合併（`{ownerId, ownerBic, s, uv}`），要拿「圖面上這個立面標記顯示什麼」直接讀它。`check_markers.py` D 改為：每筆記錄期望的 `detailNumber`／`sheetNumber`，要出現在「本元件＋所屬立面標記圓＋（立面標記）各方向 Viewer」的匯出文字聯集；並核對外掛 `texts[]` 與匯出圖面同元件文字一致。**離線以 `mark0711`（舊格式）重算 D：41／41**。
+
+**check_markers.py（0.7.12）**：B 改為「匯出圖面有線的標記元件都要帶 `lines[]`，且頂點到匯出同元件線 ≤0.5 ft 的比例 ≥95%（`--min-ratio`）」；`--selftest` 用 `export_plan.json` 合成 `lines[]／texts[]`，A、B（2096／2096）、D（36／36，外掛 texts 一致 41／41）全過，只證明腳本邏輯。
+
+**同版文件小修（0.7.10 審查）**：§28.2／§28.4（Room Tag 收集敘述、`OfClass(SpatialElementTag)` 失敗現在會記 `warnings`）、§29.3／§29.4（單段 `numberOfSegments`＝0 實證 6／6、`hasLeader` 15／15 全 true 不可靠、`globalPoint` 63／63 null、Grid 參照 17 筆無點、`SpotDimension` 未驗）、§30.2（尺寸線本體 vs 圖面線端各 0.375 ft，15／15）、§30.3（`ValueString` 用專案預設 1/32"，類型覆寫 1/16"，已驗證）。`check_annot.py`：無 points 時以 `origin／direction／各段` 備援推算並標「備援」；`valueStringDisplay` 缺或 null 退回 `valueString` 時逐筆印出。
+
+版本 0.7.12：`ping.version`、`exporter`（`RevitDrawingExport 0.7.12`）；`run_markers.ps1` 只認 0.7.12，`run_annot／run_grids／run_probe／run_styles／run_section_override` 接受 0.7.12。單元測試 105 項（無變動，本版新增程式皆依賴 Revit 執行環境，離線以 check 腳本驗證資料處理邏輯）。步驟見 `verify_0.7.12.md`。

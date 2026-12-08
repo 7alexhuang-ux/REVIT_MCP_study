@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""check_annot.py（0.7.10）
+"""check_annot.py（0.7.12）
 
 核對 export_tags／export_dimensions 的輸出與 export_view_2d（同一視圖、0.7.7 之後的匯出）是否互相吻合（主線部署 0.7.9 後用）：
   A. 數量：tags.json 的標籤數 ＝ export_view_2d 裡 *Tags 類別的元件數；dims.json 的尺寸數 ＝ OST_Dimensions 元件數（依 id 比對，列出缺的）。
   B. 標籤：tagHead（視圖座標）落在同元件匯出線／文字外框（外擴 --tol-ft）內；text（TagText）＝同元件匯出文字串接（去空白後比對）。
   C. 尺寸：curve 兩端點到同元件匯出線（折線）的最短距離 <= --tol-ft（0.7.10 起未綁定直線的 points 由各段範圍算出，pointsKind＝spanExtent；
      0.7.9 的檔 curve 沒有 points，會標「無 points」）；valueStringDisplay（0.7.10，依尺寸類型單位格式）出現在同元件匯出文字裡，
-     沒有該欄位（0.7.9 檔）或為 null 才用 valueString。
+     沒有該欄位（0.7.9 檔）或為 null 才用 valueString（0.7.12 起退回時會逐筆印出，避免悄悄放寬）。
+     curve 沒有 points 但有 origin／direction（0.7.9 檔或 points 缺）時，用 origin／direction＋各段（單段＝整體）origin 與 valueM 備援推算兩端點，並標「備援」。
 
 用法：
   python DrawingExport/tools/check_annot.py <tags.json> <dims.json> <export_view_2d.json> [--tol-ft 0.5]
@@ -55,6 +56,29 @@ def uv_ft(pt):
     if not pt or not pt.get("uv"):
         return None
     return pt["uv"][0] / FT, pt["uv"][1] / FT
+
+
+def span_fallback(d):
+    """curve 沒有 points 時的備援：用 curve.origin／direction 與各段（單段＝整體）origin、valueM 推算兩端點（同外掛 SpanExtent：段 origin 沿線位置 ± 長度／2）。
+    回 [(u_ft, v_ft), (u_ft, v_ft)]；資料不足回 []。"""
+    cj = d.get("curve") or {}
+    o, dr = uv_ft(cj.get("origin")), cj.get("direction")
+    if not o or not dr:
+        return []
+    ln = math.hypot(dr[0], dr[1])
+    if ln < 1e-12:
+        return []
+    ux, uy = dr[0] / ln, dr[1] / ln
+    spans = []
+    for owner in (d.get("segments") or [d]):
+        so, vm = uv_ft(owner.get("origin")), owner.get("valueM")
+        if so and isinstance(vm, (int, float)):
+            spans.append((so[0], so[1], abs(vm) / FT))
+    if not spans:
+        return []
+    lo = min((x - o[0]) * ux + (y - o[1]) * uy - h / 2 for x, y, h in spans)
+    hi = max((x - o[0]) * ux + (y - o[1]) * uy + h / 2 for x, y, h in spans)
+    return [(o[0] + lo * ux, o[1] + lo * uy), (o[0] + hi * ux, o[1] + hi * uy)]
 
 
 def main():
@@ -149,6 +173,7 @@ def main():
     # ---- C. 尺寸 ----
     nc = nd = nv = nvs = 0
     miss_d, miss_v = [], []
+    fb_pts, fb_str = [], []   # 退回備援的尺寸 id／（id, 欄位）
     for d in df["dimensions"]:
         ls, ts = own(d["id"])
         if not ls and not ts:
@@ -157,6 +182,10 @@ def main():
         cj = d.get("curve") or {}
         pts = [uv_ft(p) for p in cj.get("points", [])]
         pts = [p for p in pts if p]
+        if not pts:
+            pts = span_fallback(d)
+            if pts:
+                fb_pts.append(d["id"])
         if pts:
             worst = max(dist_to_lines(p[0], p[1], ls) for p in pts) if ls else float("inf")
             if worst <= a.tol_ft:
@@ -173,6 +202,7 @@ def main():
                 vals.append((disp, "valueStringDisplay", raw))
             elif raw:
                 vals.append((raw, "valueString", raw))
+                fb_str.append((d["id"], "valueStringDisplay 為 null／缺 → 退回 valueString=%r" % raw))
         got = norm("".join(x.get("s", "") for x in ts))
         if vals:
             nvs += 1
@@ -183,6 +213,12 @@ def main():
     print("\n[C] 尺寸（有對上匯出元件的 %d 個）" % nc)
     print("    curve 端點到匯出線最短距離 <= %.2f ft：%d / %d" % (a.tol_ft, nd, nc))
     print("    數值字串（valueStringDisplay，沒有則 valueString；含各段）出現在匯出文字：%d / %d（有數值字串者）" % (nv, nvs))
+    if fb_pts:
+        print("    備援：%d 個尺寸的 curve 沒有 points，改用 origin／direction／各段推算兩端點（前 10）：%s" % (len(fb_pts), fb_pts[:10]))
+    if fb_str:
+        print("    退回 valueString 比對的尺寸／各段 %d 筆（valueStringDisplay 為 null 或缺欄位；前 10）：" % len(fb_str))
+        for m in fb_str[:10]:
+            print("      id=%s %s" % m)
     for m in miss_d[:8]:
         print("      curve 未命中 id=%s type=%s 最遠端點距離=%s ft" % m)
     for m in miss_v[:8]:

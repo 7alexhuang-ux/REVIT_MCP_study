@@ -9,11 +9,10 @@ using static RevitDrawingExport.Export.AnnotationExportCommon;
 namespace RevitDrawingExport.Export
 {
     /// <summary>
-    /// 0.7.11 唯讀 export_view_markers：一張平面視圖裡「視圖標記」（剖面線＝Viewer、立面標記＝ElevationMarker＋各方向 Viewer、詳圖／放大平面框＝callout Viewer）的真資料：
-    /// 標記元件、對應的視圖（剖面／立面／callout）、編號文字、在本視圖的實際幾何（<c>Element.get_Geometry(Options{View=本視圖})</c>）與樣式。不開交易、不改模型。
+    /// 0.7.11（0.7.12 改線與文字來源）唯讀 export_view_markers：一張平面視圖裡「視圖標記」（剖面線＝Viewer、立面標記＝ElevationMarker＋各方向 Viewer、詳圖／放大平面框＝callout Viewer）的真資料：
+    /// 標記元件、對應的視圖（剖面／立面／callout）、編號文字、在本視圖的實際線與文字（0.7.12 起取自 2D 匯出管線，依元件 id 過濾）與樣式。不開交易、不改模型。
     /// 座標同 export_grids：每個點／每條線輸出世界 XY（公尺）與視圖座標 uv（u 向右、v 向上，相對視圖原點，公尺；與 export_view_2d 同座標系）。
-    /// 重要：Viewer 元件的 <c>get_Geometry</c> 是否真的回傳剖面線／標頭曲線，Revit API 文件沒有保證，未實機驗證——
-    /// 取不到就在 <c>geometry.count＝0</c>，並另附「由視圖定義推出」的 <c>derived</c> 幾何（標 derived，不是 Revit 實際畫出的線）。
+    /// 0.7.12：Viewer／ElevationMarker 的 <c>get_Geometry</c> 實測不回傳曲線，線與文字改取自 2D 匯出管線（見 <see cref="AttachDrawn"/>）；另附「由視圖定義推出」的 <c>derived</c>（標 derived，不是 Revit 實際畫出的線）。
     /// </summary>
     public static class ViewMarkerExporter
     {
@@ -162,33 +161,24 @@ namespace RevitDrawingExport.Export
                 catch (Exception ex) { warnings.Add("元件 " + e.Id.Value + " 讀取失敗：" + ex.GetType().Name + " " + ex.Message); }
             }
 
-            int nGeom = 0, nCurves = 0, nNoGeom = 0;
-            foreach (var t in arr)
-            {
-                var recs = new List<JObject> { (JObject)t };
-                var sl = t["slots"] as JArray;
-                if (sl != null) foreach (var s in sl) { var v = s["viewer"] as JObject; if (v != null) recs.Add(v); }
-                foreach (var r in recs)
-                {
-                    int cnt = r["geometry"] != null && r["geometry"]["count"] != null ? (int)r["geometry"]["count"] : 0;
-                    nCurves += cnt; if (cnt > 0) nGeom++; else nNoGeom++;
-                }
-            }
-            stats["geometryCurves"] = nCurves; stats["recordsWithGeometry"] = nGeom; stats["recordsWithoutGeometry"] = nNoGeom;
+            // ---- 5. 標記線與文字：整張視圖跑一次 2D 匯出，依元件 id 歸到各記錄 ----
+            AttachDrawn(doc, view, AllRecords(arr), warnings, stats);
+            foreach (var t in arr) if ((string)t["kind"] == "elevationMarker") AddLabelTexts((JObject)t);
             stats["markers"] = arr.Count;
 
             notes.Add("標記清單＝本視圖的 FilteredElementCollector(doc, view.Id)：OST_Viewers（剖面、立面箭頭、callout 的 Viewer 元件，Revit 類別名 Views）＋ElevationMarker（立面標記圓，類別名 Elevations）。連結模型內的標記不收。立面標記的各方向箭頭 Viewer 收在該標記的 slots[].viewer 裡，不重複出現在頂層。");
             notes.Add("Viewer→視圖：API 沒有 Viewer.GetView 之類屬性。用 doc 內剖面／立面／詳圖／callout 視圖各自的 Element.GetDependentElements(ElementCategoryFilter(OST_Viewers)) 建對照；對不上時才退回「viewer id＋1 ＝ 視圖 id」（view.linkSource＝idPlusOne(inferred)，本專案觀察到、非 API 保證）。");
-            notes.Add("幾何 geometry.curves[]：Element.get_Geometry(Options{View=本視圖})，遞迴展開 GeometryInstance，收 Line／Arc／其他曲線（離散化）／PolyLine；每條附 GraphicsStyle 的類別、子類別、筆號（Category.GetLineWeight）、顏色、線型。**Viewer 元件這樣是否取得到實際剖面線與標頭線未實機驗證**；取不到時 geometry.count＝0，改看 derived。");
+            notes.Add("線與文字 lines[]／texts[]（0.7.12）：Element.get_Geometry(Options{View}) 對 Viewer／ElevationMarker 不回傳任何曲線（0.7.11 實測 41／41 為 0），所以改跑一次 2D 匯出（ViewExporter.ExportData＝CustomExporter＋IExportContext2D，選項同 export_view_2d 預設），依元件 id 把線與文字歸到各記錄；整張視圖都會匯出（CustomExporter 無法只針對部分元件），耗時約等於一次 export_view_2d。lines[].uv 是視圖座標（公尺；÷0.3048＝export_view_2d 的 p），w／wmm／pen／c／linePattern／cls 與 export_view_2d 的同欄位同規則；沒有世界 XY（2D 匯出只給視圖座標）。");
+            notes.Add("編號文字歸屬（0.7.12，Snowdon A101 L1 實測）：剖面與 callout 的編號畫在 Viewer 自己身上；立面標記的圖面編號畫在 ElevationMarker（立面標記圓）上——sheetNumber（如 A404）一律在標記圓；室內立面（四方向）的 detailNumber 各在該方向的 Viewer，外部立面（單方向）的 detailNumber 與 sheetNumber 都在標記圓（其 Viewer 文字為空）。立面標記記錄另附 labelTexts[]＝標記圓與各方向 Viewer 文字合併（含 ownerId）。");
             notes.Add("derived（由視圖定義推出，不是 Revit 實際畫的線）：剖面／詳圖＝CropBox 的 Min.X～Max.X 在原點線上的兩端點（derived.sectionLine）＋CropBox 世界座標原樣（derived.cropBox）；callout＝CropBox 四角（derived.cropPolygon）與裁剪形狀（GetCropRegionShapeManager，座標以 CropBox.Transform 轉世界，座標系未實機驗證）；立面＝ViewDirection 取反＝看的方向。網頁端實測（cmp_annot notes.md 第 9 節）剖面線實際比 crop 範圍兩端外伸 2.6／9.0 ft，所以 derived.sectionLine 只是下限。");
             notes.Add("bbox＝Element.get_BoundingBox(本視圖) 的 Min／Max（同 export_tags，座標系未實機驗證）；對 Viewer 預期涵蓋線與標頭。");
             notes.Add("立面標記 slots[]：ElevationMarker.GetViewId(i)（有視圖＝enabled）；方向＝該立面視圖 ViewDirection 取反（lookDirXY／lookAngleDeg，0＝+X、逆時針）。「某方向箭頭是否在本視圖顯示」API 沒有直接屬性，以該方向的 Viewer 元件是否在本視圖可見清單裡（viewerId 非 null）近似，未驗證。");
-            notes.Add("編號文字：Viewer 元件參數 VIEWER_DETAIL_NUMBER（Detail Number）與 VIEWER_SHEET_NUMBER（Referencing Sheet）；沒有時退回該視圖的 VIEWPORT_DETAIL_NUMBER／VIEWPORT_SHEET_NUMBER（視圖放在圖紙上才有）。標頭裡的文字不是幾何，只能由這些參數得到。");
+            notes.Add("編號文字：Viewer 元件參數 VIEWER_DETAIL_NUMBER（Detail Number）與 VIEWER_SHEET_NUMBER（Referencing Sheet）；沒有時退回該視圖的 VIEWPORT_DETAIL_NUMBER／VIEWPORT_SHEET_NUMBER（視圖放在圖紙上才有）。參數值是編號的來源；圖面上實際畫的文字在 texts[]／labelTexts[]。");
 
             return new JObject
             {
                 ["schema"] = "drawing2d-view-markers",
-                ["version"] = 2,
+                ["version"] = 3,
                 ["units"] = "m",
                 ["source"] = new JObject
                 {
@@ -346,7 +336,6 @@ namespace RevitDrawingExport.Export
             }
             else o["view"] = JValue.CreateNull();
 
-            o["geometry"] = ReadGeometry(doc, host, frame, e, warnings);
             return o;
         }
 
@@ -453,129 +442,118 @@ namespace RevitDrawingExport.Export
             return new JObject { ["xy"] = xy, ["uv"] = uv };
         }
 
-        // ---- 幾何 ----
-        private sealed class GeoAcc
-        {
-            public JArray Curves = new JArray();
-            public int Solids, Faces, Other, Instances, Errors;
-            public string FirstError;
-        }
+        // ---- 0.7.12：標記線與文字改取自 2D 匯出管線（CustomExporter＋IExportContext2D，同 export_view_2d）----
 
-        private static JObject ReadGeometry(Document doc, View host, ViewFrame frame, Element e, List<string> warnings)
+        /// <summary>元件記錄列表：頂層記錄＋立面標記各方向的 viewer 記錄。</summary>
+        private static List<JObject> AllRecords(JArray arr)
         {
-            var acc = new GeoAcc();
-            var cache = new Dictionary<long, JToken>();
-            try
+            var recs = new List<JObject>();
+            foreach (var t in arr)
             {
-                var opt = new Options { View = host, ComputeReferences = false, IncludeNonVisibleObjects = false };
-                var ge = e.get_Geometry(opt);
-                if (ge != null) Walk(doc, ge, frame, acc, cache, 0);
+                var o = (JObject)t; recs.Add(o);
+                var sl = o["slots"] as JArray;
+                if (sl != null) foreach (var s in sl) { var v = s["viewer"] as JObject; if (v != null) recs.Add(v); }
             }
-            catch (Exception ex) { acc.Errors++; acc.FirstError = ex.GetType().Name + " " + ex.Message; warnings.Add("元件 " + e.Id.Value + " get_Geometry 失敗：" + acc.FirstError); }
-            var g = new JObject { ["count"] = acc.Curves.Count, ["curves"] = acc.Curves };
-            if (acc.Solids + acc.Faces + acc.Other + acc.Instances > 0) g["ignored"] = new JObject { ["solids"] = acc.Solids, ["faces"] = acc.Faces, ["other"] = acc.Other, ["instances"] = acc.Instances };
-            if (acc.FirstError != null) g["error"] = acc.FirstError;
-            return g;
+            return recs;
         }
 
-        private static void Walk(Document doc, GeometryElement ge, ViewFrame frame, GeoAcc acc, Dictionary<long, JToken> styleCache, int depth)
+        /// <summary>
+        /// 以 <see cref="ViewExporter.ExportData"/> 對本視圖整張跑一次 2D 匯出（與 export_view_2d 預設選項相同），再依元件 id 把線段與文字歸到各記錄的 lines／texts。
+        /// 代價：CustomExporter 不能只針對部分元件匯出，所以耗時約等於一次 export_view_2d（整張視圖）；結果不寫檔、不開交易。
+        /// </summary>
+        private static void AttachDrawn(Document doc, View view, IList<JObject> recs, List<string> warnings, SortedDictionary<string, int> stats)
         {
-            if (depth > 6) return;
-            foreach (var go in ge)
+            DrawingData data = null;
+            try { data = ViewExporter.ExportData(doc, view, new ExportOptionsEx()); }
+            catch (Exception ex) { warnings.Add("2D 匯出失敗（標記線與文字取不到）：" + ex.GetType().Name + " " + ex.Message); }
+            var byId = new Dictionary<long, List<int>>();
+            var linesBy = new Dictionary<int, List<LineRec>>();
+            var textsBy = new Dictionary<int, List<TextRec>>();
+            if (data != null)
             {
-                try
+                foreach (var e in data.Elements)
                 {
-                    var c = go as Curve;
-                    if (c != null) { AddCurve(doc, c, go, frame, acc, styleCache); continue; }
-                    var pl = go as PolyLine;
-                    if (pl != null) { AddPoly(doc, pl, go, frame, acc, styleCache); continue; }
-                    var gi = go as GeometryInstance;
-                    if (gi != null) { acc.Instances++; Walk(doc, gi.GetInstanceGeometry(), frame, acc, styleCache, depth + 1); continue; }
-                    if (go is Solid) acc.Solids++; else if (go is Face) acc.Faces++; else acc.Other++;
+                    if (e.LinkInstanceId > 0) continue;
+                    List<int> l; if (!byId.TryGetValue(e.Id, out l)) { l = new List<int>(); byId[e.Id] = l; }
+                    l.Add(e.Index);
                 }
-                catch (Exception ex) { acc.Errors++; if (acc.FirstError == null) acc.FirstError = ex.GetType().Name + " " + ex.Message; }
+                foreach (var l in data.Lines) { List<LineRec> x; if (!linesBy.TryGetValue(l.Elem, out x)) { x = new List<LineRec>(); linesBy[l.Elem] = x; } x.Add(l); }
+                foreach (var t in data.Texts) { List<TextRec> x; if (!textsBy.TryGetValue(t.Elem, out x)) { x = new List<TextRec>(); textsBy[t.Elem] = x; } x.Add(t); }
+                stats["export2dElements"] = data.Elements.Count;
+                stats["export2dLines"] = data.Lines.Count;
+                if (data.Stats.Errors > 0) warnings.Add("2D 匯出有 " + data.Stats.Errors + " 個回呼錯誤（樣本：" + string.Join("；", data.Stats.ErrorSamples.Take(3)) + "）");
             }
-        }
-
-        private static void AddCurve(Document doc, Curve c, GeometryObject go, ViewFrame frame, GeoAcc acc, Dictionary<long, JToken> styleCache)
-        {
-            var pts = (c is Line) ? new List<XYZ> { c.GetEndPoint(0), c.GetEndPoint(1) } : c.Tessellate().ToList();
-            var o = new JObject { ["kind"] = c.GetType().Name };
-            FillPoints(o, pts, frame);
-            var arc = c as Arc;
-            if (arc != null)
+            int nWith = 0, nWithout = 0, nLines = 0, nTexts = 0, nNotIn2d = 0;
+            foreach (var r in recs)
             {
-                bool cyc = false; try { cyc = arc.IsCyclic; } catch { }
-                o["arc"] = new JObject { ["center"] = Pt(arc.Center, frame), ["radiusM"] = Round(arc.Radius * FtToM), ["isCircle"] = cyc };
-            }
-            o["style"] = StyleOf(doc, go, styleCache);
-            acc.Curves.Add(o);
-        }
-
-        private static void AddPoly(Document doc, PolyLine pl, GeometryObject go, ViewFrame frame, GeoAcc acc, Dictionary<long, JToken> styleCache)
-        {
-            var o = new JObject { ["kind"] = "PolyLine" };
-            FillPoints(o, pl.GetCoordinates().ToList(), frame);
-            o["style"] = StyleOf(doc, go, styleCache);
-            acc.Curves.Add(o);
-        }
-
-        private static void FillPoints(JObject o, List<XYZ> pts, ViewFrame frame)
-        {
-            var xy = new JArray(); var uv = new JArray();
-            foreach (var p in pts)
-            {
-                xy.Add(Round(p.X * FtToM)); xy.Add(Round(p.Y * FtToM));
-                double u, v, w; frame.Project(new Vec3(p.X, p.Y, p.Z), out u, out v, out w);
-                uv.Add(Round(u * FtToM)); uv.Add(Round(v * FtToM));
-            }
-            o["xy"] = xy; o["uv"] = uv;
-        }
-
-        private static string Hex(Color c)
-        {
-            if (c == null || !c.IsValid) return null;
-            return "#" + c.Red.ToString("x2") + c.Green.ToString("x2") + c.Blue.ToString("x2");
-        }
-
-        /// <summary>GraphicsStyle → {graphicsStyleId, category, subCategory, styleType, pen, color, linePattern}；沒有樣式＝null（同一樣式快取）。</summary>
-        private static JToken StyleOf(Document doc, GeometryObject go, Dictionary<long, JToken> cache)
-        {
-            ElementId sid = null;
-            try { sid = go.GraphicsStyleId; } catch { }
-            if (sid == null || sid.Value <= 0) return JValue.CreateNull();
-            JToken hit;
-            if (cache.TryGetValue(sid.Value, out hit)) return hit.DeepClone();
-            JToken res = JValue.CreateNull();
-            try
-            {
-                var gs = doc.GetElement(sid) as GraphicsStyle;
-                if (gs != null)
+                var lines = new JArray(); var texts = new JArray();
+                List<int> idxs;
+                long id = (long)r["id"];
+                if (data != null && byId.TryGetValue(id, out idxs))
                 {
-                    var o = new JObject { ["graphicsStyleId"] = sid.Value, ["name"] = SafeName(gs) };
-                    GraphicsStyleType st = gs.GraphicsStyleType;
-                    o["styleType"] = st.ToString();
-                    var cat = gs.GraphicsStyleCategory;
-                    if (cat != null)
+                    foreach (var ei in idxs)
                     {
-                        Category parent = null; try { parent = cat.Parent; } catch { }
-                        if (parent != null) { o["category"] = parent.Name; o["subCategory"] = cat.Name; }
-                        else o["category"] = cat.Name;
-                        try { var w = cat.GetLineWeight(st); if (w.HasValue) o["pen"] = w.Value; } catch { }
-                        o["color"] = Str(Hex(TryRef(() => cat.LineColor)));
-                        try
-                        {
-                            var pid = cat.GetLinePatternId(st);
-                            if (pid != null) { if (pid.Value > 0) { var lp = doc.GetElement(pid); o["linePattern"] = SafeName(lp); } else o["linePattern"] = "Solid"; }
-                        }
-                        catch { }
+                        List<LineRec> ls;
+                        if (linesBy.TryGetValue(ei, out ls)) foreach (var l in ls) lines.Add(LineJson(data, l));
+                        List<TextRec> ts;
+                        if (textsBy.TryGetValue(ei, out ts)) foreach (var t in ts) texts.Add(TextJson(t));
                     }
-                    res = o;
                 }
+                else if (data != null) nNotIn2d++;
+                r["lines"] = lines; r["texts"] = texts;
+                nLines += lines.Count; nTexts += texts.Count;
+                if (lines.Count > 0) nWith++; else nWithout++;
             }
-            catch { }
-            cache[sid.Value] = res;
-            return res.DeepClone();
+            stats["lineCount"] = nLines; stats["textCount"] = nTexts;
+            stats["recordsWithLines"] = nWith; stats["recordsWithoutLines"] = nWithout;
+            if (nNotIn2d > 0) stats["recordsNotIn2dExport"] = nNotIn2d;
+        }
+
+        /// <summary>一條 2D 匯出線 → {uv（視圖座標，公尺）, w／wmm（Revit 實際輸出的線寬）, pen, c, linePattern, src, cls}。與 export_view_2d 的 lines[] 同一批資料與推定規則，只是座標單位改公尺（本檔 units＝m）。</summary>
+        private static JObject LineJson(DrawingData data, LineRec l)
+        {
+            var uv = new JArray();
+            foreach (var x in l.Pts) uv.Add(Round(x * FtToM));
+            var o = new JObject { ["uv"] = uv };
+            if (l.Width >= 0) { o["w"] = Math.Round(l.Width, 7); o["wmm"] = Math.Round(PaperMm.ToMm(l.Width), 4); }
+            if (l.Pen >= 0) o["pen"] = l.Pen;
+            if (l.Color != null) o["c"] = l.Color;
+            if (l.PatternId >= 0)
+            {
+                o["patternId"] = l.PatternId;
+                PatternRec pr; if (data.Patterns.TryGetValue(l.PatternId, out pr)) o["linePattern"] = pr.Name;
+            }
+            if (l.Transparency != 0) o["t"] = l.Transparency;
+            o["src"] = l.Src; o["cls"] = l.Cls;
+            return o;
+        }
+
+        /// <summary>一段 2D 匯出文字 → {s（原樣，含結尾 \r）, uv（公尺）, dir, up, h／fh（英呎，同 export_view_2d）, font, c, ha, va}。</summary>
+        private static JObject TextJson(TextRec t)
+        {
+            var o = new JObject
+            {
+                ["s"] = t.Text, ["uv"] = new JArray(Round(t.U * FtToM), Round(t.V * FtToM)),
+                ["dir"] = new JArray(Round(t.DirU), Round(t.DirV)), ["up"] = new JArray(Round(t.UpU), Round(t.UpV)),
+                ["h"] = Round(t.Height), ["fh"] = Round(t.FontHeight), ["font"] = t.Font, ["ha"] = t.HAlign, ["va"] = t.VAlign,
+            };
+            if (t.Color != null) o["c"] = t.Color;
+            return o;
+        }
+
+        /// <summary>立面標記的 labelTexts：標記圓元件與各方向 Viewer 的文字合併（標頭文字實際畫在哪個元件上不固定，見 schema §31.7）。</summary>
+        private static void AddLabelTexts(JObject marker)
+        {
+            var lt = new JArray();
+            Action<JObject> add = rec =>
+            {
+                var ts = rec["texts"] as JArray; if (ts == null) return;
+                foreach (var t in ts) lt.Add(new JObject { ["ownerId"] = rec["id"], ["ownerBic"] = rec["bic"], ["s"] = t["s"], ["uv"] = t["uv"] });
+            };
+            add(marker);
+            var sl = marker["slots"] as JArray;
+            if (sl != null) foreach (var s in sl) { var v = s["viewer"] as JObject; if (v != null) add(v); }
+            marker["labelTexts"] = lt;
         }
     }
 }

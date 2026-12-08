@@ -39,7 +39,7 @@ $pingFile = Join-Path $bodyDir "body_ping.json"
 [System.IO.File]::WriteAllText($pingFile, '{"CommandName":"ping","Parameters":{},"RequestId":"ping"}', (New-Object System.Text.UTF8Encoding($false)))
 $ping = (& curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile") | ConvertFrom-Json
 Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
-if ($ping.Data.version -notin @("0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11")) { throw "service version is not 0.7.6+ (deploy failed?)" }
+if ($ping.Data.version -notin @("0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11","0.7.12")) { throw "service version is not 0.7.6+ (deploy failed?)" }
 
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 $resp = & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$bodyFile" --max-time ([int]($MaxSeconds + 300))
