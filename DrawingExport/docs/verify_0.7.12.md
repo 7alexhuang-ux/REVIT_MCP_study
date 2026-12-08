@@ -50,3 +50,10 @@ python -I DrawingExport/tools/check_annot.py C:/Temp/drawing2d/annot0710/tags.js
 - 部署：
 - run_markers.ps1 -Port 8974：
 - A／B／D：
+
+## 主線實測（2026-12-09 05:57，Snowdon 實例 port 8974）
+- 部署：關 Snowdon、備份 backup/20261209_055325、直接覆蓋（雜湊一致）、重開按 Always Load 與 Rhino 8；ping 0.7.12。
+- run_markers.ps1 -Port 8974（C:/Temp/drawing2d/mark0712）：markers 27（section 14、elevationMarker 8、callout 5），記錄 41 全帶線，線 675、文字 86。
+- A 通過 41／41；B 通過（頂點 2096／2096、記錄 41／41）；C 參考 14／14；D 通過（編號 41／41、文字 41／41）。結論：全部通過。
+- 注意：B 的 100% 是構造上必然（線就是取自同一套 2D 匯出依元件過濾），它驗的是歸屬與座標轉換，不是獨立推算。
+- 回歸：run_annot.ps1（annot0712）A、B、C 仍全通過。
