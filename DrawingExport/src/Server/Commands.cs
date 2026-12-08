@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.6.0";
+        public const string Version = "0.7.0";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -43,13 +43,14 @@ namespace RevitDrawingExport.Server
                     case "export_view_2d": resp.Data = ExportView2D(app, p); break;
                     case "inspect_elements": resp.Data = InspectElements(app, p); break;
                     case "export_family_symbols": resp.Data = ExportFamilySymbols(app, p); break;
+                    case "probe_plan_regions": resp.Data = ProbePlanRegions(app, p); break;
                     case "export_sheet_2d":
                         // D4 預留：整張圖紙匯出。目前建議做法＝list_sheets 取每個視埠的 viewId，逐一 export_view_2d，
                         // 網頁依 sheetBox 組合。CustomExporter 能否直接對 ViewSheet 執行尚未實測（見 docs/schema.md）。
                         resp.Error = "export_sheet_2d 尚未實作（D4）。請用 list_sheets 取視埠，逐一 export_view_2d。";
                         return resp;
                     default:
-                        resp.Error = "未知指令：" + req.CommandName + "（可用：ping, list_sheets, export_view_2d, inspect_elements, export_family_symbols）";
+                        resp.Error = "未知指令：" + req.CommandName + "（可用：ping, list_sheets, export_view_2d, inspect_elements, export_family_symbols, probe_plan_regions）";
                         return resp;
                 }
                 resp.Success = true;
@@ -206,7 +207,51 @@ namespace RevitDrawingExport.Server
             if (p.TryGetValue("includeLinks", out t) && t.Type != JTokenType.Null) opt.IncludeLinks = t.Value<bool>();
             if (p.TryGetValue("includeHiddenSubcategories", out t) && t.Type != JTokenType.Null) opt.IncludeHiddenSubcategories = t.Value<bool>();
             if (p.TryGetValue("tolMm", out t) && t.Type != JTokenType.Null) opt.TolMm = t.Value<double>();
+            if (p.TryGetValue("includeSolidFootprints", out t) && t.Type != JTokenType.Null) opt.IncludeSolidFootprints = t.Value<bool>();
+            if (p.TryGetValue("diagCurves", out t) && t.Type != JTokenType.Null) opt.DiagCurves = t.Value<bool>();
             return SymbolExporter.Export(doc, view, opt, outPath);
+        }
+
+        private static ProbeOptions ParseProbeOptions(JObject p)
+        {
+            var po = new ProbeOptions();
+            JToken t;
+            if (p.TryGetValue("stepFt", out t) && t.Type != JTokenType.Null) po.StepFt = t.Value<double>();
+            if (p.TryGetValue("fineStepFt", out t) && t.Type != JTokenType.Null) po.FineStepFt = t.Value<double>();
+            if (p.TryGetValue("zMinFt", out t) && t.Type != JTokenType.Null) po.ZMinFt = t.Value<double>();
+            if (p.TryGetValue("zMaxFt", out t) && t.Type != JTokenType.Null) po.ZMaxFt = t.Value<double>();
+            if (p.TryGetValue("coarseOnly", out t) && t.Type != JTokenType.Null) po.CoarseOnly = t.Value<bool>();
+            if (p.TryGetValue("regionIds", out t) && t is JArray ra && ra.Count > 0)
+            {
+                po.OnlyRegions = new HashSet<long>();
+                foreach (var x in ra) po.OnlyRegions.Add(x.Value<long>());
+            }
+            if (po.StepFt < 0.02 || po.FineStepFt < 0.005) throw new ArgumentException("stepFt／fineStepFt 太小（最小 0.02／0.005 英呎）");
+            return po;
+        }
+
+        /// <summary>
+        /// 0.7.0：viewId（平面視圖）、outPath（選用，.json；有給就寫完整結果、回傳摘要）、選用 stepFt（預設 0.25）、fineStepFt（預設 1/32）、
+        /// zMinFt／zMaxFt（絕對高程，預設標高 −2／+14）、coarseOnly、regionIds（只探這些 Plan Region）。
+        /// 在 TransactionGroup 內放臨時牆探針，結束一定 RollBack（回傳 modelElementCount 對照前後數量）。見 PlanRegionProbe。
+        /// </summary>
+        private static object ProbePlanRegions(UIApplication app, JObject p)
+        {
+            var doc = RequireDoc(app);
+            var view = ResolveView(doc, p);
+            var po = ParseProbeOptions(p);
+            var result = PlanRegionProbe.Run(doc, view, po);
+            string outPath = (string)p["outPath"];
+            if (string.IsNullOrWhiteSpace(outPath)) return result;
+            if (!Path.IsPathRooted(outPath) || !outPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("outPath 必須是絕對路徑且副檔名 .json");
+            var dir = Path.GetDirectoryName(outPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(outPath, Newtonsoft.Json.JsonConvert.SerializeObject(result, Newtonsoft.Json.Formatting.Indented), new System.Text.UTF8Encoding(false));
+            var jo = Newtonsoft.Json.Linq.JObject.FromObject(result);
+            jo.Remove("sites");
+            jo["outPath"] = outPath; jo["bytes"] = new FileInfo(outPath).Length;
+            return jo;
         }
 
         private static object ExportView2D(UIApplication app, JObject p)
@@ -231,7 +276,28 @@ namespace RevitDrawingExport.Server
             var sw = Stopwatch.StartNew();
             long bytes;
             var spec = ViewOverrideSpec.FromParams(p);
-            var data = ViewExporter.Export(doc, view, opt, spec, outPath, out bytes);
+            // 0.7.0：probePlanRegions＝匯出後以探針法量各 Plan Region 實際 View Range，寫進 planRegions[].viewRangeProbed（不可與覆寫參數併用）
+            bool probe = p.TryGetValue("probePlanRegions", out t) && t.Type != JTokenType.Null && t.Value<bool>();
+            Action<Core.DrawingData> post = null;
+            string probeNote = null;
+            if (probe && spec != null && spec.Any) probeNote = "probePlanRegions 不能與 viewRange／section 覆寫併用，已略過";
+            else if (probe && !(view is ViewPlan)) probeNote = "probePlanRegions 只支援平面視圖，已略過";
+            else if (probe)
+            {
+                var po = ParseProbeOptions(p);
+                post = d =>
+                {
+                    if (d.PlanRegions.Count == 0) { d.Stats.Warnings.Add("probePlanRegions：此視圖沒有 Plan Region，略過"); return; }
+                    po.OnlyRegions = new HashSet<long>(d.PlanRegions.Where(x => x.Source == "host" && x.OwnerViewId == view.Id.Value).Select(x => x.Id));
+                    var pr = PlanRegionProbe.Run(doc, view, po);
+                    var res = PlanRegionProbe.RegionResults(pr);
+                    foreach (var r in d.PlanRegions) { object o; if (res.TryGetValue(r.Id, out o)) r.ViewRangeProbed = o; }
+                    var jo = Newtonsoft.Json.Linq.JObject.FromObject(pr);
+                    d.Stats.Warnings.Add("probePlanRegions：controlMatch=" + (jo["controlMatch"] != null ? jo["controlMatch"].ToString() : "?") + "，模型元件數不變=" + (jo["modelElementCount"] != null ? jo["modelElementCount"]["unchanged"].ToString() : "?"));
+                };
+            }
+            var data = ViewExporter.Export(doc, view, opt, spec, outPath, out bytes, post);
+            if (probeNote != null) data.Stats.Warnings.Add(probeNote);
             sw.Stop();
             var s = data.Stats;
             return new

@@ -9,9 +9,11 @@
   多出率（extra）＝ 貼回符號的長度中，離「同 uid 的 Revit 線」超過 tol 的比例（extraAny＝離「圖面上任何 Revit 線」超過 tol）
   線涵蓋＝ Revit 線被涵蓋 ≥ 90% 長度者占全部線數的比例
 
-四個變體（同一批實例＝兩邊都有的 uid，才能並列）：
-  directFlip   新指令符號＋新指令推導的 flip（正式流程）
+變體（同一批實例＝兩邊都有的 uid，才能並列）：
+  directFlip   新指令符號＋新指令輸出的 flip（正式流程；0.7 起 flip＝鏡像等價分群的相對翻轉）
   directNoFlip 新指令符號，不翻轉（看 flip 的貢獻）
+  directPeek   新指令符號＋偷看 Revit 圖面選最佳翻轉（上限參考，0.6 資料用它估計「翻轉修好後」的數字）
+弧線容差 --arc-tol-mm（預設 25）：Revit 匯出把弧切成粗折線，與精確弧差最多約 15–20 mm，不放寬會把弧整條算成多出／缺少。
   fsPeek       family_symbols.py 反算符號＋「偷看 Revit 圖面」選 asIs／x／y／xy 中吻合最多者（cmp2 的作法，實際流程沒有這份資料）
   fsNoFlip     family_symbols.py 反算符號，不翻轉
 （fs 反算符號來自同一張圖，對 fsPeek 是循環論證，只當上限參考。）
@@ -123,25 +125,41 @@ class Scene:
         self.tree = make_tree(sample_polys(polys, step)[0])
 
 
-def eval_inst(placed, rev, tol, scene=None):
-    """placed／rev：折線（平面英呎）列表。回傳加總用的數字。取樣間距取 tol/4（上限 STEP_FT）。"""
+def eval_inst(placed, rev, tol, scene=None, arcs=None, arc_tol=None):
+    """placed／rev：折線（平面英呎）列表。回傳加總用的數字。取樣間距取 tol/4（上限 STEP_FT）。
+    arcs：與 placed 等長的 bool 串列（True＝弧／曲線），arc_tol＞tol 時弧線改用 arc_tol。
+    原因（0.7 診斷）：Revit 匯出把弧切成粗折線，與精確弧最多差約 15–20 mm；直接取的是精確弧（Tessellate 較細），
+    用 10 mm 容差會把弧整條算成「多出」，這是量測假象不是可見性問題。"""
     step = min(STEP_FT * 4, max(tol / 4.0, 0.001))
-    Pp, Wp, _ = sample_polys(placed, step)
+    Pp, Wp, Ip = sample_polys(placed, step)
     Pr, Wr, Ir = sample_polys(rev, step)
+    use_arc = bool(arcs) and arc_tol is not None and arc_tol > tol and any(arcs)
+    if use_arc and len(Pp):
+        ia = np.asarray(arcs, dtype=bool)[Ip]
+        thr_p = np.where(ia, arc_tol, tol)
+        arc_polys = [pl for pl, a in zip(placed, arcs) if a]
+        arc_tree = make_tree(sample_polys(arc_polys, step)[0])
+    else:
+        ia = np.zeros(len(Pp), dtype=bool)
+        thr_p = np.full(len(Pp), tol)
+        arc_tree = None
     dr = tree_dist(Pr, make_tree(Pp))   # Revit 樣本到貼回符號
+    cov_mask = dr <= tol
+    if arc_tree is not None and len(Pr):
+        cov_mask = cov_mask | (tree_dist(Pr, arc_tree) <= arc_tol)
     dp = tree_dist(Pp, make_tree(Pr))   # 貼回符號樣本到同 uid Revit 線
     rev_len = float(Wr.sum())
-    cov_len = float(Wr[dr <= tol].sum())
+    cov_len = float(Wr[cov_mask].sum())
     plc_len = float(Wp.sum())
-    ext_len = float(Wp[dp > tol].sum())
+    ext_len = float(Wp[dp > thr_p].sum())
     ext_any = 0.0
     if scene is not None and len(Pp):
         dany = tree_dist(Pp, scene.tree)
-        ext_any = float(Wp[dany > tol].sum())
+        ext_any = float(Wp[dany > thr_p].sum())
     lines_cov = 0
     if len(Wr):
         tot = np.bincount(Ir, weights=Wr, minlength=len(rev))
-        got = np.bincount(Ir, weights=np.where(dr <= tol, Wr, 0.0), minlength=len(rev))
+        got = np.bincount(Ir, weights=np.where(cov_mask, Wr, 0.0), minlength=len(rev))
         lines_cov = int(np.sum((tot > 0) & (got >= 0.9 * tot)))
     n_lines = int(sum(1 for p in rev if len(p) >= 2))
     return {"revLen": rev_len, "covLen": cov_len, "plcLen": plc_len, "extLen": ext_len, "extAnyLen": ext_any,
@@ -173,8 +191,10 @@ def load_direct(stem):
         ins = json.load(f)
     types = {}
     for t in sy["types"]:
-        polys = [np.asarray(l["p"], dtype=float).reshape(-1, 2) * M_TO_FT for l in t["lines"] if len(l["p"]) >= 4]
-        types[t["typeUniqueId"]] = {"polys": polys, "category": t.get("category"), "consistency": t.get("consistency")}
+        ls = [l for l in t["lines"] if len(l["p"]) >= 4]
+        polys = [np.asarray(l["p"], dtype=float).reshape(-1, 2) * M_TO_FT for l in ls]
+        arcs = [l.get("kind") not in (None, "Line", "PolyLine", "SolidFootprint") for l in ls]
+        types[t["typeUniqueId"]] = {"polys": polys, "arcs": arcs, "category": t.get("category"), "consistency": t.get("consistency")}
     return types, ins["instances"]
 
 
@@ -188,13 +208,13 @@ def load_fs(path):
     return types
 
 
-def run(revit_path, direct_stem, fs_path, tol_ft, only_cats=None, with_any=True, worst=12):
+def run(revit_path, direct_stem, fs_path, tol_ft, only_cats=None, with_any=True, worst=12, arc_tol_ft=None):
     rd, elems, by_e = load_revit(revit_path)
     dtypes, dinst = load_direct(direct_stem)
     ftypes = load_fs(fs_path) if fs_path else {}
     scene = Scene(by_e, min(STEP_FT * 4, max(tol_ft / 4.0, 0.001))) if with_any else None
 
-    variants = ["directFlip", "directNoFlip"] + (["fsPeek", "fsNoFlip"] if ftypes else [])
+    variants = ["directFlip", "directNoFlip", "directPeek"] + (["fsPeek", "fsNoFlip"] if ftypes else [])
     acc = {v: {} for v in variants}                       # 類別 -> acc
     allacc = {v: {} for v in variants}
     cat_acc = {v: {} for v in variants}
@@ -217,7 +237,8 @@ def run(revit_path, direct_stem, fs_path, tol_ft, only_cats=None, with_any=True,
         if dt is None or not dt["polys"]:
             stats["typeMissing"] += 1
             continue
-        if ftypes and it["type"] not in ftypes:
+        base_type = it["type"].split("#v")[0]   # 0.7：同型不同群的鍵為 <uid>#v<N>；family_symbols.py 以基底 uid 為鍵
+        if ftypes and base_type not in ftypes:
             stats["fsTypeMissing"] += 1
             continue
         stats["matchedUid"] += 1
@@ -225,10 +246,17 @@ def run(revit_path, direct_stem, fs_path, tol_ft, only_cats=None, with_any=True,
         o = [c * M_TO_FT for c in it["origin"]]
         bx, by_ = it["basisX"], it["basisY"]
         res = {}
-        res["directFlip"] = eval_inst(place(dt["polys"], o, bx, by_, it.get("flip")), rev, tol_ft, scene)
-        res["directNoFlip"] = eval_inst(place(dt["polys"], o, bx, by_, None), rev, tol_ft, scene)
+        res["directFlip"] = eval_inst(place(dt["polys"], o, bx, by_, it.get("flip")), rev, tol_ft, scene, dt["arcs"], arc_tol_ft)
+        res["directNoFlip"] = eval_inst(place(dt["polys"], o, bx, by_, None), rev, tol_ft, scene, dt["arcs"], arc_tol_ft)
+        # directPeek：直接符號＋偷看 Revit 圖面選吻合最多的翻轉（上限參考；正式流程由 0.7 的鏡像等價分群算 flip，不偷看）
+        bestp = None
+        for fl in FLIPS:
+            r_ = eval_inst(place(dt["polys"], o, bx, by_, fl), rev, tol_ft, None, dt["arcs"], arc_tol_ft)
+            if bestp is None or r_["covLen"] > bestp[1]["covLen"]:
+                bestp = (fl, r_)
+        res["directPeek"] = eval_inst(place(dt["polys"], o, bx, by_, bestp[0]), rev, tol_ft, scene, dt["arcs"], arc_tol_ft)
         if ftypes:
-            ft = ftypes[it["type"]]
+            ft = ftypes[base_type]
             xf = el.get("transform")
             if xf:
                 best = None
@@ -344,6 +372,7 @@ def main(argv=None):
     ap.add_argument("--fs", help="family_symbols.py 的 symbols.json（選用，沒給就不並列）")
     ap.add_argument("--tol-mm", type=float, default=10.0, help="容差（毫米，預設 10＝1 cm）")
     ap.add_argument("--categories", nargs="*", help="只比這些類別（預設全部）")
+    ap.add_argument("--arc-tol-mm", type=float, default=25.0, help="弧線的容差（毫米，預設 25；Revit 匯出把弧切粗，與精確弧差約 15–20 mm；0＝與一般容差相同）")
     ap.add_argument("--no-any", action="store_true", help="不算 extraAny（較快）")
     ap.add_argument("--out", help="寫出 metrics JSON")
     ap.add_argument("--selftest", action="store_true")
@@ -352,7 +381,8 @@ def main(argv=None):
         return _selftest()
     if not (a.revit and a.direct_stem):
         ap.error("需要 --revit 與 --direct-stem（或 --selftest）")
-    res = run(a.revit, a.direct_stem, a.fs, a.tol_mm / 304.8, set(a.categories) if a.categories else None, not a.no_any)
+    res = run(a.revit, a.direct_stem, a.fs, a.tol_mm / 304.8, set(a.categories) if a.categories else None, not a.no_any,
+              arc_tol_ft=(a.arc_tol_mm / 304.8) if a.arc_tol_mm > 0 else None)
     print_table(res)
     if a.out:
         with open(a.out, "w", encoding="utf-8") as f:

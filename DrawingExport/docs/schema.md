@@ -210,9 +210,10 @@ API 查證（Revit 2024，`Nice3point.Revit.Api.RevitAPI 2024.0.0` 的 `RevitAPI
 |---|---|---|
 | `ping` | — | `{pong, exporter, version, schemaVersion, revit, revitBuild, document, time}` |
 | `list_sheets` | — | `{document, count, sheets:[{sheetNumber, name, uniqueId, id, isPlaceholder, viewports:[{viewportId, viewId, viewUniqueId, viewName, viewType, scale, sheetBox:{center,min,max}}]}]}` |
-| `export_view_2d` | `viewId`（long）或 `viewUniqueId`；`outPath`（絕對路徑，.json）；選用 `selfTessellate`、`arcTolerance`、`includeGeometricObjects`、`includeAnnotations`、`includePatternLines`、`includeFaces`、`forceDisplayStyle`（`Wireframe`／`HLR`…）；選用覆寫 `viewRange`、`section`（見 §16） | `{outPath, bytes, schemaVersion, view, elements, polylines, segments, texts, fills, faceEdges, errors, depthSpanFeet, linesByCategory, linesByClass, callbacks, errorSamples, warnings, usedTempView, overrideLog, viewRange, sectionBox, fillPatterns, planRegions, planRegionsFromLinks, links, familyInstances, elapsedMs}`（`planRegions`＝輸出的 Plan Region 數；`planRegionsFromLinks`＝其中來自連結模型者；`links`＝`links[]` 筆數；`familyInstances`＝帶 `transform` 的元件數） |
+| `export_view_2d` | `viewId`（long）或 `viewUniqueId`；`outPath`（絕對路徑，.json）；選用 `selfTessellate`、`arcTolerance`、`includeGeometricObjects`、`includeAnnotations`、`includePatternLines`、`includeFaces`、`forceDisplayStyle`（`Wireframe`／`HLR`…）；選用覆寫 `viewRange`、`section`（見 §16）；0.7 選用 `probePlanRegions`（見 §20.4） | `{outPath, bytes, schemaVersion, view, elements, polylines, segments, texts, fills, faceEdges, errors, depthSpanFeet, linesByCategory, linesByClass, callbacks, errorSamples, warnings, usedTempView, overrideLog, viewRange, sectionBox, fillPatterns, planRegions, planRegionsFromLinks, links, familyInstances, elapsedMs}`（`planRegions`＝輸出的 Plan Region 數；`planRegionsFromLinks`＝其中來自連結模型者；`links`＝`links[]` 筆數；`familyInstances`＝帶 `transform` 的元件數） |
 | `inspect_elements` | **0.5.0** 唯讀：`viewId` 或 `viewUniqueId`；`elementIds`（long 陣列）或 `elementUniqueIds`；選用 `includeParams`（預設 true）、`includeTypeParams`（預設 false）、`outPath`（.json，有給就寫檔、只回摘要） | 見 §18 |
-| `export_family_symbols` | **0.6.0** 唯讀：`viewId` 或 `viewUniqueId`（平面視圖）；`outPath`（絕對路徑 .json）；選用 `categories`（字串或字串陣列，類別名或 BuiltInCategory 名，預設＝視圖內所有模型類別的 FamilyInstance）、`includeLinks`（預設 true）、`includeHiddenSubcategories`（預設 false）、`tolMm`（預設 1） | 見 §19：`{outPath, symbolsPath, instancesPath, bytes, view, stats, warnings}` |
+| `export_family_symbols` | **0.6.0** 唯讀：`viewId` 或 `viewUniqueId`（平面視圖）；`outPath`（絕對路徑 .json）；選用 `includeSolidFootprints`（0.7，預設 false，見 §20.3）、`diagCurves`（0.7，預設 true）、`categories`（字串或字串陣列，類別名或 BuiltInCategory 名，預設＝視圖內所有模型類別的 FamilyInstance）、`includeLinks`（預設 true）、`includeHiddenSubcategories`（預設 false）、`tolMm`（預設 1） | 見 §19：`{outPath, symbolsPath, instancesPath, bytes, view, stats, warnings}` |
+| `probe_plan_regions` | **0.7.0** 臨時修改後一定 RollBack：`viewId`（平面視圖）；選用 `outPath`（.json）、`stepFt`、`fineStepFt`、`zMinFt`、`zMaxFt`、`coarseOnly`、`regionIds` | 見 §20.4：`{controlMatch, control, regions{regionId→viewRangeProbed}, apiTrial, modelElementCount{before,after,unchanged}, rolledBack, probesCreated, log, warnings, …}` |
 | `export_sheet_2d` | （D4 預留） | 目前回錯誤，要求改用 `list_sheets` ＋ 逐視埠 `export_view_2d` |
 
 `sheetBox`（`Viewport.GetBoxCenter／GetBoxOutline`，圖紙座標英呎）是 D4 網頁依視埠組合圖紙所需。
@@ -299,7 +300,7 @@ python tools/family_symbols.py --selftest
 - `elements[]`：`{id, uid, category, bic, family, type, level, visibleInView, isHidden, categoryHidden, elementOverrides, categoryOverrides, filtersHit[], phaseCreated, phaseDemolished, phaseStatus, designOption, group, host{hostId,hostCategory,hostLevel,superComponentId}, wall{kind,isStackedMember,stackedOwnerId}, workset, bbox3d, bboxInView, inPlanRegions[], parameters, typeParameters}`。`inPlanRegions`＝3D 外框中心點 XY 落在該區域邊界內（偶奇規則）。`filtersHit` 只列命中（或判斷出錯）的過濾器：Selection filter 看元件清單；Parameter filter 先看類別、再 `GetElementFilter().PassesFilter(e)`。
 - 覆寫物件：`{nonDefault, projLineWeight, cutLineWeight（-1＝未覆寫）, projLineColor, cutLineColor, projLinePattern, cutLinePattern, halftone, transparency, detailLevel, cutFgPattern, surfaceFgPattern}`。
 
-## 19. export_family_symbols（0.6.0，唯讀，**未實機驗證**）
+## 19. export_family_symbols（0.6.0 起，0.7.0 有變更見 §20，唯讀）
 
 目的：取代 §17 的「從匯出圖面反算」。反算的三個問題：①符號帶著參考實例的隱藏線結果（Snowdon 貼回 249 個實例中 38% 吻合 < 0.9，衛浴多畫 8.5%）；②只有一個實例的型反算不到；③翻轉要偷看標準答案（`Mirrored`／`HandFlipped`／`FacingFlipped` 與實際翻轉不一一對應）。本指令直接問 Revit。
 
@@ -335,3 +336,48 @@ python tools/family_symbols.py --selftest
 ### 驗收（主線部署後）
 
 `tools/run_family_symbols.ps1 -ViewId <L1 id> -OutDir C:\Temp\drawing2d\sym -Name l1 -FsSymbols C:\Temp\drawing2d\symbols_v2.json`：同一狀態下匯出 `export_view_2d` 與 `export_family_symbols`，跑 `tools/compare_symbols.py`（`--tol-mm 10`）。比較同 uid 的 Revit 匯出線，報各類別（門、衛浴、燈具、設備、家具…）的 **recall／extra／extraAny／lineRecall**，並列 `directFlip`（正式流程）、`directNoFlip`、`fsPeek`（family_symbols.py 反算＋偷看圖面選翻轉）、`fsNoFlip`。成功判準見交付回報。**所有數字未實測。**
+
+## 20. 0.7.0：符號診斷結果、鏡像分群、實體輪廓、Plan Region 探針（2026-12-09）
+
+### 20.1 0.6 實測的多出線診斷（Snowdon A101 L1，view 1350581，tol 10 mm）
+
+方法：`tools/diag_symbols.py`（逐實例貼回「型主符號」，逐線算多出／缺少，依 `cat｜sub｜gsType｜kind` 彙整；疊圖在 `C:\Temp\drawing2d\sym\diag\`，綠＝Revit 匯出、紅＝直接取）。0.6 的數字（門 recall 20%／extra 57%）**不是可見性問題**，由四件互相疊加的事造成：
+
+| # | 原因 | 證據 | 處置 |
+|---|---|---|---|
+| 1 | **弧線細分不同（量測假象）**：Revit 匯出把弧切成粗折線，直接取的是 `Tessellate()` 較細的弧，兩者差 15–20 mm | 門的弧線 99% 在 20 mm 內，10 mm 內僅 38%；`Plan Swing\|Projection\|Arc` 118 ft 中 73% 被算多出，改 25 mm 後 0.7% | `compare_symbols.py`／`diag_symbols.py` 加 `--arc-tol-mm`（預設 25）；網頁貼弧線時用精確弧即可 |
+| 2 | **同型實例的符號互為鏡像**（左右／前後翻轉被烤進 `GetSymbolGeometry` 的本地座標，`GetTotalTransform` 行列式仍 +1，`GeometryInstance.Transform` 與總變換只差 0，翻轉推導得 `none`）：161 個實例中 38 個（23.6%）與型主符號不同群，這些實例貼回 82–97% 都是多出線 | 同群（v0）門 extra 0.6%、衛浴 3.0%、設備 5.8%；不同群（v>0）門 97.5%、衛浴 82.2%；「偷看」最佳翻轉可把 v>0 的平均涵蓋 22.5%→65.6%（38 個中 13 個由翻轉解決、5 個本來就對、7 個是真的不同符號、13 個翻轉後仍 <90%） | 0.7：`SymbolMath.ClusterMirror`（鏡像等價算同一群，輸出 `flip`＝相對群主符號的翻轉，**不看 Revit 圖面、不看旗標**）；真不同的符號各成一群、各一筆 `types[]`（見 20.2）。NUnit 測試 `DrawingExport.Tests/SymbolMathTests.cs`（6 項，連同既有共 35 項全過）；以偷看最佳翻轉估計修後：門 extra 21.8%→2.7%、設備 12.2%→10.9%（衛浴 42.2%→26.7%，其餘是真不同符號，靠分群消除） |
+| 3 | **只有曲線、沒有實體**：Revit 匯出的門框／門扇／設備本體的線來自實體的切面與投影，不是曲線。同群門的 Revit 線 378 ft 中 52% 沒有對應的直接線；植栽 91% | 例：門 678093 的門框與門扇矩形只在 Revit 匯出圖面，不在 API 曲線裡 | 0.7 新增選項 `includeSolidFootprints`（20.3，實驗、預設關）。不開時 **recall 的上限就是曲線佔比**：門約 48%、衛浴約 81%、設備約 96%、植栽約 9%（這是「只能由匯出圖面得到」的部分） |
+| 4 | **Revit 不畫、API 回傳的線**：植栽（RPC 樹）的原點小十字（0.21 ft，`Planting\|None\|Projection\|Line`）13 個實例 94 ft 中 55% 多出；Revit 匯出裡植栽只有 3D 外框的灰色多邊形 | 疊圖 `Planting_1233135.png` | **原因未能由現有資料判定**：`Options{View}` 只處理「詳細程度」與視圖專屬元件，文件明載不處理視圖範圍；這些十字可能是族群內「平面不顯示」或只在選取時畫。0.7 在診斷檔每條符號線附 `z0／z1／vis／elem`（20.2），下次實跑用它找規則；規則找到前不過濾 |
+
+沒有發現「詳細程度過濾」造成的差異：視圖詳細程度由 `Options{View}` 直接處理，且被 V/G 隱藏的子類別 0 條（`droppedHiddenLines=0`）。`<Hidden Lines>` 子類別的線 Revit 也有畫（extra 0%），不可全丟。
+
+**只用了 887 中 173 個實例的原因**（0.6 stats）：`noCurves` 629（沒有任何曲線，全是實體族群：支撐 230、帷幕牆豎框 87、結構基礎 64、帷幕嵌板 53、結構柱 44、柱 36、結構構架 35…；它們的平面線全來自實體，靠 20.3）；`nonVertical` 85（帷幕牆豎框 49、燈具 12、管件 11、電氣 9…；基底 z 分量非 0，2D 符號貼不出來，屬 3D 投影，不處理）。0.7 把兩者的類別分布輸出在 `stats.skippedByReasonAndCategory`。
+
+### 20.2 export_family_symbols 0.7.0 的輸出變更
+
+- `flip`：現在是「該實例的符號相對**其群主符號**的翻轉」（`x`／`y`／`xy`／省略＝不翻），貼法不變：`P = origin.xy + sx·lx·basisX.xy + sy·ly·basisY.xy`。`GeometryInstance.Transform` 推導的翻轉先吃進本地座標（輸出 `flipGeo` 供診斷，不再用於貼回）。
+- `types[]`：每個真正不同的符號群各一筆。群 0 的 `typeUniqueId` 不變；其他群為 `<typeUniqueId>#v<N>`，另有 `baseTypeUniqueId`、`variant`、`instances`（群內實例數）、`typeInstances`（型的總實例數）。實例的 `type` 指向自己群的鍵（診斷檔 `typeKey`），`variant` 為群編號。只認 `typeUniqueId` 的舊讀取端：群 0 照舊，其他群的實例會查到獨立的鍵。`consistency`＝群 0 實例數／型實例數（鏡像算一致，預期比 0.6 高很多；未實測）。
+- 診斷檔每條符號線（`symbols[].lines[]`）多 `z0／z1`（曲線在其幾何座標系的 z 範圍）、`vis`（`GeometryObject.Visibility`）、`elem`（`IsElementGeometry`）；選項 `diagCurves:false` 可關。`stats` 多 `mirrorEquivalentInstances`、`skippedByReasonAndCategory`、`viewDetailLevel`、`cutZFt`、`bottomZFt`；`flipDisagreesWithGeometry` 改為「自己的符號以總變換貼回時，最吻合的不是『不翻』」的實例數（0 才正常）。
+- 實例診斷多 `solids`（實體數）；開 `includeSolidFootprints` 時另有 `solidFootprints／solidsSkippedByZ／solidErrors`。
+
+### 20.3 includeSolidFootprints（實驗，預設關，**未實機驗證**）
+
+用 `ExtrusionAnalyzer.Create(solid, Plane(z=zmin−1), +Z).GetExtrusionBase()` 取每個實體沿 z 投影的外輪廓（含孔），當成符號線（`kind:"SolidFootprint"`、`src:"solidFootprint"`、`cat` 取實體的 `GraphicsStyle` 類別）。只收 z 範圍與 [視圖下緣, 剖切面] 有交集的實體（被剖或在剖切面以下）。限制：非柱狀實體（越往上越寬）的輪廓與 Revit 的「切面輪廓＋下緣以上投影外緣」不同；實體被遮擋、族群「平面不顯示」（`FamilyElementVisibility.IsShownInTopBottom=false`，只在族群文件讀得到）的實體 API 讀不到，會多出線。所以預設關，驗收時用 `run_family_symbols.ps1 -SolidFootprints` 對照關閉時的 recall／extra 按類別決定要不要開。
+
+### 20.4 probe_plan_regions 與 export_view_2d 的 `probePlanRegions`（0.7.0，**未實機驗證**）
+
+API 直接讀的結果（每次探針回傳 `apiTrial`；2024.3 RevitAPI.xml 查證）：`BuiltInParameter.PLAN_REGION_VIEW_RANGE` 在 A101 L1 的 4 個區域 `get_Parameter` 回 null（0.5 資料 `viewRangeRaw.storage="(no parameter)"`）；`Element.Parameters` 列舉出 `View Range [None]`，值 null；`ParameterTypeId.PlanRegionViewRange` 取法同樣記錄在 `apiTrial`；API 沒有 PlanViewRegion 類別，`PlanViewRange` 只由 `ViewPlan.GetViewRange` 取得（視圖本身）。→ 讀不到，改探針法。
+
+`probe_plan_regions` 參數：`viewId`（平面視圖）、選用 `outPath`（.json，有給就寫完整結果、回傳摘要）、`stepFt`（粗掃間距，預設 0.25）、`fineStepFt`（精修，預設 1/32）、`zMinFt／zMaxFt`（絕對高程，預設視圖標高 −2／+14）、`coarseOnly`、`regionIds`（只探這些區域）。
+
+流程（`PlanRegionProbe.Run`）：
+1. 唯讀：收集區域（含被隱藏者）邊界；以視圖內可見模型元件的外框建立占用表，在每個區域「內」找空地（離邊界 ≥ 0.8 ft、探針牆外框不碰既有元件、在裁剪框內），另在**所有區域外**找對照組空地（離區域中心最近者）。
+2. `TransactionGroup` 內：牆類別被隱藏就臨時打開；用最薄的基本牆類型，在每個點位放一道 0.4 ft 長、高度＝間距的牆，高度連續堆疊（每個高度一個點位，彼此不重疊）；`Regenerate` 後以 `CustomExporter` 匯出整個視圖一次，依元件 id 取回每道探針牆的線／填充。
+3. 判讀：探針牆的線若被 `LineClassifier` 判為 `cut`（或探針中最粗的線寬／有切面填充）＝**被剖**；有線但不是切面＝**投影**；沒有任何線＝**不顯示**。
+4. 精修：對粗掃序列中狀態不同的相鄰兩個高度，在其範圍內以 `fineStepFt` 重放探針（先刪粗掃探針騰出點位）。
+5. `RollBack` 後再數文件元件總數，`modelElementCount.unchanged` 必須為 true。
+
+判讀規則與能量到的值：探針牆跨過剖切面→切面線，所以 **cut＝被剖探針的 [z0, z1] 中點**；整個在視圖下緣（或視圖深度，兩者對牆表現相同，取較高者）以下→不顯示，所以 **lowestShown＝最低有顯示探針的 [z0, z1]**；剖切面以上的牆不顯示，因此 **量不到 Top**，也**分不出下緣與視圖深度**（結果的 `cannotMeasure` 欄會寫）。對照組（區域外）理論上應得到視圖本身的值（A101 L1：cut −1.916667 ft、下緣＝視圖深度＝−5.916667 ft）；`control.cutMatchesViewRange／lowestMatchesViewRange` 與 `controlMatch`（|Δ|≤0.03 ft）為 false 時，整個探針法不可靠，區域結果僅供參考。已知干擾：被地板擋住的探針（Revit 平面圖對遮擋有隱藏線處理，地板與樓板被排除在占用表外）→ 低於地板頂面的高度可能被誤判為「不顯示」，此時 `lowestShown` 偏高；`confidence` 為 `low` 表示由下往上的狀態序列不是 不顯示→(投影)→剖→不顯示。
+
+`export_view_2d` 加參數 `probePlanRegions:true`（不可與 `viewRange／section` 覆寫併用，會警告略過）：匯出後對該視圖擁有的每個 Plan Region 跑一次探針，把結果寫進 `planRegions[].viewRangeProbed`：`{cutAbsFt, cutIntervalFt[2], lowestShownAbsFt, lowestShownIntervalFt[2], highestShownTopFt, confidence, resolutionFt, cutDeltaFromControlFt, lowestDeltaFromControlFt, differsFromControl, controlMatch, note, method, cannotMeasure}`（英呎絕對高程）。結果同時摘要在 `stats.warnings`（controlMatch、元件數是否不變）。

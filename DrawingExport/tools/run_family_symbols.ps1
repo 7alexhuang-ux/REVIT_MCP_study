@@ -18,6 +18,8 @@ param(
     [string[]]$Categories = @(),
     [int]$Port = 8973,
     [double]$TolMm = 10,
+    [double]$ArcTolMm = 25,
+    [switch]$SolidFootprints,
     [switch]$SkipRevitExport,
     [switch]$DryRun
 )
@@ -51,6 +53,7 @@ if (-not $SkipRevitExport) {
 }
 
 $p = @{ viewId = $ViewId; outPath = $symOut; tolMm = 1 }
+if ($SolidFootprints) { $p.includeSolidFootprints = $true }
 if ($Categories.Count -gt 0) { $p.categories = $Categories }
 $r2 = Send-Command "export_family_symbols" $p (Join-Path $OutDir "body_symbols.json")
 if ($r2) {
@@ -59,7 +62,7 @@ if ($r2) {
     Write-Host ("  flipDerivedFailed=" + $r2.stats.flipDerivedFailed + " flipDisagreesWithGeometry=" + $r2.stats.flipDisagreesWithGeometry)
 }
 
-$cmp = @("-u", (Join-Path $here "compare_symbols.py"), "--revit", $revitJson, "--direct-stem", $stem, "--tol-mm", $TolMm, "--out", (Join-Path $OutDir ($Name + "_cmp.json")))
+$cmp = @("-u", (Join-Path $here "compare_symbols.py"), "--revit", $revitJson, "--direct-stem", $stem, "--tol-mm", $TolMm, "--arc-tol-mm", $ArcTolMm, "--out", (Join-Path $OutDir ($Name + "_cmp.json")))
 if ($FsSymbols) { $cmp += @("--fs", $FsSymbols) }
 Write-Host ("python " + ($cmp -join " "))
 if (-not $DryRun) {

@@ -167,6 +167,8 @@ namespace RevitDrawingExport.Core
         /// <summary>解析後的 View Range；null＝沒有可靠作法取得。</summary>
         public ViewRangeRec ViewRange;
         public string ViewRangeNote;
+        /// <summary>0.7.0：探針法量得的實際 View Range（PlanRegionProbe）；未探測為 null。</summary>
+        public object ViewRangeProbed;
         /// <summary>0.3.0：host＝主模型的 Plan Region；link＝來自連結模型（邊界已用連結 Transform 轉回主模型座標）。</summary>
         public string Source = "host";
         /// <summary>0.3.0：link 來源才有——linkedView＝由連結視圖（GetLinkOverrides 的 LinkedViewId）收集；exportElement＝由匯出回呼實際出現的連結元件反查。</summary>
@@ -342,7 +344,7 @@ namespace RevitDrawingExport.Core
         public List<PlanRegionRec> PlanRegions = new List<PlanRegionRec>();
         public List<LinkRec> Links = new List<LinkRec>();
         public ExportStats Stats = new ExportStats();
-        public string Exporter = "RevitDrawingExport 0.6.0";
+        public string Exporter = "RevitDrawingExport 0.7.0";
         public string RevitVersion;
         public string ExportedAtUtc;
     }
@@ -656,6 +658,11 @@ namespace RevitDrawingExport.Core
             w.WritePropertyName("viewRange");
             if (pr.ViewRange == null) w.WriteNull(); else WriteViewRange(w, pr.ViewRange);
             Prop(w, "viewRangeNote", pr.ViewRangeNote);
+            if (pr.ViewRangeProbed != null)
+            {
+                w.WritePropertyName("viewRangeProbed");
+                Newtonsoft.Json.Linq.JToken.FromObject(pr.ViewRangeProbed).WriteTo(w);
+            }
             w.WritePropertyName("params"); w.WriteStartArray();
             foreach (var kv in pr.Params) { w.WriteStartArray(); w.WriteValue(kv[0]); w.WriteValue(kv[1]); w.WriteEndArray(); }
             w.WriteEndArray();

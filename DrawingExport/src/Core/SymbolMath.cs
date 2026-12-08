@@ -137,6 +137,64 @@ namespace RevitDrawingExport.Core
             return res;
         }
 
+        /// <summary>本地座標翻轉：x／y／xy 對應 (−x,y)／(x,−y)／(−x,−y)，null＝不翻。</summary>
+        public static List<List<P2>> FlipLocal(IList<List<P2>> local, string flip)
+        {
+            double sx = flip != null && flip.IndexOf('x') >= 0 ? -1 : 1;
+            double sy = flip != null && flip.IndexOf('y') >= 0 ? -1 : 1;
+            var res = new List<List<P2>>(local.Count);
+            foreach (var l in local)
+            {
+                var pts = new List<P2>(l.Count);
+                foreach (var p in l) pts.Add(new P2(sx * p.X, sy * p.Y));
+                res.Add(pts);
+            }
+            return res;
+        }
+
+        private static readonly string[] FlipCandidates = { null, "x", "y", "xy" };
+
+        /// <summary>
+        /// 0.7.0：同型各實例的本地線集合分群，且「鏡像等價」算同一群。
+        /// 起因（2026-12-09 實測）：門、衛浴等實例的 GetSymbolGeometry 會把左右／前後翻轉烤進本地座標（GetTotalTransform 的行列式仍為 +1），
+        /// 同型實例的本地符號互為鏡像，0.6 以「完全相符」分群＋用 GeometryInstance.Transform 推導翻轉，結果同型 38/161 個實例貼回後 97% 多出線。
+        /// 這裡改成：實例的符號等於群代表的 {不翻, x, y, xy} 任一翻轉就歸入該群，並回傳每個實例相對群代表的翻轉
+        /// （貼回時對「群主符號」套這個翻轉：P = origin + sx·lx·bx + sy·ly·by，即得到該實例自己的符號）。
+        /// 完全相符優先（不翻）。純看本地符號，不看 Revit 匯出圖面，也不看旗標。群 0＝實例數最多者。
+        /// </summary>
+        public static int[] ClusterMirror(IList<List<List<P2>>> sets, double tol, out int[] clusterSizes, out string[] relFlip)
+        {
+            var reps = new List<int>();
+            var sizes = new List<int>();
+            var raw = new int[sets.Count];
+            var rf = new string[sets.Count];
+            for (int i = 0; i < sets.Count; i++)
+            {
+                int g = -1; string fl = null;
+                for (int k = 0; k < reps.Count && g < 0; k++)
+                {
+                    foreach (var f in FlipCandidates)
+                    {
+                        var cand = f == null ? sets[reps[k]] : FlipLocal(sets[reps[k]], f);
+                        if (LineSetMatch(cand, sets[i], tol)) { g = k; fl = f; break; }
+                    }
+                }
+                if (g < 0) { g = reps.Count; reps.Add(i); sizes.Add(0); fl = null; }
+                sizes[g]++;
+                raw[i] = g; rf[i] = fl;
+            }
+            var order = new List<int>();
+            for (int k = 0; k < sizes.Count; k++) order.Add(k);
+            order.Sort((x, y) => sizes[y] != sizes[x] ? sizes[y].CompareTo(sizes[x]) : x.CompareTo(y));
+            var remap = new int[sizes.Count];
+            clusterSizes = new int[sizes.Count];
+            for (int newIdx = 0; newIdx < order.Count; newIdx++) { remap[order[newIdx]] = newIdx; clusterSizes[newIdx] = sizes[order[newIdx]]; }
+            var res = new int[sets.Count];
+            for (int i = 0; i < sets.Count; i++) res[i] = remap[raw[i]];
+            relFlip = rf;
+            return res;
+        }
+
         // ---------------------------------------------------------------- 翻轉與行列式
         /// <summary>3x3 基底行列式 X·(Y×Z)；&lt;0＝鏡射。</summary>
         public static double Det3(Vec3 bx, Vec3 by, Vec3 bz) { return bx.Dot(by.Cross(bz)); }

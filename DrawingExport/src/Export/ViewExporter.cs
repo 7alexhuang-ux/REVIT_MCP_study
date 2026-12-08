@@ -54,9 +54,9 @@ namespace RevitDrawingExport.Export
         /// 在 Revit 主執行緒呼叫。有覆寫（spec.Any）時：TransactionGroup 內複製來源視圖→套覆寫→匯出→RollBack，
         /// 不留任何改動。回傳 DrawingData 並寫檔（outPath 非空時）。
         /// </summary>
-        public static DrawingData Export(Document doc, View view, ExportOptionsEx opt, ViewOverrideSpec spec, string outPath, out long bytes)
+        public static DrawingData Export(Document doc, View view, ExportOptionsEx opt, ViewOverrideSpec spec, string outPath, out long bytes, Action<DrawingData> beforeWrite = null)
         {
-            if (spec == null || !spec.Any) return ExportCore(doc, view, view, opt, outPath, new List<string>(), out bytes);
+            if (spec == null || !spec.Any) return ExportCore(doc, view, view, opt, outPath, new List<string>(), out bytes, beforeWrite);
 
             var log = new List<string>();
             using (var tg = new TransactionGroup(doc, "RevitDrawingExport 臨時視圖"))
@@ -97,7 +97,14 @@ namespace RevitDrawingExport.Export
             }
         }
 
-        private static DrawingData ExportCore(Document doc, View view, View source, ExportOptionsEx opt, string outPath, List<string> log, out long bytes)
+        /// <summary>0.7.0：直接匯出 view（不複製、不寫檔），回傳資料；探針流程在自己的 TransactionGroup 內呼叫。</summary>
+        internal static DrawingData ExportData(Document doc, View view, ExportOptionsEx opt)
+        {
+            long b;
+            return ExportCore(doc, view, view, opt, null, new List<string>(), out b);
+        }
+
+        private static DrawingData ExportCore(Document doc, View view, View source, ExportOptionsEx opt, string outPath, List<string> log, out long bytes, Action<DrawingData> beforeWrite = null)
         {
             ViewFrame frame;
             var info = BuildViewInfo(doc, view, out frame);
@@ -153,6 +160,11 @@ namespace RevitDrawingExport.Export
             // 0.3.0：連結模型的顯示設定（links[]）與連結 Plan Region；用來源視圖的 GetLinkOverrides
             try { LinkReader.Read(doc, source, frame, ctx.Data); }
             catch (Exception ex) { ctx.Data.Stats.Warnings.Add("links 讀取失敗：" + ex.GetType().Name + " " + ex.Message); }
+            if (beforeWrite != null)
+            {
+                try { beforeWrite(ctx.Data); }
+                catch (Exception ex) { ctx.Data.Stats.Warnings.Add("匯出後處理失敗：" + ex.GetType().Name + " " + ex.Message); }
+            }
             bytes = 0;
             if (!string.IsNullOrEmpty(outPath))
             {
