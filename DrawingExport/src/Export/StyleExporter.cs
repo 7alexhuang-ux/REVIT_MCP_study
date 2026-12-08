@@ -140,10 +140,11 @@ namespace RevitDrawingExport.Export
                 {
                     if (!opt.IncludeAllMaterials && !materialIds.Contains(m.Id.Value)) continue;
                     var o = new JObject { ["id"] = m.Id.Value, ["name"] = SafeName(m), ["color"] = Hex(m.Color), ["transparency"] = SafeInt(() => m.Transparency) };
-                    var fg = PatternJson(doc, m.SurfaceForegroundPatternId, m.SurfaceForegroundPatternColor); if (fg != null) o["surfaceFg"] = fg;
-                    var bg = PatternJson(doc, m.SurfaceBackgroundPatternId, m.SurfaceBackgroundPatternColor); if (bg != null) o["surfaceBg"] = bg;
-                    var cf = PatternJson(doc, m.CutForegroundPatternId, m.CutForegroundPatternColor); if (cf != null) o["cutFg"] = cf;
-                    var cb = PatternJson(doc, m.CutBackgroundPatternId, m.CutBackgroundPatternColor); if (cb != null) o["cutBg"] = cb;
+                    // 0.7.7：材料沒有圖樣（patternId 無效）時只剩顏色的 surfaceFg／cutFg 等沒有意義，不輸出
+                    var fg = PatternJson(doc, m.SurfaceForegroundPatternId, m.SurfaceForegroundPatternColor, true); if (fg != null) o["surfaceFg"] = fg;
+                    var bg = PatternJson(doc, m.SurfaceBackgroundPatternId, m.SurfaceBackgroundPatternColor, true); if (bg != null) o["surfaceBg"] = bg;
+                    var cf = PatternJson(doc, m.CutForegroundPatternId, m.CutForegroundPatternColor, true); if (cf != null) o["cutFg"] = cf;
+                    var cb = PatternJson(doc, m.CutBackgroundPatternId, m.CutBackgroundPatternColor, true); if (cb != null) o["cutBg"] = cb;
                     mats.Add(o);
                 }
             }
@@ -190,7 +191,7 @@ namespace RevitDrawingExport.Export
                     + "已對照 RevitAPI 2024.3.60 的型別與 XML 文件：只有 DGN／DWG 匯出的 ExportLineweightTable（對應到目的檔線寬名稱，不是厚度）。"
                     + "筆號→毫米請用 probe_line_weights 校準（在暫存視圖畫 1–16 號線、讀 CustomExporter 回報的 LineWidth，結束 RollBack）；"
                     + "Annotation／Perspective 兩張表目前沒有探測方法（未查證）。",
-                ["penNumbersUsed"] = new JArray(pensUsed.Select(x => (object)x).ToArray()),
+                ["penNumbersUsed"] = new JArray(pensUsed.Where(x => x >= 1).Select(x => (object)x).ToArray()),   // 0.7.7：濾掉 -1／0（未設）
                 ["probeCommand"] = "probe_line_weights",
             };
 
@@ -314,11 +315,12 @@ namespace RevitDrawingExport.Export
         private static void SetVisible(JObject o, Func<bool> f) { try { o["visible"] = f(); } catch { } }
 
         /// <summary>填充圖樣＋顏色；圖樣無效且顏色無效回 null。</summary>
-        private static JObject PatternJson(Document doc, ElementId pid, Color col)
+        private static JObject PatternJson(Document doc, ElementId pid, Color col, bool requirePattern = false)
         {
             bool hasP = pid != null && pid.Value > 0;
             string hex = Hex(col);
             if (!hasP && hex == null) return null;
+            if (requirePattern && !hasP) return null;
             var o = new JObject();
             if (hasP) { o["patternId"] = pid.Value; o["patternName"] = SafeName(doc.GetElement(pid)); }
             if (hex != null) o["color"] = hex;

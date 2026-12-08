@@ -157,7 +157,7 @@ API 查證（Revit 2024，`Nice3point.Revit.Api.RevitAPI 2024.0.0` 的 `RevitAPI
 | `c` | `#rrggbb`，無效則省略（渲染端當黑） |
 | `pat` | 線型 ID（見 §5），實線省略 |
 | `wmm` | `w` 換成紙面毫米（`w × 304.8`，假設 `LineWidth` 是紙面英呎；已含視圖比例，不再乘比例）。**假設未驗證**，`compare.py` 在 JSON 對 PDF 時可直接用 PDF 向量線寬驗證 |
-| `pen` | 推定的 Revit 線寬筆號（1–16）：`cut`→類別切面筆號、`projection`／`annotation`→類別投影筆號；切投影筆號相同時 `unknown` 也可確定；其餘省略。**API 沒有逐線筆號**，筆號→毫米也沒有 API（隨專案線寬表與視圖比例而定），所以線寬以 `w`／`wmm` 為準 |
+| `pen` | 推定的 Revit 線寬筆號（1–16）：`cut`→類別切面筆號、`projection`／`annotation`→類別投影筆號；切投影筆號相同時 `unknown` 也可確定；其餘省略。**API 沒有逐線筆號**，筆號→毫米也沒有 API（隨專案線寬表與視圖比例而定），所以線寬以 `w`／`wmm` 為準。**`pen` 欄位是類別推定、不可信，以 `wmm` 為準**（0.7.7 以 A101 L1 實測：15111 線中，`pen` 缺或 <1 的 2562 條、`pen` 與「由 `wmm` 在該比例線寬表反查的筆號」不一致的 2162 條，例如 `pen=2` 但 `wmm=0.0762`（＝筆號 1）有 1173 條；元件層級線寬覆寫、類別推定都會造成這種不一致）。`tools/check_line_widths.py` 會印出不一致數 |
 | `ht` | 半色調：該元件有半色調覆寫時為 `true`（`LineProperties` 本身沒有半色調旗標，見 §15）；否則省略 |
 | `t` | `LineProperties.Transparency`，0 省略 |
 | `src` | 來源回呼：`seg`＝`OnLineSegment`、`poly`＝`OnPolylineSegments`、`curve`＝自行細分的 `OnCurve`（`selfTessellate=true` 時） |
@@ -685,7 +685,7 @@ canopy: {
 `CustomExporter` 會把臨時視圖本身（暫存剖面的剖面線，`cat=Views`、type＝`Building Section`）當成視圖內的元素輸出。0.7.5 在 `DrawingExportContext.OnElementBegin2D` 對「臨時視圖自己的 element id」回 `Skip`（不 push、`OnElementEnd2D` 也不 pop）；數量記在 `view.tempViewSelfSkipped`（`> 0` 才輸出）。**限制與注意**：
 
 - 只排除「暫存視圖自己」。來源視圖在其他視圖（含來源視圖）裡的剖面線不受影響，所以 `id`（覆寫為恆等）與 `plain` **仍不是逐線相同**：已知差異例如來源剖面線的 element id（5274／46956）在 `id` 案對應到另一個 id（5275／47271），是 Revit 對暫存視圖重建的幾何，非重複輸出。比對線數請以 ±2% 容差，不要要求逐 id 相同。
-- **【0.7.6 更正】此排除在 0.7.5 實機未生效**：剖面線輸出的是 Viewer 元素（id＝視圖 id − 1），不是視圖 id，見 §26.5。以下為 0.7.5 當時的說明：此排除只有離線推論（element id 由 `view.Id` 比對），Revit 是否真的以暫存視圖 id 回呼該元素**未實機驗證**；`tempViewSelfSkipped` 為 0 時代表沒有這個回呼（或 id 不同），不影響其他行為。
+- **【0.7.6 更正】此排除在 0.7.5 實機未生效**：剖面線輸出的是 Viewer 元素（取「建視圖前後 OST_Viewers」差集得到），不是視圖 id，見 §26.5。以下為 0.7.5 當時的說明：此排除只有離線推論（element id 由 `view.Id` 比對），Revit 是否真的以暫存視圖 id 回呼該元素**未實機驗證**；`tempViewSelfSkipped` 為 0 時代表沒有這個回呼（或 id 不同），不影響其他行為。
 
 ### 25.6 版本與工具
 
@@ -719,7 +719,7 @@ canopy: {
 
 `override` 物件欄位（只輸出有設的）：`projWeight／cutWeight`（筆號）、`projColor／cutColor`、`projPatternId／Name`、`cutPatternId／Name`、`halftone`、`transparency`、`detailLevel`、`surfaceFg／surfaceBg／cutFg／cutBg`（`patternId／patternName／color／visible`）。
 
-**A101 L1 的元件層級覆寫件數：離線無法得知**（既有匯出的 `elements[]` 沒有覆寫欄位），要用實機 `export_styles` 看 `elementOverrides.total／byField`；**未實測**。`FilteredElementCollector(doc, view.Id)` 只掃該視圖可見的元件。
+**A101 L1 的元件層級覆寫件數（0.7.6 實測，主線 03:16）**：`elementOverrides.scanned`＝1467、`total`＝0（A101 L1 沒有任何元件層級覆寫）；`stats`：categories 375、subCategories 459、linePatterns 53、fillPatterns 72、materials 40、filters 5、categoriesHiddenInView 90、categoriesWithViewOverride 5。`FilteredElementCollector(doc, view.Id)` 只掃該視圖可見的元件。
 
 ### 26.3 線寬表：Revit API 讀不到 → `probe_line_weights` 校準
 
@@ -734,22 +734,27 @@ canopy: {
 
 Parameters：選用 `viewId`（讀其比例當預設比例之一）、`scales`、`pens`、`kind`、`outPath`。回應：`ok／error／rolledBack／clean／modelElementCount{before,after,unchanged}／kind／kinds[]`（各種暫存視圖的結果）、`scales／pens`、**`tableMm`**（`{筆號: {比例: 毫米}}`，毫米＝`LineWidth×304.8`，與匯出檔 `wmm` 同換算）、`analysis{scaleDependent, dependentPens, monotonicInPen, measured, total}`（線寬表是否隨比例改變、是否隨筆號單調）、`samples[]`（`pen／scale／widthFt／wmm`）、`log／warnings`。純函式在 `Core/LineWeightMath`（有單元測試）。
 
-限制（**未實機驗證**）：①`CustomExporter` 能否匯出 Drafting 視圖未查證（失敗時自動改用 plan）；②詳圖線的線寬是否與「模型線寬表」同一張（Annotation 線寬表與 Perspective 線寬表**沒有探測方法，未查證**）；③`Document.Create.NewDetailCurve`、`ViewDrafting.Create`、`ViewPlan.Create` 在目標文件（Snowdon）的行為；④plan 路徑會把裁剪框縮到探針線附近，其餘元件理應被裁掉，但輸出可能仍含少量其他元件。
+實測（0.7.6，主線 03:16，Snowdon、A101 L1，`probe.json`）：①**`CustomExporter` 不能匯出 Drafting 視圖**（`ArgumentException: The view is not exportable…`，`kinds[0]` 為 drafting、measured 0／total 0），自動改用 plan 路徑（`kind=plan`，`kinds[1]` measured 64／total 64）；②`ok=true`、`rolledBack=true`、`modelElementCount` 前後同為 34509（`unchanged=true`）；③64／64 全量到（16 筆號 × 4 比例 96／50／100／200，各比例「命中探針線 16/16」）；④`analysis.scaleDependent=true`、`dependentPens` 為筆號 2–16（筆號 1 在四個比例皆 0.0762 mm）、`monotonicInPen=true`；例如筆號 2：1:50＝0.1778、1:96＝1:100＝0.127、1:200＝0.0762 mm。**1:96 與 1:100 的線寬表值完全相同**，所以本測分不出這兩個比例。
+限制（仍未驗證）：詳圖線的線寬是否與「模型線寬表」同一張——Annotation 線寬表與 Perspective 線寬表**沒有探測方法，未查證**；plan 路徑把裁剪框縮到探針線附近，輸出仍含少量其他元件（1:96 時 lines＝121、elements＝52，探針線佔 16 條）。
 
-### 26.4 線寬單位：`wmm` 是否等於線寬表在視圖比例下的厚度
+### 26.4 線寬單位：`wmm` 是否等於 Revit 給該筆號在視圖比例下的線寬表值
 
 **現有證據（離線，推論，非結論）**：A101 L1（1:96）等 8 份既有匯出（皆 1:96）的 `wmm` 只有 0.0762／0.1270／0.2032／0.3048／0.4572／0.6350／0.8890 mm 七個離散值（＝0.003／0.005／0.008／0.012／0.018／0.025／0.035 英吋），不是連續值。離散且是整數千分之一英吋，**符合「Revit 查線寬表回傳的厚度」而不是「模型長度按比例換算」**；但所有既有匯出比例相同，**無法判斷線寬表是否隨比例改變**，也無法確認這些值就是 1:96 的表值。
 
-**驗證法（0.7.6 實機）**：`tools/run_styles.ps1` 對 A101 L1 跑 `probe_line_weights`（比例 96／50／100／200）與 `export_view_2d`，再跑 `tools/check_line_widths.py export_plan.json probe.json`：匯出檔每一種 `wmm` 都在 `tableMm` 的 1:96 欄找得到（容差 0.002 mm）＝**`wmm` 就是線寬表在該視圖比例下的厚度（已含比例）**；找不到的列出（可能是 hairline、元件覆寫以外的來源、或換算假設不成立）。`analysis.scaleDependent` 回答線寬表是否隨比例改變。實測結果由主線回填（見 `verify_0.7.6.md`）。
+**驗證法（0.7.6 實機）**：`tools/run_styles.ps1` 對 A101 L1 跑 `probe_line_weights`（比例 96／50／100／200）與 `export_view_2d`，再跑 `tools/check_line_widths.py export_plan.json probe.json`：匯出檔每一種 `wmm` 都在 `tableMm` 的 1:96 欄找得到（容差 0.002 mm）。
+
+**實測結果（0.7.6，主線 03:16）**：15111／15111 線命中（0.0762／0.1270／0.2032／0.3048／0.4572／0.6350／0.8890 mm＝筆號 1–7），且線寬表確實隨比例改變（§26.3）。**結論的正確措辭（0.7.7 審查後收斂）**：證明的是「**匯出線寬＝Revit 給該筆號、在該比例下的線寬表值**」（已含比例）；**紙面毫米**（印出來實際幾毫米）另需 PDF 向量線寬或 UI 線寬表對照，本測沒有做；又因 1:96 與 1:100 的表值相同，本測分不出這兩個比例。**筆號核對（0.7.7 補）**：`check_line_widths.py` 另由 `wmm` 反查筆號，與匯出線的 `pen` 欄位比對（見 §7 `pen` 欄位：`pen` 是類別推定、以 `wmm` 為準）。
 
 ### 26.5 暫存剖面自身元素過濾（0.7.5 未生效 → 0.7.6 修正）
 
 0.7.5 實測（sec075，主線 03:01）：`tempViewSelfSkipped` 欄位不存在、`id` 案 `elements[]` 仍有一個多出來的 `cat=Views`／`bic=OST_Viewers`／`type=Building Section`（element id 2492775）。
 
-**根因**（由 `C:\Temp\drawing2d\sec075\id.json` 與 `resp_id.json` 的 `overrideLog` 對照）：`overrideLog` 記 `section.CreateSection 成功 id=2492776`（暫存**視圖**），而 `elements[]` 多出的是 **2492775＝`Viewer` 元素（OST_Viewers）**——剖面線在其他視圖裡是 Viewer 元素，id 比視圖小 1，**不是視圖本身**。0.7.5 只跳過 `view.Id`（2492776），所以沒有任何回呼命中。
+**根因**（由 `C:\Temp\drawing2d\sec075\id.json` 與 `resp_id.json` 的 `overrideLog` 對照）：`overrideLog` 記 `section.CreateSection 成功 id=2492776`（暫存**視圖**），而 `elements[]` 多出的是 **2492775＝`Viewer` 元素（OST_Viewers）**——剖面線在其他視圖裡是 Viewer 元素，**不是視圖本身**（這次剛好比視圖 id 小 1，但那只是巧合、不是規則，所以修法不靠 id 運算）。0.7.5 只跳過 `view.Id`（2492776），所以沒有任何回呼命中。
 
-**修法**：`ViewExporter` 在建暫存視圖前記下全部 `OST_Viewers` 元素，建完後取差集（＝新出現的 Viewer），與暫存視圖 id 一起放進 `DrawingExportContext.SkipSelfElementIds`；`OnElementBegin2D` 命中就回 `Skip`。`overrideLog` 多一行 `tempView.selfSkipIds=…`、`view.tempViewSelfSkipped` 應為 1。來源視圖在其他視圖的剖面線（如 5274）不是新建的，不受影響。**未實機驗證**。
+**修法**：`ViewExporter` 在建暫存視圖前記下全部 `OST_Viewers` 元素，建完後取差集（＝新出現的 Viewer），與暫存視圖 id 一起放進 `DrawingExportContext.SkipSelfElementIds`；`OnElementBegin2D` 命中就回 `Skip`。`overrideLog` 多一行 `tempView.selfSkipIds=…`、`view.tempViewSelfSkipped` 應為 1。來源視圖在其他視圖的剖面線（如 5274）不是新建的，不受影響。
+
+**實測（0.7.6，主線 03:16，sec076 五案）**：`originOk／dirOk／farOk` 全 true；`id` 案 `elements` 5274＝與原視圖（plain）相同個數；`tempViewSelfSkipped`＝1（`plain` 案欄位不存在）；`overrideLog` 有 `tempView.selfSkipIds=…`。
 
 ### 26.6 版本與工具
 
-版本 0.7.6：`ping.version`、`exporter`；`tools/run_probe.ps1`／`run_section_override.ps1` 版本檢查更新。新增 `tools/run_styles.ps1`（跑 `export_styles`＋`probe_line_weights`＋比對）、`tools/check_line_widths.py`。單元測試 99 項（0.7.5 的 90 項＋`LineWeightMathTests` 9 項）。**以上全部尚未實機驗證**；驗證步驟見 `verify_0.7.6.md`。
+版本 0.7.6：`ping.version`、`exporter`；`tools/run_probe.ps1`／`run_section_override.ps1` 版本檢查更新。新增 `tools/run_styles.ps1`（跑 `export_styles`＋`probe_line_weights`＋比對）、`tools/check_line_widths.py`。單元測試 99 項（0.7.5 的 90 項＋`LineWeightMathTests` 9 項）。**已於 2026-12-09 03:16 部署並實機驗證**（結果見 §26.2／26.3／26.4／26.5 與 `verify_0.7.6.md`）；0.7.6 審查（全新 Claude sonnet high）0 阻擋，其待修項由 0.7.7 處理（`StyleExporter` 的 `penNumbersUsed` 濾掉 <1、材料無 `patternId` 不輸出 `surfaceFg／surfaceBg／cutFg／cutBg`、`check_line_widths.py` 的筆號核對與措辭收斂）。
