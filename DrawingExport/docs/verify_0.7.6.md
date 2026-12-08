@@ -56,3 +56,11 @@ pwsh -NoProfile -File DrawingExport\tools\run_section_override.ps1 -ViewId 67768
 - 若 `probe_line_weights` 兩種暫存視圖都沒量到線寬（`ok=false`），把 `kinds[]` 與 `log` 貼回；`export_styles` 不受影響。
 
 - 0.7.6 實測（主線 03:16）：run_styles 全成功；probe_line_weights 64／64 量到、線寬隨比例變（筆號 2–16）、模型未變；check_line_widths 15111／15111 線命中；sec076 五案全對、id 5274 元件（＝原視圖）、tempViewSelfSkipped=1。
+
+## 0.7.6 獨立審查（03:20，全新 Claude sonnet high）：可接受，0 阻擋
+下一版（0.7.7）待修：
+- 中：check_line_widths.py 只驗線寬值是否在表中，未驗筆號對應；export 的 pen 欄位為類別推定、與實測不符（pen=2 有 1173 條是 0.0762）。補「pen 欄位 vs 反查筆號」不一致數，schema 註明 pen 欄位不可信、以 wmm 為準。
+- 中（措辭）：證明的是「匯出線寬＝Revit 給該筆號在該比例的值」，「紙面毫米」需另以 PDF 或 UI 線寬表對照；1:96 與 1:100 線寬相同，本測分不出。
+- 低：StyleExporter penNumbersUsed 濾掉 <1（-1／0）。
+- 低：materials 無 patternId 時不輸出 surfaceFg 等欄位。
+- 低：schema §26.3～26.6 與根 CHANGELOG 0.7.6 條仍寫「未實機驗證」，回填 64/64、15111/15111、tempViewSelfSkipped=1、drafting 視圖不可匯出自動改用 plan；「id＝視圖 id−1」改寫為「建視圖前後 OST_Viewers 差集」。
