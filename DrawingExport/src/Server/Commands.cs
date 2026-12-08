@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.5.0";
+        public const string Version = "0.6.0";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -42,13 +42,14 @@ namespace RevitDrawingExport.Server
                     case "list_sheets": resp.Data = ListSheets(app); break;
                     case "export_view_2d": resp.Data = ExportView2D(app, p); break;
                     case "inspect_elements": resp.Data = InspectElements(app, p); break;
+                    case "export_family_symbols": resp.Data = ExportFamilySymbols(app, p); break;
                     case "export_sheet_2d":
                         // D4 預留：整張圖紙匯出。目前建議做法＝list_sheets 取每個視埠的 viewId，逐一 export_view_2d，
                         // 網頁依 sheetBox 組合。CustomExporter 能否直接對 ViewSheet 執行尚未實測（見 docs/schema.md）。
                         resp.Error = "export_sheet_2d 尚未實作（D4）。請用 list_sheets 取視埠，逐一 export_view_2d。";
                         return resp;
                     default:
-                        resp.Error = "未知指令：" + req.CommandName + "（可用：ping, list_sheets, export_view_2d, inspect_elements）";
+                        resp.Error = "未知指令：" + req.CommandName + "（可用：ping, list_sheets, export_view_2d, inspect_elements, export_family_symbols）";
                         return resp;
                 }
                 resp.Success = true;
@@ -179,6 +180,33 @@ namespace RevitDrawingExport.Server
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             File.WriteAllText(outPath, Newtonsoft.Json.JsonConvert.SerializeObject(result, Newtonsoft.Json.Formatting.Indented), new System.Text.UTF8Encoding(false));
             return new { outPath, bytes = new FileInfo(outPath).Length, elements = ids.Count };
+        }
+
+        /// <summary>
+        /// 0.6.0 唯讀：viewId（或 viewUniqueId，平面視圖）＋ outPath（絕對路徑 .json；另寫 &lt;stem&gt;_symbols.json／&lt;stem&gt;_instances.json）；
+        /// 選用 categories（字串陣列，類別名或 BuiltInCategory 名）、includeLinks（預設 true）、includeHiddenSubcategories（預設 false）、tolMm（預設 1）。
+        /// </summary>
+        private static object ExportFamilySymbols(UIApplication app, JObject p)
+        {
+            var doc = RequireDoc(app);
+            var view = ResolveView(doc, p);
+            string outPath = (string)p["outPath"];
+            if (string.IsNullOrWhiteSpace(outPath)) throw new ArgumentException("需要 outPath");
+            if (!Path.IsPathRooted(outPath)) throw new ArgumentException("outPath 必須是絕對路徑");
+            if (!outPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("outPath 副檔名必須是 .json");
+            var opt = new SymbolExportOptions();
+            JToken t;
+            if (p.TryGetValue("categories", out t) && t.Type != JTokenType.Null)
+            {
+                opt.Categories = new HashSet<string>();
+                if (t is JArray ca) { foreach (var c in ca) opt.Categories.Add(c.Value<string>().Trim().ToLowerInvariant()); }
+                else opt.Categories.Add(t.Value<string>().Trim().ToLowerInvariant());
+                if (opt.Categories.Count == 0) opt.Categories = null;
+            }
+            if (p.TryGetValue("includeLinks", out t) && t.Type != JTokenType.Null) opt.IncludeLinks = t.Value<bool>();
+            if (p.TryGetValue("includeHiddenSubcategories", out t) && t.Type != JTokenType.Null) opt.IncludeHiddenSubcategories = t.Value<bool>();
+            if (p.TryGetValue("tolMm", out t) && t.Type != JTokenType.Null) opt.TolMm = t.Value<double>();
+            return SymbolExporter.Export(doc, view, opt, outPath);
         }
 
         private static object ExportView2D(UIApplication app, JObject p)

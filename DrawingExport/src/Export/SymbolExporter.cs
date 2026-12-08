@@ -1,0 +1,587 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Autodesk.Revit.DB;
+using Newtonsoft.Json;
+using RevitDrawingExport.Core;
+
+namespace RevitDrawingExport.Export
+{
+    public sealed class SymbolExportOptions
+    {
+        /// <summary>類別名稱或 BuiltInCategory 名（不分大小寫）；null／空＝視圖內所有模型類別的 FamilyInstance。</summary>
+        public HashSet<string> Categories;
+        public bool IncludeLinks = true;
+        /// <summary>true＝連視圖 V/G 已隱藏的子類別的線也輸出（預設 false，丟棄並計數）。</summary>
+        public bool IncludeHiddenSubcategories;
+        /// <summary>同型實例符號一致、貼回吻合度的容差（毫米）。</summary>
+        public double TolMm = 1.0;
+    }
+
+    /// <summary>
+    /// 0.6.0：export_family_symbols（唯讀）。直接由 Revit 取每個 FamilyInstance 在「該平面視圖」下的符號曲線，不經匯出圖面反算：
+    ///   Options{View=view, ComputeReferences=false} → get_Geometry → 遞迴展開 GeometryInstance。
+    ///   GetSymbolGeometry()＝族群本地座標的符號（主要輸出）；GetInstanceGeometry()＝實際畫在模型座標的線（用來驗證與算 fit）。
+    /// 兩者的差異（線數、貼回偏差）逐實例記錄在完整檔的 instances[].symbolVsInstance。
+    /// 翻轉：由 FamilyInstance.GetTotalTransform（貼回基底）與 GeometryInstance.Transform（Revit 實際用的變換）的平面線性部分推導，
+    ///   不看 Mirrored／HandFlipped／FacingFlipped 旗標（它們與實際翻轉不一一對應，旗標僅資訊用）。
+    /// 輸出三個檔：完整診斷檔（outPath，英呎）＋ 網頁資料包 &lt;stem&gt;_symbols.json／&lt;stem&gt;_instances.json（公尺，格式同 kunyufixr SCHEMA）。
+    /// 不開交易、不改模型。
+    /// </summary>
+    public static class SymbolExporter
+    {
+        private const double FtToM = 0.3048;
+        private const double MmPerFt = 304.8;
+
+        private sealed class StyleRec
+        {
+            public string Cat, Sub, GsType, Color, PatName;
+            public int Pen = -1;
+            public long Pat = -1;
+            public bool Hidden;
+        }
+
+        private sealed class RawCurve
+        {
+            public List<XYZ> Pts;
+            public ElementId StyleId;
+            public string Kind;
+            public bool Direct; // 頂層直接的曲線（非來自 GeometryInstance）
+        }
+
+        private sealed class LineRec
+        {
+            public List<P2> Pts;
+            public string Kind, Cat, Sub, GsType, Color, PatName, Src;
+            public int Pen = -1;
+            public long Pat = -1;
+        }
+
+        private sealed class Counters { public int Nested, Solids, Meshes, Points; }
+
+        private sealed class InstRec
+        {
+            public long Id; public string Uid, Category, Bic, TypeUid, Family, TypeName; public long TypeId;
+            public bool FacingFlipped, HandFlipped, Mirrored; public long HostId = -1;
+            public Vec3 Origin, BX, BY, BZ; public Vec3 GOrigin, GBX, GBY, GBZ; public bool HasGi; public int GiCount;
+            public double Det, GDet;
+            public List<LineRec> Sym = new List<LineRec>();
+            public List<List<P2>> SymPts = new List<List<P2>>();
+            public List<List<P2>> InstPts = new List<List<P2>>();
+            public int NestedInstances, Solids;
+            public int DroppedHidden;
+            public string Flip; public bool FlipOk;
+            public double OwnFit = -1, TypeFit = -1, MaxDev = -1;
+            public Dictionary<string, double> FlipFits = new Dictionary<string, double>();
+            public string BestFlipByFit;
+            public int Variant;
+            public string Skip;
+            public long LinkId = -1; public string LinkUid, LinkName;
+            public double ZOrigin;
+        }
+
+        public static object Export(Document doc, View view, SymbolExportOptions opt, string outPath)
+        {
+            if (!(view is ViewPlan))
+                throw new ArgumentException("export_family_symbols 只支援平面視圖（FloorPlan／CeilingPlan／EngineeringPlan／AreaPlan），這個是 " + view.ViewType);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            double tol = opt.TolMm / MmPerFt;
+            var warnings = new List<string>();
+            var patterns = new Dictionary<long, object>();
+            var styleCache = new Dictionary<string, StyleRec>();
+            var recs = new List<InstRec>();
+            var skipCounts = new Dictionary<string, int>();
+            Action<string> skipped = k => { int c; skipCounts.TryGetValue(k, out c); skipCounts[k] = c + 1; };
+
+            // ---------------- 主模型 ----------------
+            var hostOpt = new Options { View = view, ComputeReferences = false, IncludeNonVisibleObjects = false };
+            foreach (var fi in CollectInstances(doc, view.Id, opt, skipped))
+                ReadInstance(doc, view, fi, null, hostOpt, true, opt, styleCache, patterns, recs, skipped, warnings);
+
+            // ---------------- 連結模型 ----------------
+            var linkNotes = new List<object>();
+            if (opt.IncludeLinks)
+            {
+                List<RevitLinkInstance> lis;
+                try { lis = new FilteredElementCollector(doc, view.Id).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>().ToList(); }
+                catch (Exception ex) { lis = new List<RevitLinkInstance>(); warnings.Add("連結收集失敗：" + ex.Message); }
+                foreach (var li in lis)
+                {
+                    Document ldoc = null;
+                    try { ldoc = li.GetLinkDocument(); } catch { }
+                    if (ldoc == null) { linkNotes.Add(new { id = li.Id.Value, name = li.Name, note = "未載入" }); continue; }
+                    string how; View lv = PickLinkedView(doc, view, li, ldoc, out how);
+                    if (lv == null) { linkNotes.Add(new { id = li.Id.Value, name = li.Name, note = "找不到可用的連結視圖：" + how }); continue; }
+                    int before = recs.Count;
+                    try
+                    {
+                        Transform lxf = li.GetTotalTransform();
+                        var lopt = new Options { View = lv, ComputeReferences = false, IncludeNonVisibleObjects = false };
+                        foreach (var fi in CollectInstances(ldoc, lv.Id, opt, skipped))
+                            ReadInstance(ldoc, view, fi, li, lopt, false, opt, styleCache, patterns, recs, skipped, warnings, lxf);
+                        linkNotes.Add(new { id = li.Id.Value, name = li.Name, linkedView = lv.Name, viewSource = how, instances = recs.Count - before });
+                    }
+                    catch (Exception ex)
+                    {
+                        linkNotes.Add(new { id = li.Id.Value, name = li.Name, linkedView = lv.Name, viewSource = how, error = ex.GetType().Name + ": " + ex.Message });
+                    }
+                }
+            }
+
+            // ---------------- 同型分群、翻轉、貼回吻合度 ----------------
+            var byType = new Dictionary<string, List<InstRec>>();
+            foreach (var r in recs.Where(x => x.Skip == null))
+            {
+                List<InstRec> l;
+                if (!byType.TryGetValue(r.TypeUid, out l)) byType[r.TypeUid] = l = new List<InstRec>();
+                l.Add(r);
+            }
+            var typeOut = new List<object>();
+            var packTypes = new List<object>();
+            foreach (var kv in byType)
+            {
+                var list = kv.Value;
+                int[] sizes;
+                var cl = SymbolMath.Cluster(list.Select(x => x.SymPts).ToList(), tol, out sizes);
+                for (int i = 0; i < list.Count; i++) list[i].Variant = cl[i];
+                var primary = list[Array.IndexOf(cl, 0)];
+                var first = list[0];
+                double consistency = Math.Round((double)sizes[0] / list.Count, 4);
+                var lines = primary.Sym;
+                typeOut.Add(new
+                {
+                    typeUniqueId = kv.Key, typeId = first.TypeId, familyName = first.Family, typeName = first.TypeName, category = first.Category,
+                    instances = list.Count, consistentInstances = sizes[0], consistency,
+                    variants = sizes.Select((n, idx) => new { index = idx, instances = n, lineCount = list[Array.IndexOf(cl, idx)].Sym.Count }).ToList(),
+                    referenceElementId = primary.Id,
+                    lines = lines.Select(l => LineJson(l, 1.0)).ToList(),
+                });
+                packTypes.Add(new
+                {
+                    typeUniqueId = kv.Key, familyName = first.Family, typeName = first.TypeName, category = first.Category,
+                    instances = list.Count, consistentInstances = sizes[0], consistency, source = "geometry",
+                    lines = lines.Select(l => LineJson(l, FtToM)).ToList(),
+                });
+                // 貼回吻合度：用「該型主符號」貼到每個實例（網頁實際會做的事）
+                foreach (var r in list)
+                {
+                    if (r.InstPts.Count == 0) continue;
+                    var placed = SymbolMath.Place(primary.SymPts, r.Origin, r.BX, r.BY, r.Flip);
+                    r.TypeFit = Math.Round(SymbolMath.Fit(r.InstPts, placed, tol), 4);
+                }
+            }
+
+            // ---------------- 輸出 ----------------
+            var instOut = new List<object>();
+            var packInst = new List<object>();
+            var catStats = new Dictionary<string, int[]>(); // [實例, 有 fit, fit>=0.9, 線數不同, 翻轉旗標 true]
+            foreach (var r in recs)
+            {
+                if (r.Skip != null)
+                {
+                    instOut.Add(new { id = r.Id, uid = r.Uid, category = r.Category, type = r.TypeUid, skipped = r.Skip });
+                    continue;
+                }
+                int[] cs;
+                if (!catStats.TryGetValue(r.Category ?? "", out cs)) catStats[r.Category ?? ""] = cs = new int[5];
+                cs[0]++;
+                if (r.TypeFit >= 0) { cs[1]++; if (r.TypeFit >= 0.9) cs[2]++; }
+                if (r.SymPts.Count != r.InstPts.Count) cs[3]++;
+                if (r.Flip != null) cs[4]++;
+                instOut.Add(new
+                {
+                    id = r.Id, uid = r.Uid, category = r.Category, type = r.TypeUid, variant = r.Variant,
+                    origin = new[] { r.Origin.X, r.Origin.Y, r.Origin.Z }, basisX = Arr(r.BX), basisY = Arr(r.BY), basisZ = Arr(r.BZ),
+                    giOrigin = r.HasGi ? Arr(r.GOrigin) : null, giBasisX = r.HasGi ? Arr(r.GBX) : null, giBasisY = r.HasGi ? Arr(r.GBY) : null, giBasisZ = r.HasGi ? Arr(r.GBZ) : null,
+                    det = Math.Round(r.Det, 6), giDet = r.HasGi ? (double?)Math.Round(r.GDet, 6) : null,
+                    mirrored = r.Mirrored, facingFlipped = r.FacingFlipped, handFlipped = r.HandFlipped,
+                    flip = r.Flip, flipDerived = r.FlipOk, flipFitByGeometry = r.BestFlipByFit,
+                    flipFits = r.FlipFits.ToDictionary(k => k.Key, k => Math.Round(k.Value, 4)),
+                    symbolVsInstance = new { symbolCurves = r.SymPts.Count, instanceCurves = r.InstPts.Count, ownFit = Math.Round(r.OwnFit, 4), maxDevFt = Math.Round(r.MaxDev, 5), typeFit = r.TypeFit },
+                    droppedHiddenLines = r.DroppedHidden, nestedInstances = r.NestedInstances, giCount = r.GiCount,
+                    link = r.LinkId > 0 ? new { id = r.LinkId, uid = r.LinkUid, name = r.LinkName } : null,
+                });
+                packInst.Add(new
+                {
+                    uid = r.Uid, id = r.Id, category = r.Category, type = r.TypeUid,
+                    origin = new[] { r.Origin.X * FtToM, r.Origin.Y * FtToM, r.Origin.Z * FtToM },
+                    basisX = Arr(r.BX), basisY = Arr(r.BY), basisZ = Arr(r.BZ),
+                    mirrored = r.Mirrored, facingFlipped = r.FacingFlipped, handFlipped = r.HandFlipped,
+                    flip = r.Flip, fit = r.TypeFit >= 0 ? (double?)r.TypeFit : null, det = Math.Round(r.Det, 6),
+                    variant = r.Variant, source = "geometry",
+                    linkUid = r.LinkUid,
+                });
+            }
+
+            var info = new
+            {
+                id = view.Id.Value, uniqueId = view.UniqueId, name = view.Name, viewType = view.ViewType.ToString(), scale = SafeScale(view),
+                origin = Arr(new Vec3(view.Origin.X, view.Origin.Y, view.Origin.Z)),
+            };
+            var patObj = patterns;
+            var stats = new
+            {
+                instancesRead = recs.Count,
+                instancesUsed = recs.Count(x => x.Skip == null),
+                types = byType.Count,
+                skippedReasons = skipCounts,
+                droppedHiddenLines = recs.Sum(x => x.DroppedHidden),
+                byCategory = catStats.ToDictionary(k => k.Key, k => new { instances = k.Value[0], withFit = k.Value[1], fitGe90 = k.Value[2], curveCountDiffersFromInstanceGeometry = k.Value[3], flipped = k.Value[4] }),
+                flipDerivedFailed = recs.Count(x => x.Skip == null && !x.FlipOk && x.HasGi),
+                flipDisagreesWithGeometry = recs.Count(x => x.Skip == null && x.HasGi && x.BestFlipByFit != null && (x.Flip ?? "none") != x.BestFlipByFit && x.FlipFits.Count > 0 && FlipFitTop(x) > 0),
+                links = linkNotes,
+                elapsedMs = sw.ElapsedMilliseconds,
+            };
+
+            var exporter = "RevitDrawingExport " + Server.CommandRouter.Version;
+            var full = new
+            {
+                schema = "revit-family-symbols-direct", version = 1, units = "feet", exporter,
+                exportedAtUtc = DateTime.UtcNow.ToString("o"), view = info,
+                options = new { categories = opt.Categories == null ? null : opt.Categories.ToArray(), opt.IncludeLinks, opt.IncludeHiddenSubcategories, tolMm = opt.TolMm },
+                linePatterns = patObj, stats, warnings, symbols = typeOut, instances = instOut,
+            };
+            var pack1 = new
+            {
+                schema = "drawing2d-symbols", version = 1, units = "m",
+                source = new { exporter, source = "geometry", view = info, tolMm = opt.TolMm, note = "直接取自 Revit 族群幾何（GetSymbolGeometry），非匯出圖面反算；線只有筆號 pen 與顏色，沒有逐線 w／wmm（拿不到）" },
+                linePatterns = patObj, types = packTypes,
+            };
+            var pack2 = new { schema = "drawing2d-symbol-instances", version = 1, units = "m", instances = packInst };
+
+            string symPath = null, instPath = null; long bytes = 0;
+            if (!string.IsNullOrWhiteSpace(outPath))
+            {
+                var dir = Path.GetDirectoryName(outPath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                string stem = Path.Combine(dir ?? "", Path.GetFileNameWithoutExtension(outPath));
+                symPath = stem + "_symbols.json"; instPath = stem + "_instances.json";
+                Write(outPath, full); Write(symPath, pack1); Write(instPath, pack2);
+                bytes = new FileInfo(outPath).Length;
+            }
+            sw.Stop();
+            return new
+            {
+                outPath, symbolsPath = symPath, instancesPath = instPath, bytes,
+                view = info, stats, warnings,
+            };
+        }
+
+        private static double FlipFitTop(InstRec r) { return r.FlipFits.Count == 0 ? 0 : r.FlipFits.Values.Max(); }
+
+        private static void Write(string path, object o)
+        {
+            using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write))
+            using (var w = new StreamWriter(fs, new UTF8Encoding(false)))
+            {
+                var ser = new JsonSerializer { Formatting = Formatting.None, NullValueHandling = NullValueHandling.Ignore };
+                ser.Serialize(w, o);
+            }
+        }
+
+        private static object LineJson(LineRec l, double scale)
+        {
+            var p = new double[l.Pts.Count * 2];
+            for (int i = 0; i < l.Pts.Count; i++) { p[2 * i] = Math.Round(l.Pts[i].X * scale, 7); p[2 * i + 1] = Math.Round(l.Pts[i].Y * scale, 7); }
+            return new
+            {
+                p, cls = "symbol", kind = l.Kind, cat = l.Cat, sub = l.Sub, gsType = l.GsType,
+                pen = l.Pen >= 0 ? (int?)l.Pen : null, c = l.Color, pat = l.Pat > 0 ? (long?)l.Pat : null, patName = l.PatName, src = l.Src,
+            };
+        }
+
+        private static double[] Arr(Vec3 v) { return new[] { Math.Round(v.X, 9), Math.Round(v.Y, 9), Math.Round(v.Z, 9) }; }
+        private static int SafeScale(View v) { try { return v.Scale; } catch { return 0; } }
+
+        // ---------------------------------------------------------------- 收集
+        private static IEnumerable<FamilyInstance> CollectInstances(Document d, ElementId viewId, SymbolExportOptions opt, Action<string> skipped)
+        {
+            var col = new FilteredElementCollector(d, viewId).OfClass(typeof(FamilyInstance)).WhereElementIsNotElementType();
+            foreach (var e in col)
+            {
+                var fi = e as FamilyInstance;
+                if (fi == null || fi.Symbol == null) continue;
+                var cat = fi.Category;
+                if (cat == null) { skipped("noCategory"); continue; }
+                try { if (fi.OwnerViewId != null && fi.OwnerViewId.Value > 0) { skipped("viewSpecific"); continue; } } catch { }
+                if (cat.CategoryType != CategoryType.Model) { skipped("annotationCategory"); continue; }
+                if (opt.Categories != null && opt.Categories.Count > 0)
+                {
+                    string bic = null;
+                    try { bic = cat.BuiltInCategory.ToString(); } catch { }
+                    if (!opt.Categories.Contains(cat.Name.ToLowerInvariant()) && (bic == null || !opt.Categories.Contains(bic.ToLowerInvariant())))
+                    { skipped("categoryFilter"); continue; }
+                }
+                try { if (fi.SuperComponent != null) { skipped("subComponent"); continue; } } catch { }
+                yield return fi;
+            }
+        }
+
+        /// <summary>連結視圖：優先用主視圖的 GetLinkOverrides（ByLinkView）；沒有則找連結文件內標高最接近的平面視圖（啟發式，how 會標明）。</summary>
+        private static View PickLinkedView(Document host, View hostView, RevitLinkInstance li, Document ldoc, out string how)
+        {
+            how = null;
+            try
+            {
+                var gs = hostView.GetLinkOverrides(li.Id) ?? hostView.GetLinkOverrides(li.GetTypeId());
+                if (gs != null && gs.LinkedViewId != null && gs.LinkedViewId.Value > 0)
+                {
+                    var v = ldoc.GetElement(gs.LinkedViewId) as View;
+                    if (v != null) { how = "linkOverride"; return v; }
+                }
+            }
+            catch (Exception ex) { how = "GetLinkOverrides 失敗：" + ex.Message; }
+            try
+            {
+                double hostZ = double.NaN;
+                var vp = hostView as ViewPlan;
+                if (vp != null && vp.GenLevel != null) hostZ = vp.GenLevel.ProjectElevation;
+                if (double.IsNaN(hostZ)) { how = (how ?? "") + " 主視圖沒有 GenLevel"; return null; }
+                var lxf = li.GetTotalTransform();
+                View best = null; double bestD = double.MaxValue;
+                foreach (var v in new FilteredElementCollector(ldoc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>())
+                {
+                    if (v.IsTemplate || v.ViewType != ViewType.FloorPlan) continue;
+                    try { if (v.GetPrimaryViewId() != null && v.GetPrimaryViewId().Value > 0) continue; } catch { }
+                    if (v.GenLevel == null) continue;
+                    double z = lxf.OfPoint(new XYZ(0, 0, v.GenLevel.ProjectElevation)).Z;
+                    double dz = Math.Abs(z - hostZ);
+                    if (dz < bestD) { bestD = dz; best = v; }
+                }
+                if (best != null) { how = "heuristic:nearestLevel(dz=" + bestD.ToString("0.###", CultureInfo.InvariantCulture) + "ft)"; return best; }
+            }
+            catch (Exception ex) { how = (how ?? "") + " 找連結視圖失敗：" + ex.Message; }
+            return null;
+        }
+
+        // ---------------------------------------------------------------- 單一實例
+        private static void ReadInstance(Document d, View hostView, FamilyInstance fi, RevitLinkInstance li, Options gopt, bool isHost,
+            SymbolExportOptions opt, Dictionary<string, StyleRec> styleCache, Dictionary<long, object> patterns,
+            List<InstRec> recs, Action<string> skipped, List<string> warnings, Transform linkXf = null)
+        {
+            var r = new InstRec
+            {
+                Id = fi.Id.Value, Uid = fi.UniqueId, Category = fi.Category != null ? fi.Category.Name : null,
+                TypeUid = fi.Symbol.UniqueId, TypeId = fi.Symbol.Id.Value,
+                Family = fi.Symbol.Family != null ? fi.Symbol.Family.Name : fi.Symbol.FamilyName, TypeName = fi.Symbol.Name,
+                FacingFlipped = fi.FacingFlipped, HandFlipped = fi.HandFlipped, Mirrored = fi.Mirrored,
+            };
+            try { if (fi.Category != null) r.Bic = fi.Category.BuiltInCategory.ToString(); } catch { }
+            try { if (fi.Host != null) r.HostId = fi.Host.Id.Value; } catch { }
+            if (li != null) { r.LinkId = li.Id.Value; r.LinkUid = li.UniqueId; r.LinkName = li.Name; }
+            // 連結元件的 UniqueId 只在連結文件內唯一：與 export_view_2d 一致，不另行合成，link 欄位另外標示
+            try
+            {
+                Transform tot = fi.GetTotalTransform();
+                if (linkXf != null) tot = linkXf.Multiply(tot);
+                r.Origin = V(tot.Origin); r.BX = V(tot.BasisX); r.BY = V(tot.BasisY); r.BZ = V(tot.BasisZ);
+                r.Det = SymbolMath.Det3(r.BX, r.BY, r.BZ);
+                r.ZOrigin = tot.Origin.Z;
+
+                if (Math.Abs(r.BX.Z) > 1e-6 || Math.Abs(r.BY.Z) > 1e-6) { r.Skip = "nonVertical"; recs.Add(r); return; }
+
+                GeometryElement ge = fi.get_Geometry(gopt);
+                if (ge == null) { r.Skip = "noGeometry"; recs.Add(r); return; }
+
+                // --- 符號（族群本地座標）與實際畫出的線（模型座標） ---
+                var symRaw = new List<RawCurve>(); var instRaw = new List<RawCurve>();
+                var cs = new Counters(); var ci = new Counters();
+                Transform giXf = null; int giCount = 0;
+                foreach (var go in ge)
+                {
+                    var gi = go as GeometryInstance;
+                    if (gi != null)
+                    {
+                        giCount++;
+                        if (giXf == null) giXf = gi.Transform;
+                        Walk(gi.GetSymbolGeometry(), 1, symRaw, cs, false);
+                        Walk(gi.GetInstanceGeometry(), 1, instRaw, ci, false);
+                    }
+                    else
+                    {
+                        Walk2(go, symRaw, cs, true);
+                        Walk2(go, instRaw, ci, true);
+                    }
+                }
+                r.GiCount = giCount; r.NestedInstances = cs.Nested; r.Solids = cs.Solids;
+                if (giXf != null)
+                {
+                    Transform g = linkXf != null ? linkXf.Multiply(giXf) : giXf;
+                    r.HasGi = true; r.GOrigin = V(g.Origin); r.GBX = V(g.BasisX); r.GBY = V(g.BasisY); r.GBZ = V(g.BasisZ);
+                    r.GDet = SymbolMath.Det3(r.GBX, r.GBY, r.GBZ);
+                    bool ok; r.Flip = SymbolMath.DeriveFlip(r.BX, r.BY, r.GBX, r.GBY, out ok); r.FlipOk = ok;
+                }
+
+                Transform inv = null;
+                Transform totForInv = fi.GetTotalTransform();
+                try { inv = totForInv.Inverse; } catch { }
+                foreach (var c in symRaw)
+                {
+                    var pts = new List<P2>(c.Pts.Count);
+                    foreach (var p in c.Pts)
+                    {
+                        XYZ q = p;
+                        if (c.Direct)
+                        {
+                            // 頂層直接曲線在 GetInstanceGeometry 之外，視為模型座標（連結為連結文件座標），以 GetTotalTransform 反推本地
+                            if (inv == null) { q = null; break; }
+                            q = inv.OfPoint(p);
+                        }
+                        pts.Add(new P2(q.X, q.Y));
+                    }
+                    if (pts.Count < 2) continue;
+                    var st = ResolveStyle(d, hostView, c.StyleId, isHost, styleCache, patterns);
+                    if (st.Hidden && !opt.IncludeHiddenSubcategories) { r.DroppedHidden++; continue; }
+                    r.Sym.Add(new LineRec
+                    {
+                        Pts = pts, Kind = c.Kind, Cat = st.Cat, Sub = st.Sub, GsType = st.GsType, Color = st.Color, PatName = st.PatName,
+                        Pen = st.Pen, Pat = st.Pat, Src = c.Direct ? "direct" : "symbolGeometry",
+                    });
+                    r.SymPts.Add(pts);
+                }
+                foreach (var c in instRaw)
+                {
+                    var pts = new List<P2>(c.Pts.Count);
+                    foreach (var p in c.Pts)
+                    {
+                        XYZ q = linkXf != null ? linkXf.OfPoint(p) : p;
+                        pts.Add(new P2(q.X, q.Y));
+                    }
+                    if (pts.Count < 2) continue;
+                    var st = ResolveStyle(d, hostView, c.StyleId, isHost, styleCache, patterns);
+                    if (st.Hidden && !opt.IncludeHiddenSubcategories) continue;
+                    r.InstPts.Add(pts);
+                }
+                if (r.SymPts.Count == 0) { r.Skip = "noCurves"; recs.Add(r); return; }
+
+                // --- 吻合度：以各種翻轉把本實例自己的符號貼回，對實際畫出的線 ---
+                double tol = opt.TolMm / MmPerFt;
+                if (r.InstPts.Count > 0)
+                {
+                    foreach (var f in new string[] { null, "x", "y", "xy" })
+                    {
+                        var placed = SymbolMath.Place(r.SymPts, r.Origin, r.BX, r.BY, f);
+                        r.FlipFits[f ?? "none"] = SymbolMath.Fit(r.InstPts, placed, tol);
+                    }
+                    r.BestFlipByFit = r.FlipFits.OrderByDescending(k => k.Value).First().Key;
+                    var own = SymbolMath.Place(r.SymPts, r.Origin, r.BX, r.BY, r.Flip);
+                    r.OwnFit = SymbolMath.Fit(r.InstPts, own, tol);
+                    r.MaxDev = SymbolMath.MaxDeviation(own, r.InstPts);
+                }
+                recs.Add(r);
+            }
+            catch (Exception ex)
+            {
+                r.Skip = "error:" + ex.GetType().Name + ":" + ex.Message;
+                recs.Add(r);
+                if (warnings.Count < 20) warnings.Add("實例 " + r.Id + " 讀取失敗：" + ex.GetType().Name + " " + ex.Message);
+            }
+        }
+
+        private static Vec3 V(XYZ p) { return new Vec3(p.X, p.Y, p.Z); }
+
+        // ---------------------------------------------------------------- 幾何遞迴
+        /// <summary>展開 GeometryElement 內的曲線；巢狀 GeometryInstance 以 GetInstanceGeometry() 展開（座標落在其父層座標系）。</summary>
+        private static void Walk(GeometryElement ge, int depth, List<RawCurve> res, Counters c, bool direct)
+        {
+            if (ge == null || depth > 6) return;
+            foreach (var go in ge)
+            {
+                var gi = go as GeometryInstance;
+                if (gi != null) { c.Nested++; Walk(gi.GetInstanceGeometry(), depth + 1, res, c, direct); }
+                else Walk2(go, res, c, direct);
+            }
+        }
+
+        private static void Walk2(GeometryObject go, List<RawCurve> res, Counters c, bool direct)
+        {
+            var curve = go as Curve;
+            if (curve != null)
+            {
+                if (!curve.IsBound) return;
+                IList<XYZ> pts;
+                try { pts = curve.Tessellate(); } catch { return; }
+                res.Add(new RawCurve { Pts = pts.ToList(), StyleId = curve.GraphicsStyleId, Kind = curve.GetType().Name, Direct = direct });
+                return;
+            }
+            var pl = go as PolyLine;
+            if (pl != null)
+            {
+                res.Add(new RawCurve { Pts = pl.GetCoordinates().ToList(), StyleId = pl.GraphicsStyleId, Kind = "PolyLine", Direct = direct });
+                return;
+            }
+            if (go is Solid) c.Solids++;
+            else if (go is Mesh) c.Meshes++;
+            else if (go is Autodesk.Revit.DB.Point) c.Points++;
+        }
+
+        // ---------------------------------------------------------------- 樣式
+        private static string Hex(Color c)
+        {
+            try { return c != null && c.IsValid ? "#" + c.Red.ToString("x2") + c.Green.ToString("x2") + c.Blue.ToString("x2") : null; } catch { return null; }
+        }
+
+        private static StyleRec ResolveStyle(Document d, View hostView, ElementId styleId, bool isHost, Dictionary<string, StyleRec> cache, Dictionary<long, object> patterns)
+        {
+            long sid = styleId != null ? styleId.Value : -1;
+            string key = d.GetHashCode() + ":" + sid;
+            StyleRec s;
+            if (cache.TryGetValue(key, out s)) return s;
+            s = new StyleRec { Cat = "(none)" };
+            try
+            {
+                var gs = sid > 0 ? d.GetElement(styleId) as GraphicsStyle : null;
+                if (gs != null)
+                {
+                    var cat = gs.GraphicsStyleCategory;
+                    var type = gs.GraphicsStyleType;
+                    s.GsType = type.ToString();
+                    if (cat != null)
+                    {
+                        var parent = cat.Parent;
+                        s.Cat = parent != null ? parent.Name : cat.Name;
+                        s.Sub = parent != null ? cat.Name : null;
+                        try { var w = cat.GetLineWeight(type); if (w.HasValue) s.Pen = w.Value; } catch { }
+                        s.Color = Hex(cat.LineColor);
+                        try
+                        {
+                            var pid = cat.GetLinePatternId(type);
+                            if (pid != null && pid.Value > 0)
+                            {
+                                s.Pat = pid.Value;
+                                NotePattern(d, pid, patterns, s);
+                            }
+                        }
+                        catch { }
+                        // 視圖 V/G 對子類別的隱藏只對主模型有意義（連結文件的類別 id 與主視圖無關）
+                        if (isHost) { try { s.Hidden = hostView.GetCategoryHidden(cat.Id); } catch { } }
+                    }
+                }
+            }
+            catch { }
+            cache[key] = s;
+            return s;
+        }
+
+        private static void NotePattern(Document d, ElementId pid, Dictionary<long, object> patterns, StyleRec s)
+        {
+            var el = d.GetElement(pid) as LinePatternElement;
+            if (el == null) return;
+            var lp = el.GetLinePattern();
+            s.PatName = lp.Name;
+            if (patterns.ContainsKey(pid.Value)) return;
+            var segs = new List<PatternSegment>(); var raw = new List<string>();
+            foreach (var g in lp.GetSegments())
+            {
+                SegType t = g.Type == LinePatternSegmentType.Space ? SegType.Space : g.Type == LinePatternSegmentType.Dot ? SegType.Dot : SegType.Dash;
+                segs.Add(new PatternSegment(t, g.Length));
+                raw.Add(g.Type + ":" + g.Length.ToString("0.#######", CultureInfo.InvariantCulture));
+            }
+            var dash = LinePatternMath.ToDashArray(segs);
+            patterns[pid.Value] = new { name = lp.Name, raw, dash, dashMm = dash.Select(x => Math.Round(x * MmPerFt, 4)).ToArray(), solid = dash.Length == 0, doc = d.Title };
+        }
+    }
+}

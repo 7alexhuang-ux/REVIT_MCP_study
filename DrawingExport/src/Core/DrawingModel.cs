@@ -342,7 +342,7 @@ namespace RevitDrawingExport.Core
         public List<PlanRegionRec> PlanRegions = new List<PlanRegionRec>();
         public List<LinkRec> Links = new List<LinkRec>();
         public ExportStats Stats = new ExportStats();
-        public string Exporter = "RevitDrawingExport 0.5.0";
+        public string Exporter = "RevitDrawingExport 0.6.0";
         public string RevitVersion;
         public string ExportedAtUtc;
     }

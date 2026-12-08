@@ -9,6 +9,8 @@
 
 > 外掛版本 **0.5.0**（2026-12-08，已建置、**尚未部署**）：①修正 §16 覆寫路徑——0.4 在交易外呼叫 `doc.Regenerate()`，實機丟 `InvalidOperationException: Modification of the document is forbidden`，所有 `viewRange`／`section` 覆寫匯出都失敗（TransactionGroup 有撤銷，模型未改）；②主模型 `planRegions[]` 改為全文件收集、以 `OwnerViewId` 篩（0.4 以前用 `FilteredElementCollector(doc, viewId)`，只回傳視圖中**可見**的元件，Plan Region 類別被隱藏時收不到），新增 `planRegions[].hiddenInView`；③新增唯讀指令 `inspect_elements`（§18）。`version` 仍為 1。
 
+> 外掛版本 **0.6.0**（2026-12-09，已建置、**尚未部署**）：新增唯讀指令 `export_family_symbols`（§19）——由 Revit 直接取每個 FamilyInstance 在平面視圖的符號曲線與翻轉，不再從匯出圖面反算；新增 `tools/compare_symbols.py`、`tools/run_family_symbols.ps1`。`export_view_2d` 的 JSON 沒有變動，`version` 仍為 1。
+
 ## 1. 用途與兩種來源
 
 同一個 JSON 格式有兩個產生者，`compare.py` 可以把兩份互相比：
@@ -210,6 +212,7 @@ API 查證（Revit 2024，`Nice3point.Revit.Api.RevitAPI 2024.0.0` 的 `RevitAPI
 | `list_sheets` | — | `{document, count, sheets:[{sheetNumber, name, uniqueId, id, isPlaceholder, viewports:[{viewportId, viewId, viewUniqueId, viewName, viewType, scale, sheetBox:{center,min,max}}]}]}` |
 | `export_view_2d` | `viewId`（long）或 `viewUniqueId`；`outPath`（絕對路徑，.json）；選用 `selfTessellate`、`arcTolerance`、`includeGeometricObjects`、`includeAnnotations`、`includePatternLines`、`includeFaces`、`forceDisplayStyle`（`Wireframe`／`HLR`…）；選用覆寫 `viewRange`、`section`（見 §16） | `{outPath, bytes, schemaVersion, view, elements, polylines, segments, texts, fills, faceEdges, errors, depthSpanFeet, linesByCategory, linesByClass, callbacks, errorSamples, warnings, usedTempView, overrideLog, viewRange, sectionBox, fillPatterns, planRegions, planRegionsFromLinks, links, familyInstances, elapsedMs}`（`planRegions`＝輸出的 Plan Region 數；`planRegionsFromLinks`＝其中來自連結模型者；`links`＝`links[]` 筆數；`familyInstances`＝帶 `transform` 的元件數） |
 | `inspect_elements` | **0.5.0** 唯讀：`viewId` 或 `viewUniqueId`；`elementIds`（long 陣列）或 `elementUniqueIds`；選用 `includeParams`（預設 true）、`includeTypeParams`（預設 false）、`outPath`（.json，有給就寫檔、只回摘要） | 見 §18 |
+| `export_family_symbols` | **0.6.0** 唯讀：`viewId` 或 `viewUniqueId`（平面視圖）；`outPath`（絕對路徑 .json）；選用 `categories`（字串或字串陣列，類別名或 BuiltInCategory 名，預設＝視圖內所有模型類別的 FamilyInstance）、`includeLinks`（預設 true）、`includeHiddenSubcategories`（預設 false）、`tolMm`（預設 1） | 見 §19：`{outPath, symbolsPath, instancesPath, bytes, view, stats, warnings}` |
 | `export_sheet_2d` | （D4 預留） | 目前回錯誤，要求改用 `list_sheets` ＋ 逐視埠 `export_view_2d` |
 
 `sheetBox`（`Viewport.GetBoxCenter／GetBoxOutline`，圖紙座標英呎）是 D4 網頁依視埠組合圖紙所需。
@@ -295,3 +298,40 @@ python tools/family_symbols.py --selftest
 - `planRegions`：本視圖與（相依視圖時）主視圖擁有的 Plan Region，**全文件以 `OwnerViewId` 收集，含被隱藏者**：`{id, uid, owner(view|primaryView), hiddenInView, boundarySource, sketchZFt, loops, loopsUv, viewRangeRaw, requestedElementsInside, parameters}`。
 - `elements[]`：`{id, uid, category, bic, family, type, level, visibleInView, isHidden, categoryHidden, elementOverrides, categoryOverrides, filtersHit[], phaseCreated, phaseDemolished, phaseStatus, designOption, group, host{hostId,hostCategory,hostLevel,superComponentId}, wall{kind,isStackedMember,stackedOwnerId}, workset, bbox3d, bboxInView, inPlanRegions[], parameters, typeParameters}`。`inPlanRegions`＝3D 外框中心點 XY 落在該區域邊界內（偶奇規則）。`filtersHit` 只列命中（或判斷出錯）的過濾器：Selection filter 看元件清單；Parameter filter 先看類別、再 `GetElementFilter().PassesFilter(e)`。
 - 覆寫物件：`{nonDefault, projLineWeight, cutLineWeight（-1＝未覆寫）, projLineColor, cutLineColor, projLinePattern, cutLinePattern, halftone, transparency, detailLevel, cutFgPattern, surfaceFgPattern}`。
+
+## 19. export_family_symbols（0.6.0，唯讀，**未實機驗證**）
+
+目的：取代 §17 的「從匯出圖面反算」。反算的三個問題：①符號帶著參考實例的隱藏線結果（Snowdon 貼回 249 個實例中 38% 吻合 < 0.9，衛浴多畫 8.5%）；②只有一個實例的型反算不到；③翻轉要偷看標準答案（`Mirrored`／`HandFlipped`／`FacingFlipped` 與實際翻轉不一一對應）。本指令直接問 Revit。
+
+### 取得方式（API 查證：Nice3point.Revit.Api.RevitAPI 2024 的 RevitAPI.xml，以及 Revit API 文件）
+
+- 每個視圖內的 `FamilyInstance`（`FilteredElementCollector(doc, viewId).OfClass(typeof(FamilyInstance))`；略過視圖專屬元件〔詳圖項目等〕、註記類別、`SuperComponent != null` 的巢狀子元件〔它們的幾何已在父元件內〕）。
+- `fi.get_Geometry(new Options{ View = view, ComputeReferences = false, IncludeNonVisibleObjects = false })`：給了 `View` 才會回傳該視圖專屬的符號線（平面符號、門擺動弧…），細部層級取自視圖。
+- 遞迴展開 `GeometryInstance`，**兩條路都跑**並記錄差異：`GetSymbolGeometry()`（族群**本地座標**，主要輸出）與 `GetInstanceGeometry()`（**模型座標**，實際畫在圖上的線，用來驗證）。巢狀 `GeometryInstance` 以其 `GetInstanceGeometry()` 展開（座標落在父層座標系）。只收 `Curve`（`Tessellate()` 離散化；Line／Arc／NurbSpline 都走這條）與 `PolyLine`；`Solid`／`Mesh`／`Point` 只計數（`nestedInstances`）。頂層直接出現的曲線（非 GeometryInstance 內）視為模型座標，以 `GetTotalTransform().Inverse` 反推本地（`src:"direct"`）。
+- 線樣式：`Curve.GraphicsStyleId` → `GraphicsStyle`：`GraphicsStyleCategory`（有 `Parent` 則 `Parent.Name`＝類別 `cat`、自身名稱＝子類別 `sub`）、`GraphicsStyleType`（`gsType`）、`Category.GetLineWeight(type)`＝**筆號 `pen`（1–16）**、`Category.LineColor`＝`c`、`Category.GetLinePatternId(type)`＋`LinePatternElement`＝`pat`／`patName`／頂層 `linePatterns`（同 §5 格式）。子類別在視圖 V/G 被隱藏（`View.GetCategoryHidden`）的線預設丟棄並計入 `droppedHiddenLines`（`includeHiddenSubcategories:true` 才保留）；**只對主模型判斷**。
+- **拿不到**：逐線的紙面線寬 `w`／`wmm`（`GraphicsStyle` 只有筆號，筆號→毫米沒有 API，見 §15）。符號線沒有 `w`／`wmm`，網頁要靠 `pen` 對照專案線寬表。半色調同 §15。
+
+### 變換、行列式與翻轉
+
+- `origin／basisX／basisY／basisZ`＝`FamilyInstance.GetTotalTransform()`（連結實例已乘 `RevitLinkInstance.GetTotalTransform()`，主模型座標，英呎；資料包輸出換成公尺）。`det`＝`basisX·(basisY×basisZ)`，**&lt; 0 即鏡射**。`giOrigin／giBasis*／giDet`＝`GeometryInstance.Transform`（Revit 實際用來放符號的變換）。
+- 平面基底 z 分量不近 0（非直立）的實例略過（`skipped:"nonVertical"`）。
+- **`flip` 由兩個 2x2 平面線性部分直接推導**（`SymbolMath.DeriveFlip`）：`C = inv(M_total)·M_gi`，`M = [[bx.x, by.x],[bx.y, by.y]]`；`C` 必須是 ±1 的對角陣：`C₀₀<0`→x、`C₁₁<0`→y、兩者→`xy`，都 &gt;0＝省略。`C` 不是 ±1 對角（含縮放、旋轉差）時 `flipDerived=false`、`flip` 省略，計入 `stats.flipDerivedFailed`。不使用 `Mirrored`／`HandFlipped`／`FacingFlipped`（旗標只當資訊輸出）。貼法與網頁相同：`P = origin.xy + sx·lx·basisX.xy + sy·ly·basisY.xy`。
+- **獨立驗證（不用來決定 flip）**：每個實例把自己的符號用 `asIs／x／y／xy` 四種翻轉貼回、與 `GetInstanceGeometry` 的線比對，`flipFits` 逐項吻合度、`flipFitByGeometry`＝最高者；`stats.flipDisagreesWithGeometry`＝推導 flip 與幾何最佳不同的實例數。**兩者不一致代表推導假設不成立，要回頭查。**
+
+### 同型彙整
+
+依 `typeUniqueId` 分組；各實例的本地線集合以 `SymbolMath.Cluster`（端點與頂點 ≤ `tolMm`、容許細分不同）分群，實例最多的群＝該型主符號，`consistency`＝主群實例數／型的實例數（因取的是族群本身幾何而非各實例被遮擋的畫面，預期遠高於 §17 的反算一致率；**未驗證**）。其他群在 `symbols[].variants` 列出（`index／instances／lineCount`），實例的 `variant` 標群編號。只有一個實例的型也有符號。
+
+### 輸出三個檔（`outPath`＝`<dir>/<stem>.json`）
+
+1. `<stem>.json`：完整診斷檔（`schema:"revit-family-symbols-direct"`，英呎）。`symbols[]` 含主符號線；`instances[]` 逐實例：變換、`det`、`flip`／`flipDerived`／`flipFits`、`symbolVsInstance{symbolCurves, instanceCurves, ownFit, maxDevFt, typeFit}`（兩條幾何路的差異與貼回吻合度，`ownFit`＝用自己的符號、`typeFit`＝用該型主符號）、`droppedHiddenLines`、`link`。`stats`：`byCategory`（實例數、`fitGe90`、線數與實例幾何不同者、翻轉者）、`skippedReasons`、`links[]`（連結模型的連結視圖來源與實例數）。
+2. `<stem>_symbols.json`：網頁資料包，`schema:"drawing2d-symbols"`、`units:"m"`，`types[]`＝`{typeUniqueId, familyName, typeName, category, instances, consistentInstances, consistency, source:"geometry", lines:[{p, cls:"symbol", kind, cat, sub, gsType, pen, c, pat, patName, src}]}`。與 kunyufixr `SCHEMA.md`「symbols」段相比：沒有 `w／wmm`（拿不到），`cls` 固定 `symbol`。
+3. `<stem>_instances.json`：`schema:"drawing2d-symbol-instances"`、`units:"m"`，`instances[]`＝`{uid, id, category, type, origin, basisX／Y／Z, mirrored, facingFlipped, handFlipped, flip, fit, det, variant, source:"geometry", linkUid}`；`fit`＝該型主符號貼回後對實際畫出的線的涵蓋比例（診斷用）。
+
+### 連結模型（**未驗證，啟發式**）
+
+`includeLinks` 預設開。每個視圖內可見的 `RevitLinkInstance`：連結視圖取 `GetLinkOverrides` 的 `LinkedViewId`（`how:"linkOverride"`），沒有就在連結文件找標高（轉到主模型 Z）最接近主視圖 `GenLevel` 的非相依 `FloorPlan`（`how:"heuristic:nearestLevel(...)"`），以該連結視圖當 `Options.View`、並用它收集元件。`Options.View` 給連結文件的視圖是否被接受、連結 `byHostView` 時符號是否與主視圖一致，都要實測；失敗會記在 `stats.links[].error` 而不中斷。連結元件的 `uid` 是連結文件內的 UniqueId，資料包以 `linkUid` 標示來源連結實例。
+
+### 驗收（主線部署後）
+
+`tools/run_family_symbols.ps1 -ViewId <L1 id> -OutDir C:\Temp\drawing2d\sym -Name l1 -FsSymbols C:\Temp\drawing2d\symbols_v2.json`：同一狀態下匯出 `export_view_2d` 與 `export_family_symbols`，跑 `tools/compare_symbols.py`（`--tol-mm 10`）。比較同 uid 的 Revit 匯出線，報各類別（門、衛浴、燈具、設備、家具…）的 **recall／extra／extraAny／lineRecall**，並列 `directFlip`（正式流程）、`directNoFlip`、`fsPeek`（family_symbols.py 反算＋偷看圖面選翻轉）、`fsNoFlip`。成功判準見交付回報。**所有數字未實測。**
