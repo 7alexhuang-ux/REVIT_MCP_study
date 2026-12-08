@@ -16,7 +16,7 @@
 - `DrawingExport/deploy.ps1`：Revit 開著就拒絕、先備份、雜湊驗證（本次未執行）。
 - 單元測試 `DrawingExport.Tests` 29 通過（線型段長換算、曲線細分、視圖座標投影、JSON 序列化、線類別與筆號推定、填充樣式解析、View Range／剖面框輸出）；R24 建置 0 錯誤。**未部署、未開 Revit 實測**：線寬／線型／文字單位、半色調推定、填充走哪條回呼與圖樣來源、臨時視圖覆寫流程、連結模型行為等皆待實機驗證。
 
-### 新增／修正 — RevitDrawingExport 0.2～0.7.3：Plan Region、符號直取、探針、剖面覆寫、實機失敗修正（2026-12-08～09）
+### 新增／修正 — RevitDrawingExport 0.2～0.7.4：Plan Region、符號直取、探針、剖面覆寫、實機失敗修正（2026-12-08～09）
 
 - **0.2～0.4**：`planRegions[]`（Plan Region 邊界與 View Range 原始值）、族群實例變換 `transform`（`tools/family_symbols.py` 反算符號）、連結模型視圖設定 `links[]`、元件 3D 外框與樓層、相依視圖改從主視圖讀 Plan Region 與 Underlay。
 - **0.5.0**：新增唯讀指令 `inspect_elements`（逐元件參數／類型參數）；修正覆寫路徑在交易外 `Regenerate` 造成的實機失敗；主模型 Plan Region 改以全文件 `OwnerViewId` 收集（含被隱藏者，新增 `hiddenInView`）。
@@ -27,6 +27,7 @@
 - **0.7.2（修正）**：①實體輪廓改分類別（`solidFootprintCategories`，預設門＋衛浴；0.7.1 全類別使「全部」62.3/3.2 → 18.7/15.7）；②門缺的線＝實體薄片（`vol=0 faces=1`，切面輪廓片）被 z 篩掉：薄片 z 判斷改含邊界、直接取平面面，新參數 `planRegionRanges` 讓 Plan Region 內的門用區域的剖切面／下緣；③牆探針 176 支失敗但 `failures.byMessage` 空：失敗處理選項改在 `Start()` 前設、另訂閱 `FailuresProcessing` 事件記錄訊息；④`controlMatch` 判讀改為「剖切面∈最高有顯示探針區間」（DirectShape 沒有 `cut` 狀態）；⑤`regions` 直接輸出 `cutFt／bottomFt` 區間與 `bestGuess`。規格 `DrawingExport/docs/schema.md` §22，驗證 `DrawingExport/docs/verify_0.7.2.md`。R24 建置 0 錯誤、單元測試 35 通過。**未部署、未實機驗證**。
 - **0.7.2 實機結果（Revit 2024 Snowdon A101 L1，2026-12-09 02:02）**：探針 `controlMatch=true`、四區 `confidence=high`、`probesLostToFailures=0`；符號全部 68.9／2.9、門 76.3／0.3（目標 ≥ 90）、衛浴 94.4／1.4；D2b 參數矩陣發現 `section.originMm`／`viewDir` 在 Section 視圖不生效（`View.CropBox` 的 Transform 永遠被忽略）。
 - **0.7.3（修正）**：①剖面覆寫改用 `ViewSection.CreateSection` 建暫存剖面（TransactionGroup 內，匯出後 RollBack），位置（沿視向平移）、方向（反向）、`widthMm`／`heightMm`、`farClipOffsetMm` 可覆寫，並複製來源視圖的樣板、詳細程度、V/G 覆寫、相位、隱藏元件；回傳 `view.sectionOverride`（實際值與吻合旗標）；②門再補：剖切面以上的薄片（門框外框，25 片）若實例原點在剖切面以下就收下，離線估算門缺線 113 → 約 32 ft（約 93%，**未實測**）；③探針 `RollBack` 失敗重試一次，元件數有變或 RollBack 失敗時 `ok=false`；④抽出純函式 `ProbeMath`／`SectionMath` 並補單元測試（總計 65 通過）。規格 `DrawingExport/docs/schema.md` §23，驗證 `DrawingExport/docs/verify_0.7.3.md`。R24 建置 0 錯誤。**未部署、未實機驗證**。
+- **0.7.4（修正）**：①剖面覆寫的 `CreateSection` 輸入約定修正——0.7.3 實機 id／shiftP／shiftM／flip／far 全部方向反向、近面落在遠裁面；原因是 CreateSection 把輸入的 BasisZ 當成「看向的方向」（讀回 (X,Y,Z)＝(−輸入X, 輸入Y, −輸入Z)、世界體積不變），0.7.3 把讀回約定當輸入而轉了 180°；新增 `SectionMath.ToCreateSectionInput`，並在建立後讀回自我檢查（不符就改用舊輸入重建）；②屬性複製：id 案的元件數與 plain 相同，線數差異判斷多數來自方向反向（推論），另新增逐類別／過濾器的 V/G 核對補洞（`overrideLog` 的 `section.vgCheck`）；③`export_view_2d`／`export_family_symbols` 對植栽（OST_Planting，含 RPC）輸出 `canopy`（`bbox3d`、型別名、名稱像樹冠／直徑的參數），供網頁合成樹冠圓；④單元測試 90 項。規格 `DrawingExport/docs/schema.md` §24，驗證 `DrawingExport/docs/verify_0.7.4.md`。R24 建置 0 錯誤。**未部署、未實機驗證**。
 
 ### 改版 — 功能區分兩塊：江碩濤原版放 Add-Ins「MCP Tools」，黃任遠自己的功能留「黃道資訊」（2026-12-07）
 
