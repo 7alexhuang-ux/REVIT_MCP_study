@@ -237,15 +237,18 @@ namespace RevitDrawingExport.Export
             double? farReq = NumOpt(spec, "farClipOffsetMm", 1.0 / MmPerFt);
             if (farReq.HasValue) rep.FarClipDepthRequestedFt = farReq.Value;
 
+            // 0.7.4：CreateSection 的 BasisZ 是「看向的方向」，與讀回的 CropBox（BasisZ＝朝向觀看者）差 180°（SectionMath.ToCreateSectionInput）
+            var inp = SectionMath.ToCreateSectionInput(plan);
             var t1 = Transform.Identity;
-            t1.Origin = new XYZ(plan.Origin.X, plan.Origin.Y, plan.Origin.Z);
-            t1.BasisX = new XYZ(plan.Right.X, plan.Right.Y, plan.Right.Z);
-            t1.BasisY = new XYZ(plan.Up.X, plan.Up.Y, plan.Up.Z);
-            t1.BasisZ = new XYZ(plan.ViewDir.X, plan.ViewDir.Y, plan.ViewDir.Z);
-            var box = new BoundingBoxXYZ { Transform = t1, Min = new XYZ(plan.MinX, plan.MinY, plan.MinZ), Max = new XYZ(plan.MaxX, plan.MaxY, plan.MaxZ) };
+            t1.Origin = new XYZ(inp.Origin.X, inp.Origin.Y, inp.Origin.Z);
+            t1.BasisX = new XYZ(inp.BasisX.X, inp.BasisX.Y, inp.BasisX.Z);
+            t1.BasisY = new XYZ(inp.BasisY.X, inp.BasisY.Y, inp.BasisY.Z);
+            t1.BasisZ = new XYZ(inp.BasisZ.X, inp.BasisZ.Y, inp.BasisZ.Z);
+            var box = new BoundingBoxXYZ { Transform = t1, Min = new XYZ(inp.MinX, inp.MinY, inp.MinZ), Max = new XYZ(inp.MaxX, inp.MaxY, inp.MaxZ) };
             for (int i = 0; i < 3; i++) { box.set_MinEnabled(i, true); box.set_MaxEnabled(i, true); }
             log.Add("section.plan origin(ft)=" + F(plan.Origin) + " viewDir=" + F(plan.ViewDir) + " minZ=" + plan.MinZ.ToString("0.####", CultureInfo.InvariantCulture)
-                + " maxZ=" + plan.MaxZ.ToString("0.####", CultureInfo.InvariantCulture) + (plan.Reoriented ? " reoriented" : ""));
+                + " maxZ=" + plan.MaxZ.ToString("0.####", CultureInfo.InvariantCulture) + (plan.Reoriented ? " reoriented" : "")
+                + " | createInput basisZ(look)=" + F(inp.BasisZ) + " z=[" + inp.MinZ.ToString("0.####", CultureInfo.InvariantCulture) + "," + inp.MaxZ.ToString("0.####", CultureInfo.InvariantCulture) + "]");
 
             // 類型：優先用來源視圖的類型；不是 Section 家族（立面、詳圖…）就改用第一個 Section 類型
             ElementId typeId = src.GetTypeId();
@@ -263,6 +266,35 @@ namespace RevitDrawingExport.Export
             var temp = ViewSection.CreateSection(doc, vft.Id, box);
             log.Add("section.CreateSection 成功 id=" + temp.Id.Value + " type=" + vft.Name);
 
+            // 0.7.4 自我檢查：讀回的視向與近面位置必須吻合期望（SectionMath.ToCreateSectionInput 的 180° 約定來自 0.7.3 實機）；
+            // 不吻合（例如其他 Revit 版本的約定不同）就刪掉重建一次，改用 0.7.3 的未轉換輸入，並記進 notes。
+            try
+            {
+                if (!SectionMatchesPlan(temp, plan))
+                {
+                    var td = Transform.Identity;
+                    td.Origin = new XYZ(plan.Origin.X, plan.Origin.Y, plan.Origin.Z);
+                    td.BasisX = new XYZ(plan.Right.X, plan.Right.Y, plan.Right.Z);
+                    td.BasisY = new XYZ(plan.Up.X, plan.Up.Y, plan.Up.Z);
+                    td.BasisZ = new XYZ(plan.ViewDir.X, plan.ViewDir.Y, plan.ViewDir.Z);
+                    var box2 = new BoundingBoxXYZ { Transform = td, Min = new XYZ(plan.MinX, plan.MinY, plan.MinZ), Max = new XYZ(plan.MaxX, plan.MaxY, plan.MaxZ) };
+                    for (int i = 0; i < 3; i++) { box2.set_MinEnabled(i, true); box2.set_MaxEnabled(i, true); }
+                    var temp2 = ViewSection.CreateSection(doc, vft.Id, box2);
+                    if (SectionMatchesPlan(temp2, plan))
+                    {
+                        doc.Delete(temp.Id); temp = temp2;
+                        rep.Notes.Add("CreateSection 以 180° 轉換輸入建出的剖面方向不符，改用未轉換輸入（0.7.3 約定）後吻合");
+                        log.Add("section.CreateSection 改用未轉換輸入 id=" + temp.Id.Value);
+                    }
+                    else
+                    {
+                        doc.Delete(temp2.Id);
+                        rep.Notes.Add("CreateSection 兩種輸入約定讀回的視向／近面都與預期不符，保留轉換輸入的結果（見 sectionOverride.applied）");
+                    }
+                }
+            }
+            catch (Exception ex) { rep.Notes.Add("CreateSection 自我檢查失敗：" + ex.GetType().Name + " " + ex.Message); }
+
             CopyViewProperties(doc, src, temp, log, rep);
 
             // 遠裁：CreateSection 後預設啟用遠裁；沿用來源模式（0＝No clip、1＝Clip with line、2＝Clip without line）。
@@ -276,10 +308,21 @@ namespace RevitDrawingExport.Export
                 if (spec.TryGetValue("farClipMode", out fm) && fm.Type != JTokenType.Null) mode = fm.Value<int>();
                 else if (farReq.HasValue && mode == 0) { mode = 1; rep.Notes.Add("來源剖面為 No clip，要求了遠裁深度，暫存剖面改為 Clip with line"); }
                 if (pt != null && !pt.IsReadOnly && pt.AsInteger() != mode) { pt.Set(mode); log.Add("section.farClipMode=" + mode); }
-                else if (pt != null && pt.IsReadOnly) rep.Notes.Add("暫存剖面的 Far Clipping 參數唯讀，未複製模式");
+                else if (pt != null && pt.IsReadOnly && pt.AsInteger() != mode) rep.Notes.Add("暫存剖面的 Far Clipping 參數唯讀（可能由視圖樣板控制），未複製模式（暫存=" + pt.AsInteger() + "、預期=" + mode + "）");
             }
             catch (Exception ex) { rep.Notes.Add("複製 Far Clipping 模式失敗：" + ex.GetType().Name + " " + ex.Message); }
             return temp;
+        }
+
+        /// <summary>讀回暫存剖面的 CropBox，檢查視向與近面位置（沿視向）是否吻合期望（視向內積 ≥ 0.99999、近面差 ≤ 0.01 ft）。</summary>
+        private static bool SectionMatchesPlan(ViewSection v, SectionPlan plan)
+        {
+            var cb = v.CropBox; var t = cb.Transform;
+            var dir = new Vec3(t.BasisZ.X, t.BasisZ.Y, t.BasisZ.Z).Normalized();
+            if (dir.Dot(plan.ViewDir.Normalized()) < 0.99999) return false;
+            var nearA = new Vec3(t.Origin.X, t.Origin.Y, t.Origin.Z) + dir * cb.Max.Z;
+            var nearE = plan.Origin + plan.ViewDir.Normalized() * plan.MaxZ;
+            return Math.Abs((nearA - nearE).Dot(dir)) <= 0.01;
         }
 
         private static string F(Vec3 v)
@@ -313,9 +356,97 @@ namespace RevitDrawingExport.Export
                 }
                 catch (Exception ex) { rep.Notes.Add("複製 " + bip + " 失敗：" + ex.GetType().Name); }
             }
+            // 3.5) 0.7.4：逐類別核對可見性／圖形覆寫與過濾器，不一致就補上（ApplyViewTemplateParameters 對「非樣板」來源是否套用 V/G 覆寫未驗證）
+            try { RepairVisibilityGraphics(doc, src, dst, log, rep); }
+            catch (Exception ex) { rep.Notes.Add("核對可見性／覆寫失敗：" + ex.GetType().Name + " " + ex.Message); }
             // 4) 在視圖中隱藏的元件（Hide in View）：掃描文件、時間上限 30 秒
             try { CopyHiddenElements(doc, src, dst, log, rep); }
             catch (Exception ex) { rep.Notes.Add("複製隱藏元件失敗：" + ex.GetType().Name + " " + ex.Message); }
+        }
+
+        private static bool SameColor(Color a, Color b)
+        {
+            bool va = a != null && a.IsValid, vb = b != null && b.IsValid;
+            if (va != vb) return false;
+            return !va || (a.Red == b.Red && a.Green == b.Green && a.Blue == b.Blue);
+        }
+
+        private static bool SameOverrides(OverrideGraphicSettings a, OverrideGraphicSettings b)
+        {
+            return a.ProjectionLineWeight == b.ProjectionLineWeight && a.CutLineWeight == b.CutLineWeight
+                && a.Halftone == b.Halftone && a.Transparency == b.Transparency
+                && a.ProjectionLinePatternId == b.ProjectionLinePatternId && a.CutLinePatternId == b.CutLinePatternId
+                && SameColor(a.ProjectionLineColor, b.ProjectionLineColor) && SameColor(a.CutLineColor, b.CutLineColor)
+                && a.SurfaceForegroundPatternId == b.SurfaceForegroundPatternId && a.CutForegroundPatternId == b.CutForegroundPatternId
+                && a.IsSurfaceForegroundPatternVisible == b.IsSurfaceForegroundPatternVisible && a.IsCutForegroundPatternVisible == b.IsCutForegroundPatternVisible
+                && a.DetailLevel == b.DetailLevel;
+        }
+
+        private sealed class VgCounters { public int Compared, HiddenDiff, OverrideDiff, Repaired, Failed, FilterMissing, FilterDiff; }
+
+        /// <summary>0.7.4：來源與暫存剖面逐類別（含子類別）比對 Hide／圖形覆寫、逐過濾器比對可見性與覆寫；不一致就把來源值寫進暫存視圖。結果記進 notes。</summary>
+        private static void RepairVisibilityGraphics(Document doc, View src, View dst, List<string> log, SectionOverrideRec rep)
+        {
+            var n = new VgCounters();
+            foreach (Category c in doc.Settings.Categories)
+            {
+                try
+                {
+                    if (c.CategoryType != CategoryType.Model && c.CategoryType != CategoryType.Annotation) continue;
+                    RepairCategory(src, dst, c, n);
+                    foreach (Category sc in c.SubCategories) RepairCategory(src, dst, sc, n);
+                }
+                catch { }
+            }
+            try
+            {
+                var dstFilters = new HashSet<long>(dst.GetFilters().Select(x => x.Value));
+                foreach (var fid in src.GetFilters())
+                {
+                    try
+                    {
+                        bool vs = src.GetFilterVisibility(fid);
+                        var os = src.GetFilterOverrides(fid);
+                        if (!dstFilters.Contains(fid.Value))
+                        {
+                            n.FilterMissing++;
+                            dst.AddFilter(fid); dst.SetFilterVisibility(fid, vs); dst.SetFilterOverrides(fid, os); n.Repaired++;
+                        }
+                        else if (dst.GetFilterVisibility(fid) != vs || !SameOverrides(os, dst.GetFilterOverrides(fid)))
+                        {
+                            n.FilterDiff++;
+                            dst.SetFilterVisibility(fid, vs); dst.SetFilterOverrides(fid, os); n.Repaired++;
+                        }
+                    }
+                    catch { n.Failed++; }
+                }
+            }
+            catch { }
+            log.Add("section.vgCheck categories=" + n.Compared + " hiddenDiff=" + n.HiddenDiff + " overrideDiff=" + n.OverrideDiff + " filterMissing=" + n.FilterMissing + " filterDiff=" + n.FilterDiff + " repaired=" + n.Repaired + " failed=" + n.Failed);
+            if (n.HiddenDiff + n.OverrideDiff + n.FilterMissing + n.FilterDiff > 0)
+                rep.Notes.Add("V/G 核對：類別 " + n.Compared + " 個，Hide 不一致 " + n.HiddenDiff + "、覆寫不一致 " + n.OverrideDiff + "、缺過濾器 " + n.FilterMissing + "、過濾器設定不一致 " + n.FilterDiff + "；已補 " + n.Repaired + "、失敗 " + n.Failed);
+        }
+
+        private static void RepairCategory(View src, View dst, Category c, VgCounters n)
+        {
+            if (!src.CanCategoryBeHidden(c.Id)) return;
+            n.Compared++;
+            try
+            {
+                bool hs = src.GetCategoryHidden(c.Id);
+                if (hs != dst.GetCategoryHidden(c.Id))
+                {
+                    n.HiddenDiff++;
+                    try { dst.SetCategoryHidden(c.Id, hs); n.Repaired++; } catch { n.Failed++; }
+                }
+                var os = src.GetCategoryOverrides(c.Id);
+                if (!SameOverrides(os, dst.GetCategoryOverrides(c.Id)))
+                {
+                    n.OverrideDiff++;
+                    try { dst.SetCategoryOverrides(c.Id, os); n.Repaired++; } catch { n.Failed++; }
+                }
+            }
+            catch { }
         }
 
         private static void CopyHiddenElements(Document doc, View src, View dst, List<string> log, SectionOverrideRec rep)

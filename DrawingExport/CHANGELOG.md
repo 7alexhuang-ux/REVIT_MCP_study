@@ -2,6 +2,17 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
+## 0.7.4（2026-12-09，未部署、未實機驗證）
+
+0.7.3 實機（Revit 2024 Snowdon，視圖 677684，主線 02:30）：門符號 98.4／0.2、全部 72.0／2.8；探針 `unchanged=true`、`controlMatch=true`；**剖面覆寫連 `id`（不覆寫）都反向（dirDot −1）、近面落在遠裁面（shiftFt −49.93）**，`id` 的 polylines 27899 vs plain 46956（schema.md §24）。
+
+- **CreateSection 輸入約定修正**：四案實機數字（id／flip／far）一致顯示 `CreateSection` 把輸入的 BasisZ 當成「看向的方向」，讀回的 (BasisX, BasisY, BasisZ)＝(−輸入X, 輸入Y, −輸入Z)、世界體積不變、原點移到近面左下角。0.7.3 把讀回約定當輸入，整個框轉了 180°。新增純函式 `SectionMath.ToCreateSectionInput`（BasisX＝−右、BasisZ＝−ViewDirection、局部 X／Z 範圍取反），`CreateSectionTemp` 改用它；單元測試用實機數字建模型（舊輸入重現 0.7.3 讀回，新輸入在 id／shiftP／shiftM／flip／far／斜向下讀回＝期望）。
+- **自我檢查與後備**：`CreateSection` 後立即讀回，視向或近面位置不符就刪掉重建（改用 0.7.3 未轉換輸入），兩種都不符保留轉換結果並寫 `notes`。約定只有單一視圖、單一版本的實機根據。
+- **屬性複製**：離線比對 0.7.3 的 id 與 plain——元件數相同（5277／5274）、`view` 屬性相同，線數差異集中在切面線（548 → 36）與遠處的梁／屋頂（2160／112 → 0），符合「從遠裁面反向看」，**判斷多數是方向造成而非屬性沒複製**（推論）。仍新增 `RepairVisibilityGraphics`：逐類別（含子類別）與逐過濾器比對 Hide／圖形覆寫，不一致就補上，數量記進 `overrideLog` 的 `section.vgCheck …` 與 `sectionOverride.notes`。「Duplicate 後移動剖面記號」離線無法驗證，未實作。
+- `sectionOverride.notes` 的「Far Clipping 參數唯讀」改為只在暫存值與預期不同時才寫。
+- **植栽樹冠資訊**：`export_view_2d` 的 `elements[]`（OST_Planting，含 RPC）與 `export_family_symbols` 的 `instances[]`（含 `skipped=aboveCutModelLines` 者）多 `canopy`：`bbox3d`（世界座標英呎）、`bboxSizeFt`、`bboxCenterXy`、`family`、`type`、名稱像樹冠／直徑的實例與類型參數（`name／scope／dataType／isLength／valueFt／value／display`）。供網頁自己合成樹冠圓。Snowdon 的 RPC 有沒有這類參數、外框是否貼近樹冠**未驗證**。純函式 `Core/CanopyMath`。
+- 單元測試 90 項（+25：`SectionInputCanopyTests`）；`tools/run_section_override.ps1` 修 PowerShell 逗號優先順序（`originMm` 陣列各元素加括號）；`tools/run_probe.ps1` 版本檢查改 0.7.4；`docs/verify_0.7.4.md`。
+
 ## 0.7.3（2026-12-09，未部署、未實機驗證）
 
 0.7.2 實機（Revit 2024 Snowdon A101 L1，2026-12-09 02:02）：探針 `controlMatch=true`、四區 `confidence=high`、`probesLostToFailures=0`；符號全部 68.9／2.9、門 76.3／0.3（目標 ≥ 90）、衛浴 94.4／1.4。D2b 參數矩陣發現 `section.originMm`／`viewDir` 在 Section 視圖不生效（schema.md §23）。

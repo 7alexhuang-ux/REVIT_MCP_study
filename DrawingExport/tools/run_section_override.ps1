@@ -63,8 +63,8 @@ Write-Host ("source sectionBox: origin(ft) = " + ($o -join ",") + "  viewDir = "
 $shiftMm = $ShiftFt * $mm
 $cases = [ordered]@{
     "id"     = @{}
-    "shiftP" = @{ originMm = @(($o[0] * $mm) + $d[0] * $shiftMm, ($o[1] * $mm) + $d[1] * $shiftMm, ($o[2] * $mm) + $d[2] * $shiftMm) }
-    "shiftM" = @{ originMm = @(($o[0] * $mm) - $d[0] * $shiftMm, ($o[1] * $mm) - $d[1] * $shiftMm, ($o[2] * $mm) - $d[2] * $shiftMm) }
+    "shiftP" = @{ originMm = @((($o[0] * $mm) + $d[0] * $shiftMm), (($o[1] * $mm) + $d[1] * $shiftMm), (($o[2] * $mm) + $d[2] * $shiftMm)) }
+    "shiftM" = @{ originMm = @((($o[0] * $mm) - $d[0] * $shiftMm), (($o[1] * $mm) - $d[1] * $shiftMm), (($o[2] * $mm) - $d[2] * $shiftMm)) }
     "flip"   = @{ viewDir = @(-$d[0], -$d[1], -$d[2]) }
     "far"    = @{ farClipOffsetMm = $FarClipFt * $mm }
 }

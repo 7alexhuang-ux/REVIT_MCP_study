@@ -17,6 +17,68 @@ namespace RevitDrawingExport.Export
             try { ReadBox(e, linkXf, rec); } catch { }
             try { ReadLevel(doc, e, linkXf, rec); } catch { }
             try { ReadWall(doc, e as Wall, rec); } catch { }
+            try { if (IsPlanting(e)) rec.Canopy = ReadCanopy(doc, e, linkXf, rec.Bbox3d); } catch { }
+        }
+
+        public static bool IsPlanting(Element e)
+        {
+            try { return e.Category != null && e.Category.BuiltInCategory == BuiltInCategory.OST_Planting; } catch { return false; }
+        }
+
+        /// <summary>
+        /// 0.7.4：植栽的樹冠資訊。bbox3d 沿用 <paramref name="bbox"/>（已是主模型座標）；沒有就讀一次。
+        /// 參數：實例與類型（FamilyInstance 的 Symbol）上名稱像樹冠／直徑的參數（<see cref="CanopyMath.IsCanopyParamName"/>），
+        /// 只輸出有值者；Double 參數附原始值（長度＝英呎）與顯示字串，其他型別只附顯示字串。
+        /// </summary>
+        public static CanopyRec ReadCanopy(Document doc, Element e, Transform linkXf, double[] bbox)
+        {
+            var c = new CanopyRec { Bbox3d = bbox };
+            if (c.Bbox3d == null)
+            {
+                var tmp = new ElementRec();
+                try { ReadBox(e, linkXf, tmp); } catch { }
+                c.Bbox3d = tmp.Bbox3d;
+            }
+            var fi = e as FamilyInstance;
+            try
+            {
+                if (fi != null && fi.Symbol != null)
+                {
+                    c.Type = fi.Symbol.Name;
+                    c.Family = fi.Symbol.Family != null ? fi.Symbol.Family.Name : fi.Symbol.FamilyName;
+                }
+                else
+                {
+                    var et = doc.GetElement(e.GetTypeId()) as ElementType;
+                    if (et != null) { c.Type = et.Name; c.Family = et.FamilyName; }
+                }
+            }
+            catch { }
+            try { CollectCanopyParams(e, "instance", c.Params); } catch { }
+            try { if (fi != null && fi.Symbol != null) CollectCanopyParams(fi.Symbol, "type", c.Params); } catch { }
+            if (c.Bbox3d == null) c.Note = "讀不到 3D 外框";
+            else if (c.Params.Count == 0) c.Note = "實例與類型都沒有名稱像樹冠／直徑的參數，只能用 bbox3d（RPC 外框是否貼近樹冠未驗證）";
+            return c;
+        }
+
+        private static void CollectCanopyParams(Element owner, string scope, System.Collections.Generic.List<CanopyParam> list)
+        {
+            foreach (Parameter p in owner.Parameters)
+            {
+                try
+                {
+                    var name = p.Definition != null ? p.Definition.Name : null;
+                    if (!CanopyMath.IsCanopyParamName(name) || !p.HasValue) continue;
+                    var cp = new CanopyParam { Name = name, Scope = scope };
+                    try { cp.DataType = p.Definition.GetDataType().TypeId; } catch { }
+                    cp.IsLength = cp.DataType != null && cp.DataType.IndexOf(":length-", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (p.StorageType == StorageType.Double) cp.Value = p.AsDouble();
+                    else if (p.StorageType == StorageType.Integer) cp.Value = p.AsInteger();
+                    try { cp.Display = p.AsValueString() ?? p.AsString(); } catch { }
+                    list.Add(cp);
+                }
+                catch { }
+            }
         }
 
         private static void ReadBox(Element e, Transform linkXf, ElementRec rec)

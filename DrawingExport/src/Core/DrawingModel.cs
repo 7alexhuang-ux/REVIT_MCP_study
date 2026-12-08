@@ -161,6 +161,8 @@ namespace RevitDrawingExport.Core
         /// <summary>0.4.0：牆的頂部約束樓層、頂部偏移與未連接高度（英呎，樓層標高為該文件座標）。</summary>
         public string WallTopLevelName;
         public double? WallTopLevelElevFt, WallTopOffsetFt, WallHeightFt;
+        /// <summary>0.7.4：植栽（OST_Planting，含 RPC）的樹冠資訊（外框、型別名、樹冠／直徑類參數）；其他類別為 null。</summary>
+        public CanopyRec Canopy;
     }
 
     /// <summary>FamilyInstance 的 GetTotalTransform 與翻轉旗標（族群符號的實例變換）。</summary>
@@ -371,7 +373,7 @@ namespace RevitDrawingExport.Core
         public List<PlanRegionRec> PlanRegions = new List<PlanRegionRec>();
         public List<LinkRec> Links = new List<LinkRec>();
         public ExportStats Stats = new ExportStats();
-        public string Exporter = "RevitDrawingExport 0.7.3";
+        public string Exporter = "RevitDrawingExport 0.7.4";
         public string RevitVersion;
         public string ExportedAtUtc;
     }
@@ -542,6 +544,7 @@ namespace RevitDrawingExport.Core
                         foreach (var bv in e.Bbox3d) WriteNum(w, bv);
                         w.WriteEndArray();
                     }
+                    if (e.Canopy != null) { w.WritePropertyName("canopy"); e.Canopy.ToJObject().WriteTo(w); }
                     if (e.LevelId >= 0)
                     {
                         Prop(w, "levelId", e.LevelId); Prop(w, "levelName", e.LevelName);

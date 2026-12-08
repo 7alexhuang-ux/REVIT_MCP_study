@@ -125,6 +125,7 @@ namespace RevitDrawingExport.Export
             public long LinkId = -1; public string LinkUid, LinkName;
             public double ZOrigin;
             public long RegionId = -1;   // 0.7.2：實例原點所在、且有給 View Range 的 Plan Region
+            public CanopyRec Canopy;     // 0.7.4：植栽（OST_Planting）的樹冠資訊（外框、型別名、樹冠／直徑類參數）
         }
 
         private sealed class RegionRange { public long Id; public double Cut, Bottom; public List<double[]> Loops; }
@@ -289,7 +290,7 @@ namespace RevitDrawingExport.Export
                     string rk = r.Skip.StartsWith("error:") ? "error" : r.Skip;
                     Dictionary<string, int> sc; if (!skipCat.TryGetValue(rk, out sc)) skipCat[rk] = sc = new Dictionary<string, int>();
                     int scv; string ck = r.Category ?? "(none)"; sc.TryGetValue(ck, out scv); sc[ck] = scv + 1;
-                    instOut.Add(new { id = r.Id, uid = r.Uid, category = r.Category, type = r.TypeUid, skipped = r.Skip });
+                    instOut.Add(new { id = r.Id, uid = r.Uid, category = r.Category, type = r.TypeUid, skipped = r.Skip, family = r.Canopy != null ? r.Family : null, typeName = r.Canopy != null ? r.TypeName : null, origin = r.Canopy != null ? new[] { r.Origin.X, r.Origin.Y, r.Origin.Z } : null, canopy = r.Canopy != null ? r.Canopy.ToJObject() : null });
                     continue;
                 }
                 int[] cs;
@@ -315,6 +316,7 @@ namespace RevitDrawingExport.Export
                     solidFallback = r.SolidFallback > 0 ? (int?)r.SolidFallback : null,
                     solidDiag = opt.DiagCurves && r.SolidDiag != null && r.SolidDiag.Count > 0 ? r.SolidDiag : null,
                     region = r.RegionId > 0 ? (long?)r.RegionId : null,
+                    canopy = r.Canopy != null ? r.Canopy.ToJObject() : null,
                     link = r.LinkId > 0 ? new { id = r.LinkId, uid = r.LinkUid, name = r.LinkName } : null,
                 });
                 packInst.Add(new
@@ -499,6 +501,8 @@ namespace RevitDrawingExport.Export
             try { if (fi.Category != null) r.Bic = fi.Category.BuiltInCategory.ToString(); } catch { }
             try { if (fi.Host != null) r.HostId = fi.Host.Id.Value; } catch { }
             if (li != null) { r.LinkId = li.Id.Value; r.LinkUid = li.UniqueId; r.LinkName = li.Name; }
+            // 0.7.4：植栽輸出樹冠資訊（含被略過的實例：網頁要用它們合成樹冠圓）
+            try { if (r.Bic == "OST_Planting") r.Canopy = ElementExtent.ReadCanopy(d, fi, linkXf, null); } catch { }
             // 連結元件的 UniqueId 只在連結文件內唯一：與 export_view_2d 一致，不另行合成，link 欄位另外標示
             try
             {

@@ -584,3 +584,63 @@ sectionOverride: {
 ### 23.7 版本與工具
 
 版本 0.7.3：`ping.version`、`exporter`；`tools/run_probe.ps1` 檢查 0.7.3。**以上全部尚未實機驗證**（`CreateSection` 在 Longitudinal Section 的行為、屬性複製是否讓元件數與原視圖一致、門框薄片的線是否與 Revit 吻合）。
+
+## 24. 0.7.4：CreateSection 輸入約定修正、V/G 核對、植栽樹冠資訊（2026-12-09）
+
+### 24.1 0.7.3 實機結果與原因（Revit 2024 Snowdon，視圖 677684 Longitudinal Section，主線 02:30）
+
+來源剖面框：origin(ft) (−26.422714, 5.75, 22.708333)、right (1,0,0)、up (0,0,1)、viewDir (0,−1,0)、min (−88.743953, −42.791667, −49.933562)、max (96.839381, 51.625, 0)；世界體積＝x∈[−115.17, 70.42]、y∈[5.75, 55.68]、z∈[−20.08, 74.33]，近面（切面）在 y＝5.75。
+
+| 案 | 0.7.3 輸入 | 0.7.3 讀回（`applied`） |
+|---|---|---|
+| id | right (1,0,0)、BasisZ (0,−1,0)、z∈[−49.93, 0]、原點＝來源 | origin (70.4167, 55.6836, −20.0833)、**right (−1,0,0)、viewDir (0,+1,0)**、min (0,0,−49.93)、max (185.58, 94.42, 0) |
+| flip | right (−1,0,0)、BasisZ (0,+1,0) | origin (−115.17, −44.18, −20.08)、right (+1,0,0)、viewDir (0,−1,0) |
+| far | 同 id、z∈[−15, 0] | origin y＝20.75、right (−1,0,0)、viewDir (0,+1,0)、min.z＝−15 |
+
+**歸納（四案數字全部吻合，離線推得）**：
+1. 世界體積保留：id 讀回的 x∈[70.42−185.58, 70.42]、y∈[55.68−49.93, 55.68]、z∈[−20.08, 74.33] 與來源相同；flip、far 也相同（y 範圍 [−44.18, 5.75]、[5.75, 20.75]）。
+2. 方向反向：讀回的 (BasisX, BasisY, BasisZ) ＝ (−輸入 BasisX, 輸入 BasisY, −輸入 BasisZ)。也就是 **CreateSection 把輸入的 BasisZ 當成「看向的方向」（遠離觀看者）**，而 `View.CropBox`（讀回）的 BasisZ 是 `ViewDirection`（朝向觀看者）。0.7.3 把「讀回約定」直接當輸入，所以整個框繞向上軸轉了 180°：看向相反、近面變成原本的遠裁面（原點落在 y＝55.68 ＝遠裁深度 49.93 之外）、切面線也跑到另一端。
+3. 讀回原點是近面左下角（局部 Min＝(0,0,−深度)、Max＝(寬,高,0)），不是輸入的原點——讀回的原點只能用來比「沿視向的近面位置」，不能比橫向位置（0.7.3 的 `originMatches／shiftAlongSourceViewDirFt` 只比沿視向，所以不受影響）。
+4. 與官方範例一致：常見的 CreateSection 範例是 `BasisZ＝BasisX × BasisY`、`Min.Z＝0`、`Max.Z＝深度`（體積在 +BasisZ 側＝看向的方向）。
+
+### 24.2 修正：`SectionMath.ToCreateSectionInput`
+
+期望讀回 (右, 上, ViewDir)、局部 Min／Max 為 `Plan` 的結果，輸入改給：
+- BasisX＝−右、BasisY＝上、BasisZ＝−ViewDir（右手系：(−右)×上＝−ViewDir）；原點不變；
+- 局部範圍：X∈[−MaxX, −MinX]、Y 不變、Z∈[−MaxZ, −MinZ]（遠裁深度 d 時 Z∈[0, d]）。
+世界體積與原本要求的相同，只是把「看向」寫對。純函式、`SectionInputCanopyTests` 用上表實機數字建模型（輸入 (X,Y,Z)→讀回 (−X,Y,−Z)、原點在近面左下角）驗證：舊輸入重現 0.7.3 的讀回（origin (70.4167, 55.6836, −20.0833)、right (−1,0,0)、viewDir (0,1,0)）；新輸入在 id／shiftP／shiftM／flip／far／斜向下讀回都等於 `Plan`（視向內積 1、沿視向近面位移 0／±10、flip 時 viewDir＝−來源、遠裁深度 15）。
+
+**自我檢查（`CreateSectionTemp`）**：`CreateSection` 後立即讀回 CropBox，視向內積 < 0.99999 或近面（沿視向）與預期差 > 0.01 ft 時，刪掉暫存剖面、改用 0.7.3 的未轉換輸入重建一次；兩種輸入都不吻合就保留轉換後的結果並在 `sectionOverride.notes` 說明。**這個約定只有一個視圖（677684）、一個 Revit 版本（2024）的實機根據**；其他視圖類型（立面、詳圖）、其他版本未驗證。
+
+`sectionOverride.notes` 的「Far Clipping 參數唯讀」說明改為只在暫存值與預期不同時才寫（0.7.3 的 id 案兩邊都是 2，那行是多餘的）。
+
+### 24.3 屬性複製：id 案少畫的是什麼
+
+0.7.3 id（反向）vs plain：元件 5277／5274（Planting、Toposolid、Site、Views 各多 1、Levels 少 2）、`view` 內的 scale／displayStyle（HLR）等欄位相同（只有 `usedTempView` 不同），`links[].elementCount` 的差異（例如 4→2）來自視向不同；線數 27899／46956。逐類別（線數 plain → id）：Planting 20594 → 8460、Furniture 4969 → 1751、Lighting Fixtures 3870 → 922、**Structural Framing 2160 → 0**、Floors 994 → 85、Generic Models 1333 → 432、Toposolid 706 → 37、Walls 7408 → 6836、Roofs 112 → 0、Parking 100 → 0；`linesByClass.cut` 548 → 36（切面線幾乎消失）。
+
+**判讀（推論，未用實機驗證）**：這個形態（切面線消失、遠處的梁／屋頂／停車全部無線、元件數不變、`view` 屬性相同）符合「從遠裁面那側往回看」：切面平面換到 y＝55.68 的另一端，原本被切到的梁／屋頂不再被切，從背面看過去又被前面的牆遮掉（HLR），所以**多數差異是方向反向造成，不是屬性沒複製**。能不能把屬性複製的缺口與方向分開，要等 0.7.4 實機 id 案（方向已正確）：元件數與線數與 plain 差 ≤ 2% 才算複製完整。
+
+為了在實機出現缺口時能直接看到原因並補上，0.7.4 在 `CopyViewProperties` 新增 **V/G 核對與補洞**（`RepairVisibilityGraphics`）：逐類別（含子類別，模型＋註解）比對來源與暫存視圖的 Hide 狀態與 `OverrideGraphicSettings`（線寬、半色調、透明度、線型、顏色、前景圖樣、詳細程度），逐過濾器比對存在、可見性與覆寫；不一致者把來源值寫進暫存視圖，數量記進 `overrideLog`（`section.vgCheck categories=… hiddenDiff=… overrideDiff=… filterMissing=… filterDiff=… repaired=… failed=…`），有不一致時也寫進 `sectionOverride.notes`。實機若 `vgCheck` 全為 0 而 id 案仍與 plain 差 > 2%，缺口在別處（連結模型顯示設定、視圖專屬的剖面線顯示、Underlay 等），再用 `notes` 查。
+
+**「Duplicate 原視圖後移動剖面記號」的作法沒有測**：離線無法驗證 `ElementTransformUtils.MoveElement`／`RotateElement` 對 ViewSection 的行為，也不能動 Revit，所以 0.7.4 維持 CreateSection＋屬性複製，不把未驗證的路徑放進程式。若 0.7.4 的 id 案仍有缺口，下一步才實驗 Duplicate＋移動（只有「位置平移」可行，方向反轉要旋轉記號，風險更高）。
+
+### 24.4 植栽樹冠資訊（`canopy`）
+
+目的：網頁自己合成樹冠圓，不再取自 Revit 答案圖面。`export_view_2d` 的 `elements[]`（類別 `OST_Planting`，含 RPC）與 `export_family_symbols` 的 `instances[]`（含被 `skipped=aboveCutModelLines` 略過者，此時多 `family／typeName／origin`）各多一個 `canopy` 物件：
+
+```
+canopy: {
+  bbox3d: [minX,minY,minZ,maxX,maxY,maxZ],   // 主模型座標英呎（Element.get_BoundingBox(null)；連結元件已轉回主模型座標）
+  bboxSizeFt: [dx,dy,dz], bboxCenterXy: [cx,cy],
+  family, type,                               // 族群名、類型名
+  params: [ { name, scope: "instance"|"type", dataType, isLength, valueFt, value, display } ],
+  note?                                       // 讀不到外框／沒有樹冠類參數時的說明
+}
+```
+`params` 只含名稱像樹冠／直徑的有值參數（不分大小寫子字串：canopy、crown、spread、diameter、radius；中文：樹冠、冠、徑、直徑、半徑、幅；`CanopyMath.IsCanopyParamName`），實例與類型（Symbol）參數都找。`isLength=true` 時 `valueFt` 為英呎（內部單位），`display` 是 Revit 依專案單位的顯示字串；非長度的數值（整數、角度、比例）只有 `value`（原始值），`valueFt` 為 null。
+
+**未驗證**：①Snowdon 的 RPC 植栽有沒有這類參數、參數名稱是什麼（沒有時 `params` 為空、`note` 說明，網頁只能用 bbox）；②RPC 的 `BoundingBox` 是否貼近真實樹冠（RPC 的外框可能是整個 RPC 資產盒）。實機請抽幾棵樹，把 `canopy` 貼回與 Revit 圖面的樹冠圓半徑比對。`export_family_symbols` 的 `packInstances`（公尺單位的打包輸出）未加 `canopy`。
+
+### 24.5 版本與工具
+
+版本 0.7.4：`ping.version`、`exporter`；`tools/run_probe.ps1` 檢查 0.7.4。單元測試 90 項（0.7.3 的 65 項＋`SectionInputCanopyTests` 25 項）。**以上全部尚未實機驗證**；驗證步驟見 `verify_0.7.4.md`。
