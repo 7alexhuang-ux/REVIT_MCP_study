@@ -5,7 +5,7 @@
 > 版本：`schema="revit-drawing2d"`、`version=1`。格式變更時遞增 `version` 並更新本文。
 > 外掛版本 **0.2.0**（2026-12-08）：新增 §6 元件 `transform`、頂層 `planRegions[]`（§6.1）、`tools/family_symbols.py`（§17）。只新增欄位、不刪舊欄位，所以 `version` 仍為 1。
 > 外掛版本 **0.3.0**（2026-12-08）：新增頂層 `links[]`（§6.2：每個連結模型的實例變換、此視圖的顯示設定、連結視圖的 View Range）；`planRegions[]` 新增連結模型來源（§6.1）；`elements[]` 新增 `docTitle`、`uidSynthetic`、`ownerView`（§6）；`tools/check_links.py` 驗收腳本。同樣只新增欄位，`version` 仍為 1。
-> 外掛版本 **0.4.0**（2026-12-08）：`elements[]` 新增 `bbox3d`、`levelId`／`levelName`／`levelElevFt`、`baseOffset`、牆的頂部約束欄位（§6）。用來查「剖切面以上的元件為何被 Revit 畫出切面線」（GLB 高度是否與 Revit 一致）。只新增欄位，`version` 仍為 1。**尚未部署實匯，欄位內容皆未驗證。**
+> 外掛版本 **0.4.0**（2026-12-08）：`elements[]` 新增 `bbox3d`、`levelId`／`levelName`／`levelElevFt`、`baseOffset`、牆的頂部約束欄位（§6）。用來查「剖切面以上的元件為何被 Revit 畫出切面線」（GLB 高度是否與 Revit 一致）。另新增 `view.primaryViewId／primaryViewName`（來源視圖是相依視圖時的主視圖，並從主視圖補收 Plan Region，`planRegions[].via=primaryView`）與 `view.underlayBaseLevelId／Name`、`underlayTopLevelId／Name`。只新增欄位，`version` 仍為 1。**尚未部署實匯，欄位內容皆未驗證。**
 
 ## 1. 用途與兩種來源
 
@@ -46,6 +46,8 @@
 | 欄位 | 說明 |
 |---|---|
 | `id`、`uniqueId`、`name`、`viewType`（`FloorPlan` 等，Revit `ViewType` 名）、`scale`、`displayStyle`、`doc`（文件標題） | 基本識別 |
+| `primaryViewId`、`primaryViewName` | **0.4.0**：來源視圖是**相依視圖**（`View.GetPrimaryViewId()` 有效）才有。相依視圖的 Plan Region 屬於主視圖（`OwnerViewId`＝主視圖），用來源視圖 id 篩的收集器讀不到，外掛 0.4 另從主視圖補收（`planRegions[].via="primaryView"`）。0.3 以前的匯出沒有這欄，無法判斷 A101 L1 是否為相依視圖 |
+| `underlayBaseLevelId／Name`、`underlayTopLevelId／Name` | **0.4.0**：平面視圖 Underlay 的底部／頂部樓層（`ViewPlan.GetUnderlayBaseLevel／GetUnderlayTopLevel`），無則不輸出 |
 | `origin`、`right`、`up`、`viewDir` | 視圖座標系（見 §2） |
 | `cropActive` | 裁剪框是否啟用 |
 | `cropUv` | `[minU, minV, maxU, maxV]`，由 `View.CropBox`（含其 Transform）四角投影而得；沒有為 `null` |

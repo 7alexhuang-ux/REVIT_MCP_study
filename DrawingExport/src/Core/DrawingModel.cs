@@ -47,6 +47,12 @@ namespace RevitDrawingExport.Core
         /// <summary>覆寫參數與實際套用結果的文字紀錄（含失敗項）。</summary>
         public List<string> OverrideLog = new List<string>();
         public long SourceViewId = -1;
+        /// <summary>0.4.0：來源視圖若是相依視圖（View.GetPrimaryViewId 有效）＝主視圖 id／名稱；相依視圖的 Plan Region 屬於主視圖。</summary>
+        public long PrimaryViewId = -1;
+        public string PrimaryViewName;
+        /// <summary>0.4.0：平面視圖的 Underlay（底圖）樓層 id（ViewPlan.GetUnderlayBaseLevel／GetUnderlayTopLevel），無為 -1。</summary>
+        public long UnderlayBaseLevelId = -1, UnderlayTopLevelId = -1;
+        public string UnderlayBaseLevelName, UnderlayTopLevelName;
     }
 
     /// <summary>View Range 的一個平面：參照樓層＋偏移＝絕對高度（英呎，Revit 內部座標）。</summary>
@@ -370,6 +376,9 @@ namespace RevitDrawingExport.Core
                 if (v.CropUv == null) w.WriteNull();
                 else { w.WriteStartArray(); foreach (var x in v.CropUv) WriteNum(w, x); w.WriteEndArray(); }
                 if (v.SourceViewId >= 0) Prop(w, "sourceViewId", v.SourceViewId);
+                if (v.PrimaryViewId >= 0) { Prop(w, "primaryViewId", v.PrimaryViewId); Prop(w, "primaryViewName", v.PrimaryViewName); }
+                if (v.UnderlayBaseLevelId >= 0) { Prop(w, "underlayBaseLevelId", v.UnderlayBaseLevelId); Prop(w, "underlayBaseLevelName", v.UnderlayBaseLevelName); }
+                if (v.UnderlayTopLevelId >= 0) { Prop(w, "underlayTopLevelId", v.UnderlayTopLevelId); Prop(w, "underlayTopLevelName", v.UnderlayTopLevelName); }
                 Prop(w, "usedTempView", v.UsedTempView);
                 if (v.OverrideLog.Count > 0)
                 {

@@ -122,7 +122,33 @@ namespace RevitDrawingExport.Export
                 ce.Export(view);
             }
             // Plan Region 屬於來源視圖（臨時複製視圖不一定帶 plan region），一律從來源視圖讀
-            if (source is ViewPlan) PlanRegionReader.Read(doc, source, frame, ctx.Data);
+            if (source is ViewPlan) PlanRegionReader.Read(doc, source, frame, ctx.Data, null);
+            // 0.4.0：相依視圖（dependent view）的 Plan Region 屬於「主視圖」，來源視圖的收集器讀不到，另從主視圖讀
+            try
+            {
+                var pid = source.GetPrimaryViewId();
+                if (pid != null && pid.Value > 0)
+                {
+                    var pv = doc.GetElement(pid) as View;
+                    if (pv != null)
+                    {
+                        info.PrimaryViewId = pid.Value; info.PrimaryViewName = pv.Name;
+                        if (pv is ViewPlan) PlanRegionReader.Read(doc, pv, frame, ctx.Data, "primaryView");
+                    }
+                }
+            }
+            catch (Exception ex) { ctx.Data.Stats.Warnings.Add("主視圖（相依視圖）Plan Region 收集失敗：" + ex.GetType().Name + " " + ex.Message); }
+            try
+            {
+                var vp = source as ViewPlan;
+                if (vp != null)
+                {
+                    var ub = vp.GetUnderlayBaseLevel(); var ut = vp.GetUnderlayTopLevel();
+                    if (ub != null && ub.Value > 0) { info.UnderlayBaseLevelId = ub.Value; info.UnderlayBaseLevelName = (doc.GetElement(ub) as Level)?.Name; }
+                    if (ut != null && ut.Value > 0) { info.UnderlayTopLevelId = ut.Value; info.UnderlayTopLevelName = (doc.GetElement(ut) as Level)?.Name; }
+                }
+            }
+            catch (Exception ex) { ctx.Data.Stats.Warnings.Add("Underlay 讀取失敗：" + ex.GetType().Name + " " + ex.Message); }
             // 0.3.0：連結模型的顯示設定（links[]）與連結 Plan Region；用來源視圖的 GetLinkOverrides
             try { LinkReader.Read(doc, source, frame, ctx.Data); }
             catch (Exception ex) { ctx.Data.Stats.Warnings.Add("links 讀取失敗：" + ex.GetType().Name + " " + ex.Message); }

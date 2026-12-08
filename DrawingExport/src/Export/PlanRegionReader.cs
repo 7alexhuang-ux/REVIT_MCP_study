@@ -19,7 +19,7 @@ namespace RevitDrawingExport.Export
     public static class PlanRegionReader
     {
         /// <summary>主模型：收集來源視圖內的 Plan Region。</summary>
-        public static void Read(Document doc, View source, ViewFrame frame, DrawingData data)
+        public static void Read(Document doc, View source, ViewFrame frame, DrawingData data, string via)
         {
             try
             {
@@ -31,6 +31,7 @@ namespace RevitDrawingExport.Export
                     {
                         var r = ReadOne(doc, source, frame, e, null);
                         if (r.Uid == null) { r.Uid = "host#" + r.Id; r.UidSynthetic = true; }
+                        r.Source = "host"; if (via != null) r.Via = via;
                         data.PlanRegions.Add(r);
                     }
                     catch (Exception ex) { data.Stats.Warnings.Add("planRegion " + e.Id.Value + " 讀取失敗：" + ex.GetType().Name + " " + ex.Message); }
