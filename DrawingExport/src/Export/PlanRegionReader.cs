@@ -18,20 +18,24 @@ namespace RevitDrawingExport.Export
     /// </summary>
     public static class PlanRegionReader
     {
-        /// <summary>主模型：收集來源視圖內的 Plan Region。</summary>
+        /// <summary>
+        /// 主模型：收集來源視圖的 Plan Region。
+        /// 0.5.0：改為「全文件收集、以 OwnerViewId 篩」。0.4 以前用 FilteredElementCollector(doc, viewId)，
+        /// 它只回傳在該視圖「可見」的元件；Plan Region 類別在可見性設定被關掉時（常見做法），區域照樣影響剖切卻收不到。
+        /// hiddenInView＝不在視圖可見收集器內（類別或元件被隱藏）。
+        /// </summary>
         public static void Read(Document doc, View source, ViewFrame frame, DrawingData data, string via)
         {
             try
             {
-                var col = new FilteredElementCollector(doc, source.Id)
-                    .OfCategory(BuiltInCategory.OST_PlanRegion).WhereElementIsNotElementType();
-                foreach (var e in col)
+                foreach (var e in CollectOwned(doc, source.Id))
                 {
                     try
                     {
                         var r = ReadOne(doc, source, frame, e, null);
                         if (r.Uid == null) { r.Uid = "host#" + r.Id; r.UidSynthetic = true; }
                         r.Source = "host"; if (via != null) r.Via = via;
+                        r.HiddenInView = !IsVisibleIn(doc, source.Id, e.Id);
                         data.PlanRegions.Add(r);
                     }
                     catch (Exception ex) { data.Stats.Warnings.Add("planRegion " + e.Id.Value + " 讀取失敗：" + ex.GetType().Name + " " + ex.Message); }
@@ -101,6 +105,31 @@ namespace RevitDrawingExport.Export
                 return false;
             }
         }
+
+        /// <summary>0.5.0：全文件中 OwnerViewId＝viewId 的 Plan Region（不受視圖可見性影響）。</summary>
+        public static List<Element> CollectOwned(Document doc, ElementId viewId)
+        {
+            var list = new List<Element>();
+            foreach (var e in new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_PlanRegion).WhereElementIsNotElementType())
+            {
+                try { if (e.OwnerViewId == viewId) list.Add(e); } catch { }
+            }
+            return list;
+        }
+
+        /// <summary>元件是否在視圖的可見收集器內（FilteredElementCollector(doc, viewId) 只回傳可見元件）。</summary>
+        public static bool IsVisibleIn(Document doc, ElementId viewId, ElementId id)
+        {
+            try
+            {
+                var ids = new List<ElementId> { id };
+                return new FilteredElementCollector(doc, viewId).WherePasses(new ElementIdSetFilter(ids)).GetElementCount() > 0;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>0.5.0：讀單一 Plan Region（inspect_elements 用；view 可為 null）。</summary>
+        public static PlanRegionRec ReadPublic(Document doc, View view, ViewFrame frame, Element e) { return ReadOne(doc, view, frame, e, null); }
 
         private static XYZ Tx(Transform xf, XYZ p) { return xf == null ? p : xf.OfPoint(p); }
 

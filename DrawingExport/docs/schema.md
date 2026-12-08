@@ -7,6 +7,8 @@
 > 外掛版本 **0.3.0**（2026-12-08）：新增頂層 `links[]`（§6.2：每個連結模型的實例變換、此視圖的顯示設定、連結視圖的 View Range）；`planRegions[]` 新增連結模型來源（§6.1）；`elements[]` 新增 `docTitle`、`uidSynthetic`、`ownerView`（§6）；`tools/check_links.py` 驗收腳本。同樣只新增欄位，`version` 仍為 1。
 > 外掛版本 **0.4.0**（2026-12-08）：`elements[]` 新增 `bbox3d`、`levelId`／`levelName`／`levelElevFt`、`baseOffset`、牆的頂部約束欄位（§6）。用來查「剖切面以上的元件為何被 Revit 畫出切面線」（GLB 高度是否與 Revit 一致）。另新增 `view.primaryViewId／primaryViewName`（來源視圖是相依視圖時的主視圖，並從主視圖補收 Plan Region，`planRegions[].via=primaryView`）與 `view.underlayBaseLevelId／Name`、`underlayTopLevelId／Name`。只新增欄位，`version` 仍為 1。**尚未部署實匯，欄位內容皆未驗證。**
 
+> 外掛版本 **0.5.0**（2026-12-08，已建置、**尚未部署**）：①修正 §16 覆寫路徑——0.4 在交易外呼叫 `doc.Regenerate()`，實機丟 `InvalidOperationException: Modification of the document is forbidden`，所有 `viewRange`／`section` 覆寫匯出都失敗（TransactionGroup 有撤銷，模型未改）；②主模型 `planRegions[]` 改為全文件收集、以 `OwnerViewId` 篩（0.4 以前用 `FilteredElementCollector(doc, viewId)`，只回傳視圖中**可見**的元件，Plan Region 類別被隱藏時收不到），新增 `planRegions[].hiddenInView`；③新增唯讀指令 `inspect_elements`（§18）。`version` 仍為 1。
+
 ## 1. 用途與兩種來源
 
 同一個 JSON 格式有兩個產生者，`compare.py` 可以把兩份互相比：
@@ -207,6 +209,7 @@ API 查證（Revit 2024，`Nice3point.Revit.Api.RevitAPI 2024.0.0` 的 `RevitAPI
 | `ping` | — | `{pong, exporter, version, schemaVersion, revit, revitBuild, document, time}` |
 | `list_sheets` | — | `{document, count, sheets:[{sheetNumber, name, uniqueId, id, isPlaceholder, viewports:[{viewportId, viewId, viewUniqueId, viewName, viewType, scale, sheetBox:{center,min,max}}]}]}` |
 | `export_view_2d` | `viewId`（long）或 `viewUniqueId`；`outPath`（絕對路徑，.json）；選用 `selfTessellate`、`arcTolerance`、`includeGeometricObjects`、`includeAnnotations`、`includePatternLines`、`includeFaces`、`forceDisplayStyle`（`Wireframe`／`HLR`…）；選用覆寫 `viewRange`、`section`（見 §16） | `{outPath, bytes, schemaVersion, view, elements, polylines, segments, texts, fills, faceEdges, errors, depthSpanFeet, linesByCategory, linesByClass, callbacks, errorSamples, warnings, usedTempView, overrideLog, viewRange, sectionBox, fillPatterns, planRegions, planRegionsFromLinks, links, familyInstances, elapsedMs}`（`planRegions`＝輸出的 Plan Region 數；`planRegionsFromLinks`＝其中來自連結模型者；`links`＝`links[]` 筆數；`familyInstances`＝帶 `transform` 的元件數） |
+| `inspect_elements` | **0.5.0** 唯讀：`viewId` 或 `viewUniqueId`；`elementIds`（long 陣列）或 `elementUniqueIds`；選用 `includeParams`（預設 true）、`includeTypeParams`（預設 false）、`outPath`（.json，有給就寫檔、只回摘要） | 見 §18 |
 | `export_sheet_2d` | （D4 預留） | 目前回錯誤，要求改用 `list_sheets` ＋ 逐視埠 `export_view_2d` |
 
 `sheetBox`（`Viewport.GetBoxCenter／GetBoxOutline`，圖紙座標英呎）是 D4 網頁依視埠組合圖紙所需。
@@ -282,3 +285,13 @@ python tools/family_symbols.py --selftest
 - 輸出 `symbols.json`（`schema="revit-family-symbols"`）：`symbols[]`＝`{typeUniqueId, typeId, familyName, typeName, category, instances, consistentInstances, consistency, variants:{asIs,flipX}, referenceElementId, lines:[{p:[lx0,ly0,…], cls, w, wmm, c, pat, patName, t, ht, pen, src}]}`，座標＝本地英呎，線屬性為匯出原值。
 - 自測 `--selftest`：手造 5 個同型實例（0°、90°＋一條線反向、鏡射基底行列式 −1、transform 沒帶鏡射且整體偏 0.03 mm、缺一條線）＋ 1 個別型，確認反算回同一組本地符號、一致率 4/5、flipX 變體 1 個、非平面視圖拒絕。
 - 限制：符號含「剖切高度相關」的線（例如門在不同 cut plane 下顯示不同）時，同型實例會不一致，`consistency` 會反映；同一視圖內剖切高度是固定的，要得到完整符號需用不同 View Range 重匯出再合併（本工具未做合併）。
+
+## 18. inspect_elements（0.5.0，唯讀，**未實機驗證**）
+
+用途：查「某些元件在某視圖為何這樣顯示」（例：剖切面以上的元件為何以切面筆寬畫出）。不開交易、不改模型。回傳（或寫進 `outPath`）：
+
+- `view`：`id／name／viewType`、`templateId／templateName`、`templateControlled`（樣板控制中的參數名，例如 View Range、V/G Overrides Filters）、`primaryViewId`、`viewRange`（同 §4）、`phase`、`parameters`（視圖全部參數：Display Model、Phase Filter、Discipline、Depth Clipping…，`[名稱, 值]`，Double 值為「顯示字串 | 內部值」）。
+- `filters`／`templateFilters`：`{id, name, kind, enabled, visible, overridesNonDefault, overrides, categories}`（`View.GetFilters／GetIsFilterEnabled／GetFilterVisibility／GetFilterOverrides`）。
+- `planRegions`：本視圖與（相依視圖時）主視圖擁有的 Plan Region，**全文件以 `OwnerViewId` 收集，含被隱藏者**：`{id, uid, owner(view|primaryView), hiddenInView, boundarySource, sketchZFt, loops, loopsUv, viewRangeRaw, requestedElementsInside, parameters}`。
+- `elements[]`：`{id, uid, category, bic, family, type, level, visibleInView, isHidden, categoryHidden, elementOverrides, categoryOverrides, filtersHit[], phaseCreated, phaseDemolished, phaseStatus, designOption, group, host{hostId,hostCategory,hostLevel,superComponentId}, wall{kind,isStackedMember,stackedOwnerId}, workset, bbox3d, bboxInView, inPlanRegions[], parameters, typeParameters}`。`inPlanRegions`＝3D 外框中心點 XY 落在該區域邊界內（偶奇規則）。`filtersHit` 只列命中（或判斷出錯）的過濾器：Selection filter 看元件清單；Parameter filter 先看類別、再 `GetElementFilter().PassesFilter(e)`。
+- 覆寫物件：`{nonDefault, projLineWeight, cutLineWeight（-1＝未覆寫）, projLineColor, cutLineColor, projLinePattern, cutLinePattern, halftone, transparency, detailLevel, cutFgPattern, surfaceFgPattern}`。

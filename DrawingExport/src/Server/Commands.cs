@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.4.0";
+        public const string Version = "0.5.0";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -41,13 +41,14 @@ namespace RevitDrawingExport.Server
                     case "ping": resp.Data = Ping(app); break;
                     case "list_sheets": resp.Data = ListSheets(app); break;
                     case "export_view_2d": resp.Data = ExportView2D(app, p); break;
+                    case "inspect_elements": resp.Data = InspectElements(app, p); break;
                     case "export_sheet_2d":
                         // D4 預留：整張圖紙匯出。目前建議做法＝list_sheets 取每個視埠的 viewId，逐一 export_view_2d，
                         // 網頁依 sheetBox 組合。CustomExporter 能否直接對 ViewSheet 執行尚未實測（見 docs/schema.md）。
                         resp.Error = "export_sheet_2d 尚未實作（D4）。請用 list_sheets 取視埠，逐一 export_view_2d。";
                         return resp;
                     default:
-                        resp.Error = "未知指令：" + req.CommandName + "（可用：ping, list_sheets, export_view_2d）";
+                        resp.Error = "未知指令：" + req.CommandName + "（可用：ping, list_sheets, export_view_2d, inspect_elements）";
                         return resp;
                 }
                 resp.Success = true;
@@ -151,6 +152,33 @@ namespace RevitDrawingExport.Server
             if (v == null) throw new ArgumentException("找不到視圖");
             if (v.IsTemplate) throw new ArgumentException("視圖樣板不可匯出");
             return v;
+        }
+
+        /// <summary>
+        /// 0.5.0 唯讀：viewId（或 viewUniqueId）＋ elementIds（long 陣列）或 elementUniqueIds（字串陣列）；
+        /// 選用 includeParams（預設 true）、includeTypeParams（預設 false）、outPath（.json，有給就寫檔、回傳只含摘要）。
+        /// </summary>
+        private static object InspectElements(UIApplication app, JObject p)
+        {
+            var doc = RequireDoc(app);
+            var view = ResolveView(doc, p);
+            var ids = new List<ElementId>();
+            JToken t;
+            if (p.TryGetValue("elementIds", out t) && t is JArray a1)
+                foreach (var x in a1) ids.Add(new ElementId(x.Value<long>()));
+            if (p.TryGetValue("elementUniqueIds", out t) && t is JArray a2)
+                foreach (var x in a2) { var e = doc.GetElement(x.Value<string>()); if (e != null) ids.Add(e.Id); }
+            bool inclParams = !p.TryGetValue("includeParams", out t) || t.Value<bool>();
+            bool inclType = p.TryGetValue("includeTypeParams", out t) && t.Value<bool>();
+            var result = ElementInspector.Inspect(doc, view, ids, inclParams, inclType);
+            string outPath = (string)p["outPath"];
+            if (string.IsNullOrWhiteSpace(outPath)) return result;
+            if (!Path.IsPathRooted(outPath) || !outPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("outPath 必須是絕對路徑且副檔名 .json");
+            var dir = Path.GetDirectoryName(outPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(outPath, Newtonsoft.Json.JsonConvert.SerializeObject(result, Newtonsoft.Json.Formatting.Indented), new System.Text.UTF8Encoding(false));
+            return new { outPath, bytes = new FileInfo(outPath).Length, elements = ids.Count };
         }
 
         private static object ExportView2D(UIApplication app, JObject p)

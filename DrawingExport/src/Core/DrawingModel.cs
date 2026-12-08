@@ -182,6 +182,8 @@ namespace RevitDrawingExport.Core
         public string VrDataType;
         /// <summary>實例上全部參數（名稱→值字串），供實機探查。</summary>
         public List<string[]> Params = new List<string[]>();
+        /// <summary>0.5.0：主模型 Plan Region 不在視圖可見收集器內（類別或元件被隱藏，但仍影響剖切）。</summary>
+        public bool HiddenInView;
     }
 
     /// <summary>0.3.0：主模型中的一個 RevitLinkInstance，以及它在此視圖的顯示設定與（連結視圖的）View Range。</summary>
@@ -340,7 +342,7 @@ namespace RevitDrawingExport.Core
         public List<PlanRegionRec> PlanRegions = new List<PlanRegionRec>();
         public List<LinkRec> Links = new List<LinkRec>();
         public ExportStats Stats = new ExportStats();
-        public string Exporter = "RevitDrawingExport 0.4.0";
+        public string Exporter = "RevitDrawingExport 0.5.0";
         public string RevitVersion;
         public string ExportedAtUtc;
     }
@@ -635,6 +637,7 @@ namespace RevitDrawingExport.Core
             if (pr.Via != null) Prop(w, "via", pr.Via);
             if (pr.LinkInstanceId >= 0) { Prop(w, "linkInstanceId", pr.LinkInstanceId); Prop(w, "linkInstanceUid", pr.LinkInstanceUid); Prop(w, "linkName", pr.LinkName); }
             if (pr.OwnerViewId >= 0) { Prop(w, "ownerViewId", pr.OwnerViewId); Prop(w, "ownerViewName", pr.OwnerViewName); }
+            if (pr.HiddenInView) Prop(w, "hiddenInView", true);
             Prop(w, "boundarySource", pr.BoundarySource);
             if (pr.BoundaryApprox) Prop(w, "boundaryApprox", true);
             if (!double.IsNaN(pr.SketchZ)) { w.WritePropertyName("sketchZFt"); WriteNum(w, pr.SketchZ, 6); }

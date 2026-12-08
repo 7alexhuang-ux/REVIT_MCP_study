@@ -84,9 +84,10 @@ namespace RevitDrawingExport.Export
                         }
                         catch (Exception ex) { log.Add("脫離視圖樣板失敗：" + ex.Message); }
                         ViewOverrides.Apply(doc, temp, spec, log);
+                        // 0.5.0：Regenerate 必須在交易內（0.4 在交易外呼叫，實機丟「Modification of the document is forbidden」，覆寫路徑全失敗）
+                        doc.Regenerate();
                         t.Commit();
                     }
-                    doc.Regenerate();
                     return ExportCore(doc, temp, view, opt, outPath, log, out bytes);
                 }
                 finally
