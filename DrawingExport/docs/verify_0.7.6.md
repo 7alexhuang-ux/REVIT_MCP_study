@@ -54,3 +54,5 @@ pwsh -NoProfile -File DrawingExport\tools\run_section_override.ps1 -ViewId 67768
 
 - RollBack 失敗路徑、門符號、探針、單元測試：同 `verify_0.7.5.md`／`verify_0.7.3.md`。
 - 若 `probe_line_weights` 兩種暫存視圖都沒量到線寬（`ok=false`），把 `kinds[]` 與 `log` 貼回；`export_styles` 不受影響。
+
+- 0.7.6 實測（主線 03:16）：run_styles 全成功；probe_line_weights 64／64 量到、線寬隨比例變（筆號 2–16）、模型未變；check_line_widths 15111／15111 線命中；sec076 五案全對、id 5274 元件（＝原視圖）、tempViewSelfSkipped=1。
