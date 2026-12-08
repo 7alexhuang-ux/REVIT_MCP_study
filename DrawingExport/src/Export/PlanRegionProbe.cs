@@ -15,7 +15,7 @@ namespace RevitDrawingExport.Export
         public double FineStepFt = 1.0 / 32.0;
         /// <summary>掃描範圍（絕對高程，英呎）；null＝視圖所屬標高 −2 到 +14。</summary>
         public double? ZMinFt, ZMaxFt;
-        /// <summary>探針牆長度（英呎）。</summary>
+        /// <summary>探針長度（英呎）。</summary>
         public double ProbeLenFt = 0.4;
         /// <summary>候選點格距（英呎）。</summary>
         public double SpacingFt = 1.0;
@@ -23,17 +23,36 @@ namespace RevitDrawingExport.Export
         public bool CoarseOnly;
         /// <summary>只探這些 Plan Region id（空＝全部，另一定探對照組）。</summary>
         public HashSet<long> OnlyRegions;
+        /// <summary>
+        /// 0.7.1：探針元件種類。auto（預設）＝先用 DirectShape（類別 Generic Models，一個長方體，不經牆的接合／複合層運算，不會有「Can't make Wall」）；
+        /// 放不出來或整批都不顯示就改用 wall。directshape／wall＝只用該種。
+        /// </summary>
+        public string ProbeKind = "auto";
+        /// <summary>0.7.1：總時間上限（秒，預設 300）。超過就停止放新探針，回傳已量到的部分（timedOut=true）。</summary>
+        public double MaxSeconds = 300;
+        /// <summary>0.7.1：探針總數上限（含精修，預設 1000）。</summary>
+        public int MaxProbes = 1000;
+        /// <summary>0.7.1：每個據點（對照組／各區域）一批最多同時放幾個探針（預設 12）。每批放完量測就刪掉，再放下一批；點位只需要這麼多。</summary>
+        public int BatchPerSite = 12;
     }
 
     /// <summary>
     /// 0.7.0：用「探針」量 Plan Region 實際生效的 View Range（Revit 2024 API 讀不到區域的 PlanViewRange，見 PlanRegionReader）。
-    /// 做法：TransactionGroup 內，在每個區域內的空地（以及區域外的對照組）逐高度放細小臨時牆（高度＝間距，連續堆疊），
+    /// 做法：TransactionGroup 內，在每個區域內的空地（以及區域外的對照組）逐高度放細小臨時元件（高度＝間距，連續堆疊），
     /// 以 2D 匯出判斷每個高度的探針是「被剖」「投影」或「不顯示」；轉折處再以細間距精修；最後 TransactionGroup.RollBack（不留任何改動）。
-    /// 判讀：探針牆跨過剖切面→切面線；整個在剖切面以下、下緣以上→投影線；整個在下緣以下或剖切面以上→不顯示。
-    /// 能量到：剖切面高度、「最低有顯示」高度（＝下緣／視圖深度兩者中較高者生效的那個，牆無法分辨）、最高有顯示高度。
-    /// 量不到：Top（牆在剖切面以上不顯示，與 Top 無關）、下緣與視圖深度各自的值（兩者在牆上表現相同）。
+    /// 判讀：探針跨過剖切面→切面線；整個在剖切面以下、下緣以上→投影線；整個在下緣以下→不顯示；剖切面以上是否顯示由實測決定（見 aboveCutShown）。
+    /// 能量到：剖切面高度、「最低有顯示」高度（＝下緣／視圖深度兩者中較高者生效的那個，探針無法分辨）、最高有顯示高度。
+    /// 量不到：下緣與視圖深度各自的值（兩者在探針上表現相同）。
     /// 對照組（區域外）理論上應得到視圖本身的 View Range；對照不符表示探針法不可靠，結果標 controlMatch=false。
-    /// 未實機驗證。
+    ///
+    /// 0.7.1（主線 2024-12-09 01:03 實機：放牆探針跳出模態錯誤框「Can't make Wall」，Regenerate 例外，10 分鐘後被人按 Cancel 才失敗）：
+    ///  - 每個放置交易都掛 IFailuresPreprocessor（警告刪除、錯誤＝刪掉出錯元件，刪不掉才回滾該批）＋ SetClearAfterRollback／SetForcedModalHandling(false)，
+    ///    不再出現模態對話框；失敗訊息彙整在回傳的 failures（description＋次數），下一次實跑即可看到「Can't make Wall」的真正原因。
+    ///  - 預設探針改為 DirectShape（Generic Models 的長方體）：不經牆型別的複合層／接合運算，不會 Can't make Wall。放不出來或整批都不顯示就改用牆（ProbeKind=auto）。
+    ///  - 牆探針改選單層、厚度 0.1–1 ft 且最接近 0.25 ft 的基本牆類型（原本選「最薄」，可能是厚度極小或多層的類型）。
+    ///  - 分批：每批每個據點最多 BatchPerSite 個，放完量測就刪，點位需求從 66 個降到 12 個；每批前檢查時間上限（預設 300 秒）與探針總數上限，超過回傳已量到的部分。
+    ///  - 判讀修正：剖切面以上的探針若被顯示（投影），序列 none→投影→剖→投影→none 也算單調，並回報 aboveCutShown，highestShownTop 才可能是 Top。
+    /// 尚未實機驗證。
     /// </summary>
     public static class PlanRegionProbe
     {
@@ -53,13 +72,81 @@ namespace RevitDrawingExport.Export
         private sealed class Probe
         {
             public double Z0, Z1;
-            public long WallId = -1;
+            public long WallId = -1;           // 探針元件 id（牆或 DirectShape）
             public int PointIndex;
-            public string Status = "unknown";   // none｜proj｜cut｜shown（顯示但分不出切／投）｜error
+            public string Status = "unknown";   // none｜proj｜cut｜shown（顯示但分不出切／投）｜error｜unknown（還沒放）
             public int Lines, Fills;
             public List<double> Widths = new List<double>();
             public string Error;
             public bool Fine;
+            public string Element;             // wall｜directshape
+        }
+
+        /// <summary>放置交易的失敗處理：警告刪除；錯誤＝刪掉出錯的元件（探針本來就會刪），刪不掉再試預設解法，最後才回滾該批。</summary>
+        private sealed class ProbeFailuresPreprocessor : IFailuresPreprocessor
+        {
+            public readonly Dictionary<string, int> Counts = new Dictionary<string, int>();
+            public int DeletedElements, DeletedWarnings, RolledBack;
+
+            public FailureProcessingResult PreprocessFailures(FailuresAccessor fa)
+            {
+                bool rollback = false;
+                IList<FailureMessageAccessor> msgs;
+                try { msgs = fa.GetFailureMessages(); } catch { return FailureProcessingResult.Continue; }
+                foreach (var m in msgs)
+                {
+                    FailureSeverity sev = FailureSeverity.Error;
+                    string text = "?";
+                    try { sev = m.GetSeverity(); } catch { }
+                    try { text = m.GetDescriptionText(); } catch { }
+                    string key = sev + "｜" + text;
+                    int n; Counts.TryGetValue(key, out n); Counts[key] = n + 1;
+                    if (sev == FailureSeverity.Warning)
+                    {
+                        try { fa.DeleteWarning(m); DeletedWarnings++; } catch { }
+                        continue;
+                    }
+                    bool done = false;
+                    try
+                    {
+                        var ids = m.GetFailingElementIds();
+                        if (ids != null && ids.Count > 0)
+                        {
+                            var list = ids.ToList();
+                            if (fa.IsElementsDeletionPermitted(list)) { fa.DeleteElements(list); DeletedElements += list.Count; done = true; }
+                        }
+                    }
+                    catch { }
+                    if (!done)
+                    {
+                        try { if (m.HasResolutions()) { fa.ResolveFailure(m); done = true; } } catch { }
+                    }
+                    if (!done) rollback = true;
+                }
+                if (rollback) { RolledBack++; return FailureProcessingResult.ProceedWithRollBack; }
+                return FailureProcessingResult.Continue;
+            }
+        }
+
+        private sealed class Ctx
+        {
+            public Document Doc; public View View; public Level Gen; public WallType Wt; public ProbeOptions Opt;
+            public HashSet<long> AllIds = new HashSet<long>();
+            public List<string> Warnings = new List<string>(), Log = new List<string>();
+            public ProbeFailuresPreprocessor Pre = new ProbeFailuresPreprocessor();
+            public List<string> Kinds = new List<string>(); public int KindIdx; public bool KindLocked;
+            public System.Diagnostics.Stopwatch Sw;
+            public bool TimedOut, ProbeLimit;
+            public int Batches, Placed, PlacedFailed;
+            public HashSet<string> VisEnsured = new HashSet<string>();
+            public Dictionary<string, int> PlacedByKind = new Dictionary<string, int>();
+            public string Kind { get { return Kinds[KindIdx]; } }
+            public bool TimeOk()
+            {
+                if (Sw.Elapsed.TotalSeconds > Opt.MaxSeconds) { TimedOut = true; return false; }
+                if (Placed >= Opt.MaxProbes) { ProbeLimit = true; return false; }
+                return true;
+            }
         }
 
         // ================================================================ 入口
@@ -69,13 +156,14 @@ namespace RevitDrawingExport.Export
             var vp = view as ViewPlan;
             if (vp == null) throw new ArgumentException("probe_plan_regions 只支援平面視圖");
             Level gen = vp.GenLevel;
-            if (gen == null) throw new InvalidOperationException("視圖沒有 GenLevel，無法放置探針牆");
+            if (gen == null) throw new InvalidOperationException("視圖沒有 GenLevel，無法放置探針");
             var warnings = new List<string>();
 
             var expected = ViewOverrides.ReadViewRange(doc, view);
             double zMin = opt.ZMinFt ?? (gen.Elevation - 2.0);
             double zMax = opt.ZMaxFt ?? (gen.Elevation + 14.0);
             if (zMax <= zMin + opt.StepFt) throw new ArgumentException("掃描高度範圍太小");
+            if (opt.BatchPerSite < 1) opt.BatchPerSite = 1;
 
             // ---- 區域與候選點（交易外，唯讀）----
             var frame = new ViewFrame(new Vec3(view.Origin.X, view.Origin.Y, view.Origin.Z), new Vec3(view.RightDirection.X, view.RightDirection.Y, view.RightDirection.Z),
@@ -100,7 +188,7 @@ namespace RevitDrawingExport.Export
             var occ = BuildOccupancy(doc, view);
             Func<double, double, bool> inCrop = CropTester(view);
             var sites = new List<Site>();
-            int needPts = (int)Math.Ceiling((zMax - zMin) / opt.StepFt) + 2;
+            int needPts = Math.Max(1, opt.BatchPerSite);   // 0.7.1：分批放，一批只需要 BatchPerSite 個點位
             foreach (var rr in regions)
             {
                 if (opt.OnlyRegions != null && opt.OnlyRegions.Count > 0 && !opt.OnlyRegions.Contains(rr.Id)) continue;
@@ -121,81 +209,65 @@ namespace RevitDrawingExport.Export
             }
 
             int elemBefore = CountElements(doc);
-            var wallType = PickWallType(doc);
-            if (wallType == null) throw new InvalidOperationException("找不到可用的基本牆類型");
-            var allProbeIds = new HashSet<long>();
-            var log = new List<string>();
+            string kindOpt = (opt.ProbeKind ?? "auto").Trim().ToLowerInvariant();
+            if (kindOpt != "auto" && kindOpt != "directshape" && kindOpt != "wall") throw new ArgumentException("probeKind 只能是 auto／directshape／wall");
+            var c = new Ctx { Doc = doc, View = view, Gen = gen, Opt = opt, Sw = sw };
+            c.Warnings = warnings;
+            if (kindOpt == "auto") { c.Kinds.Add("directshape"); c.Kinds.Add("wall"); } else c.Kinds.Add(kindOpt);
+            object wallTypeInfo = null;
+            if (c.Kinds.Contains("wall"))
+            {
+                c.Wt = PickWallType(doc, out wallTypeInfo);
+                if (c.Wt == null)
+                {
+                    if (kindOpt == "wall") throw new InvalidOperationException("找不到可用的基本牆類型");
+                    c.Kinds.Remove("wall"); c.Log.Add("找不到可用的基本牆類型，只用 DirectShape");
+                }
+            }
+
+            // 全部高度先建好（未放置＝unknown）；放的時候分批
+            foreach (var s in sites)
+            {
+                s.Probes.Clear();
+                if (s.Points.Count == 0) continue;
+                for (double z = zMin; z < zMax - Eps; z += opt.StepFt) s.Probes.Add(new Probe { Z0 = z, Z1 = z + opt.StepFt });
+                if (s.Points.Count < needPts && s.Note == null) s.Note = "空地不足：一批只能放 " + s.Points.Count + " 個（較慢但仍量得到）";
+            }
+
             bool rolledBack = false;
             using (var tg = new TransactionGroup(doc, "RevitDrawingExport 探針"))
             {
                 tg.Start();
                 try
                 {
-                    // 牆類別在視圖被隱藏時（臨時）打開，TransactionGroup 結束會復原
-                    using (var t = new Transaction(doc, "RevitDrawingExport 探針：牆可見"))
-                    {
-                        t.Start();
-                        try
-                        {
-                            var wc = Category.GetCategory(doc, BuiltInCategory.OST_Walls);
-                            if (wc != null && view.GetCategoryHidden(wc.Id)) { view.SetCategoryHidden(wc.Id, false); log.Add("牆類別在此視圖被隱藏，已臨時打開（會復原）"); }
-                        }
-                        catch (Exception ex) { warnings.Add("檢查牆類別可見性失敗：" + ex.Message); }
-                        t.Commit();
-                    }
-
                     // ---- 粗掃 ----
-                    foreach (var s in sites)
-                    {
-                        s.Probes.Clear();
-                        int j = 0;
-                        for (double z = zMin; z < zMax - Eps && j < s.Points.Count; z += opt.StepFt, j++)
-                            s.Probes.Add(new Probe { Z0 = z, Z1 = z + opt.StepFt, PointIndex = j });
-                        if (s.Points.Count < needPts - 1 && s.Note == null) s.Note = "空地不足：只放了 " + s.Probes.Count + " / " + (needPts - 2) + " 個高度";
-                    }
-                    PlaceAndMeasure(doc, view, gen, wallType, sites, opt, allProbeIds, warnings);
+                    MeasureInBatches(c, sites);
 
                     // ---- 精修 ----
-                    if (!opt.CoarseOnly)
+                    if (!opt.CoarseOnly && c.TimeOk())
                     {
                         var fineSites = new List<Site>();
                         foreach (var s in sites)
                         {
                             var fine = new List<Probe>();
-                            var coarse = s.Probes.Where(p => p.Status != "error").OrderBy(p => p.Z0).ToList();
+                            var coarse = s.Probes.Where(p => p.Status != "error" && p.Status != "unknown").OrderBy(p => p.Z0).ToList();
                             for (int i = 0; i + 1 < coarse.Count; i++)
                             {
                                 if (Rank(coarse[i].Status) == Rank(coarse[i + 1].Status)) continue;
                                 double lo = coarse[i].Z0, hi = coarse[i + 1].Z1;
                                 for (double z = lo; z < hi - Eps; z += opt.FineStepFt) fine.Add(new Probe { Z0 = z, Z1 = z + opt.FineStepFt, Fine = true });
                             }
-                            // 點位不夠就分批：每批最多 s.Points.Count 個
                             fineSites.Add(new Site { Kind = s.Kind, RegionId = s.RegionId, HiddenInView = s.HiddenInView, Points = s.Points, Probes = fine, Note = s.Note });
                         }
-                        // 先刪掉粗掃探針，點位才空得出來
-                        DeleteProbes(doc, sites);
-                        int maxBatch = fineSites.Max(x => (x.Probes.Count + Math.Max(1, x.Points.Count) - 1) / Math.Max(1, x.Points.Count));
-                        for (int b = 0; b < maxBatch; b++)
-                        {
-                            var bs = new List<Site>();
-                            foreach (var fs in fineSites)
-                            {
-                                int cap = Math.Max(1, fs.Points.Count);
-                                var slice = fs.Probes.Skip(b * cap).Take(cap).ToList();
-                                var ns = new Site { Kind = fs.Kind, RegionId = fs.RegionId, Points = fs.Points, Probes = slice };
-                                for (int k = 0; k < slice.Count; k++) slice[k].PointIndex = k;
-                                bs.Add(ns);
-                            }
-                            PlaceAndMeasure(doc, view, gen, wallType, bs, opt, allProbeIds, warnings);
-                            DeleteProbes(doc, bs);
-                        }
+                        MeasureInBatches(c, fineSites);
                         for (int i = 0; i < sites.Count; i++) sites[i].Probes.AddRange(fineSites[i].Probes);
                     }
                 }
                 catch (Exception ex)
                 {
                     warnings.Add("探針流程例外：" + ex.GetType().Name + " " + ex.Message);
-                    throw;
+                    Log.Error("探針流程例外", ex);
+                    // 不再往外丟：已量到的部分照樣判讀回傳（RollBack 在 finally）
                 }
                 finally
                 {
@@ -203,6 +275,8 @@ namespace RevitDrawingExport.Export
                 }
             }
             int elemAfter = CountElements(doc);
+            if (c.TimedOut) warnings.Add("超過時間上限 " + opt.MaxSeconds + " 秒，只量到部分（見 unmeasuredProbes）");
+            if (c.ProbeLimit) warnings.Add("達到探針總數上限 " + opt.MaxProbes + "，只量到部分（見 unmeasuredProbes）");
 
             // ---- 判讀 ----
             double expCut = double.NaN, expBottom = double.NaN, expDepth = double.NaN, expTop = double.NaN;
@@ -232,7 +306,7 @@ namespace RevitDrawingExport.Export
                 {
                     cutAbsFt = Rd(d.CutMid), cutIntervalFt = Interval(d.CutLo, d.CutHi),
                     lowestShownAbsFt = Rd(d.LowMid), lowestShownIntervalFt = Interval(d.LowLo, d.LowHi),
-                    highestShownTopFt = Rd(d.HighTop),
+                    highestShownTopFt = Rd(d.HighTop), aboveCutShown = d.AboveCutShown,
                     confidence = d.Confidence, resolutionFt = Rd(d.Resolution),
                     cutDeltaFromControlFt = (control != null && !double.IsNaN(d.CutMid) && !double.IsNaN(ctrlCut)) ? Rd(d.CutMid - ctrlCut) : (double?)null,
                     lowestDeltaFromControlFt = (control != null && !double.IsNaN(d.LowMid) && !double.IsNaN(control.LowMid)) ? Rd(d.LowMid - control.LowMid) : (double?)null,
@@ -240,10 +314,11 @@ namespace RevitDrawingExport.Export
                                          || (control != null && !double.IsNaN(d.LowMid) && !double.IsNaN(control.LowMid) && Math.Abs(d.LowMid - control.LowMid) > 0.03),
                     controlMatch,
                     note = s.Note,
-                    method = "probe-walls",
-                    cannotMeasure = "Top、下緣與視圖深度各自的值（牆在剖切面以上不顯示、下緣與視圖深度對牆表現相同）；只量得到剖切面與最低有顯示高度",
+                    method = "probe-" + (c.Kinds.Count > 0 ? string.Join("+", c.PlacedByKind.Keys.DefaultIfEmpty(c.Kinds[0])) : "?"),
+                    cannotMeasure = "下緣與視圖深度各自的值（探針對兩者表現相同）；只量得到剖切面與最低有顯示高度。剖切面以上有顯示時（aboveCutShown=true）highestShownTopFt 才是 Top 的上界",
                 };
             }
+            int unmeasured = sites.Sum(s => s.Probes.Count(p => p.Status == "unknown"));
             sw.Stop();
             return new
             {
@@ -255,6 +330,7 @@ namespace RevitDrawingExport.Export
                 {
                     cutAbsFt = Rd(control.CutMid), cutIntervalFt = Interval(control.CutLo, control.CutHi),
                     lowestShownAbsFt = Rd(control.LowMid), lowestShownIntervalFt = Interval(control.LowLo, control.LowHi),
+                    highestShownTopFt = Rd(control.HighTop), aboveCutShown = control.AboveCutShown,
                     cutMatchesViewRange = controlMatch,
                     lowestMatchesViewRange = !double.IsNaN(lowestExpected) && !double.IsNaN(control.LowMid) && Math.Abs(control.LowMid - lowestExpected) <= 0.03,
                     confidence = control.Confidence,
@@ -265,8 +341,17 @@ namespace RevitDrawingExport.Export
                 sites = siteOut,
                 modelElementCount = new { before = elemBefore, after = elemAfter, unchanged = elemBefore == elemAfter },
                 rolledBack,
-                probesCreated = allProbeIds.Count,
-                log, warnings,
+                probesCreated = c.AllIds.Count,
+                probeKind = new { requested = kindOpt, placedByKind = c.PlacedByKind, finalKind = c.Kinds.Count > 0 ? c.Kind : null, wallType = wallTypeInfo },
+                batches = c.Batches,
+                timedOut = c.TimedOut, probeLimitReached = c.ProbeLimit, unmeasuredProbes = unmeasured, maxSeconds = opt.MaxSeconds, maxProbes = opt.MaxProbes,
+                failures = new
+                {
+                    byMessage = c.Pre.Counts.OrderByDescending(kv => kv.Value).Take(20).ToDictionary(kv => kv.Key, kv => kv.Value),
+                    deletedElements = c.Pre.DeletedElements, deletedWarnings = c.Pre.DeletedWarnings, transactionsRolledBack = c.Pre.RolledBack,
+                    probesLostToFailures = c.PlacedFailed,
+                },
+                log = c.Log, warnings,
                 elapsedMs = sw.ElapsedMilliseconds,
             };
         }
@@ -319,39 +404,188 @@ namespace RevitDrawingExport.Export
         }
 
         // ================================================================ 放置與量測
-        private static void PlaceAndMeasure(Document doc, View view, Level gen, WallType wt, List<Site> sites, ProbeOptions opt, HashSet<long> allIds, List<string> warnings)
+        /// <summary>把各據點「還沒放」的探針分批放、量、刪。每批前檢查時間／數量上限；整批放不出來或整批都不顯示時，auto 模式改用下一種探針元件重做該批。</summary>
+        private static void MeasureInBatches(Ctx c, List<Site> sites)
         {
-            using (var t = new Transaction(doc, "RevitDrawingExport 探針：放牆"))
+            var queues = new Dictionary<Site, Queue<Probe>>();
+            foreach (var s in sites) queues[s] = new Queue<Probe>(s.Probes.Where(p => p.Status == "unknown").OrderBy(p => p.Z0));
+            int cap = c.Opt.BatchPerSite;
+            while (queues.Values.Any(q => q.Count > 0))
+            {
+                if (!c.TimeOk()) return;
+                var bs = new List<Site>();
+                foreach (var s in sites)
+                {
+                    var q = queues[s];
+                    if (q.Count == 0 || s.Points.Count == 0) continue;
+                    int n = Math.Min(Math.Min(cap, s.Points.Count), q.Count);
+                    // 探針總數上限：不要一批就超過太多
+                    n = Math.Min(n, Math.Max(1, c.Opt.MaxProbes - c.Placed));
+                    var slice = new List<Probe>();
+                    for (int k = 0; k < n; k++) { var p = q.Dequeue(); p.PointIndex = k; slice.Add(p); }
+                    bs.Add(new Site { Kind = s.Kind, RegionId = s.RegionId, Points = s.Points, Probes = slice });
+                }
+                if (bs.Count == 0) return;   // 剩下的據點沒有點位
+                double t0 = c.Sw.Elapsed.TotalSeconds;
+                RunBatch(c, bs);
+                DeleteProbes(c, bs);
+                double sec = c.Sw.Elapsed.TotalSeconds - t0;
+                if (sec > 40 && cap > 2) { cap = Math.Max(2, cap / 2); c.Log.Add("一批耗時 " + sec.ToString("0.#", CultureInfo.InvariantCulture) + " 秒，每據點每批縮為 " + cap); }
+                if (c.ProbeLimit) return;
+            }
+        }
+
+        private static void RunBatch(Ctx c, List<Site> bs)
+        {
+            int startIdx = c.KindIdx;
+            bool tentative = false;   // 因「整批不顯示」而暫時換了元件種類（不顯示也可能是合理的，例如探針都在地板底下），換了也沒用就退回原種類
+            while (true)
+            {
+                c.Batches++;
+                int created = PlaceAndMeasure(c, bs);
+                int shown = bs.Sum(s => s.Probes.Count(p => p.Status == "cut" || p.Status == "proj" || p.Status == "shown"));
+                bool noCreate = created == 0, noShow = created > 0 && shown == 0;
+                bool canSwitch = !c.KindLocked && c.KindIdx + 1 < c.Kinds.Count;
+                if (!tentative && canSwitch && (noCreate || noShow))
+                {
+                    c.Log.Add("探針元件 " + c.Kind + " 這一批 " + (noCreate ? "放不出來" : "全部不顯示") + "，改用 " + c.Kinds[c.KindIdx + 1] + (noShow ? "（暫時，沒改善會退回）" : ""));
+                    ResetBatch(c, bs);
+                    c.KindIdx++;
+                    tentative = noShow;
+                    continue;
+                }
+                if (tentative && (noCreate || noShow))
+                {
+                    c.Log.Add("改用 " + c.Kind + " 也沒有改善，退回 " + c.Kinds[startIdx]);
+                    ResetBatch(c, bs);
+                    c.KindIdx = startIdx; c.KindLocked = true; tentative = false;
+                    continue;
+                }
+                if (!noCreate && !noShow) c.KindLocked = true;
+                return;
+            }
+        }
+
+        private static void ResetBatch(Ctx c, List<Site> bs)
+        {
+            DeleteProbes(c, bs);
+            foreach (var s in bs) foreach (var p in s.Probes) { p.Status = "unknown"; p.Error = null; p.WallId = -1; p.Lines = 0; p.Fills = 0; p.Widths.Clear(); p.Element = null; }
+        }
+
+        private static void EnsureVisible(Ctx c, string kind)
+        {
+            if (!c.VisEnsured.Add(kind)) return;
+            var bic = kind == "wall" ? BuiltInCategory.OST_Walls : BuiltInCategory.OST_GenericModel;
+            using (var t = new Transaction(c.Doc, "RevitDrawingExport 探針：類別可見"))
             {
                 t.Start();
+                SetFh(t, c.Pre);
+                try
+                {
+                    var cat = Category.GetCategory(c.Doc, bic);
+                    if (cat != null && c.View.GetCategoryHidden(cat.Id)) { c.View.SetCategoryHidden(cat.Id, false); c.Log.Add(cat.Name + " 類別在此視圖被隱藏，已臨時打開（TransactionGroup 結束會復原）"); }
+                }
+                catch (Exception ex) { c.Warnings.Add("檢查 " + kind + " 類別可見性失敗：" + ex.Message); }
+                try { t.Commit(); } catch (Exception ex) { c.Warnings.Add("類別可見性交易失敗：" + ex.Message); try { if (t.HasStarted()) t.RollBack(); } catch { } }
+            }
+        }
+
+        private static void SetFh(Transaction t, ProbeFailuresPreprocessor pre)
+        {
+            try
+            {
+                var fho = t.GetFailureHandlingOptions();
+                fho.SetFailuresPreprocessor(pre);
+                fho.SetClearAfterRollback(true);
+                fho.SetForcedModalHandling(false);
+                t.SetFailureHandlingOptions(fho);
+            }
+            catch (Exception ex) { Log.Error("設定失敗處理選項失敗", ex); }
+        }
+
+        private static ElementId CreateProbe(Ctx c, string kind, XYZ pt, double z0, double z1)
+        {
+            if (kind == "wall")
+            {
+                var a = new XYZ(pt.X, pt.Y, c.Gen.Elevation);
+                var b = new XYZ(pt.X + c.Opt.ProbeLenFt, pt.Y, c.Gen.Elevation);
+                var w = Wall.Create(c.Doc, Line.CreateBound(a, b), c.Wt.Id, c.Gen.Id, z1 - z0, z0 - c.Gen.Elevation, false, false);
+                return w.Id;
+            }
+            // DirectShape：Generic Models 的長方體（長 ProbeLenFt、深 0.2 ft、高 z1−z0，底面在 z0）
+            double L = c.Opt.ProbeLenFt, W = 0.2;
+            var p0 = new XYZ(pt.X, pt.Y, z0); var p1 = new XYZ(pt.X + L, pt.Y, z0); var p2 = new XYZ(pt.X + L, pt.Y + W, z0); var p3 = new XYZ(pt.X, pt.Y + W, z0);
+            var loop = new CurveLoop();
+            loop.Append(Line.CreateBound(p0, p1)); loop.Append(Line.CreateBound(p1, p2)); loop.Append(Line.CreateBound(p2, p3)); loop.Append(Line.CreateBound(p3, p0));
+            Solid solid = GeometryCreationUtilities.CreateExtrusionGeometry(new List<CurveLoop> { loop }, XYZ.BasisZ, z1 - z0);
+            var ds = DirectShape.CreateElement(c.Doc, new ElementId(BuiltInCategory.OST_GenericModel));
+            ds.SetShape(new List<GeometryObject> { solid });
+            return ds.Id;
+        }
+
+        /// <summary>放一批探針、匯出視圖、判讀每個探針的狀態。回傳成功放置（元件在提交後還存在）的探針數。</summary>
+        private static int PlaceAndMeasure(Ctx c, List<Site> sites)
+        {
+            var doc = c.Doc; string kind = c.Kind;
+            EnsureVisible(c, kind);
+            using (var t = new Transaction(doc, "RevitDrawingExport 探針：放置"))
+            {
+                t.Start();
+                SetFh(t, c.Pre);
                 foreach (var s in sites)
                     foreach (var p in s.Probes)
                     {
                         try
                         {
                             if (p.PointIndex >= s.Points.Count) { p.Status = "error"; p.Error = "沒有可用點位"; continue; }
-                            var pt = s.Points[p.PointIndex];
-                            var a = new XYZ(pt.X, pt.Y, gen.Elevation);
-                            var b = new XYZ(pt.X + opt.ProbeLenFt, pt.Y, gen.Elevation);
-                            var w = Wall.Create(doc, Line.CreateBound(a, b), wt.Id, gen.Id, p.Z1 - p.Z0, p.Z0 - gen.Elevation, false, false);
-                            p.WallId = w.Id.Value; allIds.Add(p.WallId);
+                            var id = CreateProbe(c, kind, s.Points[p.PointIndex], p.Z0, p.Z1);
+                            p.WallId = id.Value; p.Element = kind; c.AllIds.Add(p.WallId);
                         }
-                        catch (Exception ex) { p.Status = "error"; p.Error = ex.GetType().Name + ": " + ex.Message; if (warnings.Count < 30) warnings.Add("探針牆建立失敗 z=" + p.Z0.ToString("0.####", CultureInfo.InvariantCulture) + "：" + ex.Message); }
+                        catch (Exception ex)
+                        {
+                            p.Status = "error"; p.Error = ex.GetType().Name + ": " + ex.Message;
+                            if (c.Warnings.Count < 30) c.Warnings.Add("探針（" + kind + "）建立失敗 z=" + p.Z0.ToString("0.####", CultureInfo.InvariantCulture) + "：" + ex.Message);
+                        }
                     }
-                doc.Regenerate();
-                t.Commit();
+                TransactionStatus st = TransactionStatus.Error;
+                try { st = t.Commit(); }   // Commit 會重生並走失敗處理（preprocessor），不再另呼叫 Regenerate
+                catch (Exception ex)
+                {
+                    c.Warnings.Add("放置交易 Commit 例外：" + ex.GetType().Name + " " + ex.Message);
+                    try { if (t.HasStarted()) t.RollBack(); } catch { }
+                }
+                if (st != TransactionStatus.Committed)
+                {
+                    foreach (var s in sites) foreach (var p in s.Probes)
+                        if (p.WallId > 0) { p.Status = "error"; p.Error = "放置交易未提交（" + st + "）"; p.WallId = -1; c.PlacedFailed++; }
+                    if (c.Warnings.Count < 30) c.Warnings.Add("放置交易未提交（" + st + "），這一批的探針全部作廢（失敗訊息見 failures）");
+                }
             }
+            // 失敗處理可能刪掉出錯的元件：確認每個探針元件還在
+            int alive = 0;
+            foreach (var s in sites)
+                foreach (var p in s.Probes)
+                {
+                    if (p.WallId <= 0) continue;
+                    bool exists = false;
+                    try { exists = doc.GetElement(new ElementId(p.WallId)) != null; } catch { }
+                    if (!exists) { p.Status = "error"; p.Error = "元件被失敗處理刪除"; p.WallId = -1; c.PlacedFailed++; }
+                    else alive++;
+                }
+            c.Placed += alive;
+            if (alive > 0) { int n; c.PlacedByKind.TryGetValue(kind, out n); c.PlacedByKind[kind] = n + alive; }
+            if (alive == 0) return 0;
 
             var eo = new ExportOptionsEx { IncludeAnnotations = false, IncludePatternLines = false };
-            var data = ViewExporter.ExportData(doc, view, eo);
+            var data = ViewExporter.ExportData(doc, c.View, eo);
             var elemIdx = new Dictionary<long, int>();
             for (int i = 0; i < data.Elements.Count; i++) elemIdx[data.Elements[i].Id] = i;
             var linesBy = new Dictionary<int, List<LineRec>>();
             foreach (var l in data.Lines) { List<LineRec> ll; if (!linesBy.TryGetValue(l.Elem, out ll)) linesBy[l.Elem] = ll = new List<LineRec>(); ll.Add(l); }
             var fillsBy = new Dictionary<int, int>();
-            foreach (var f in data.Fills) { int c; fillsBy.TryGetValue(f.Elem, out c); fillsBy[f.Elem] = c + 1; }
+            foreach (var f in data.Fills) { int cnt; fillsBy.TryGetValue(f.Elem, out cnt); fillsBy[f.Elem] = cnt + 1; }
 
-            // 全部探針線寬（用來分切／投：同一類別的切面線寬 > 投影線寬）
+            // 本批探針線寬（用來分切／投：同一類別的切面線寬 > 投影線寬）
             var widths = new SortedSet<double>();
             foreach (var s in sites) foreach (var p in s.Probes)
             {
@@ -372,24 +606,26 @@ namespace RevitDrawingExport.Export
                     p.Lines = ll != null ? ll.Count : 0; p.Fills = fills;
                     if (ll != null) foreach (var l in ll) { double w = Math.Round(l.Width, 6); if (w > 0 && !p.Widths.Contains(w)) p.Widths.Add(w); }
                     if (p.Lines == 0 && p.Fills == 0) { p.Status = "none"; continue; }
-                    // 證據優先序：LineClassifier 的 cls（同類別線寬排名）→ 全部探針的線寬（兩種以上時最大者＝切面線）→ 有填充（切面才有 poche；投影面的表面填充可能誤判，所以最後才看）
+                    // 證據優先序：LineClassifier 的 cls（同類別線寬排名）→ 本批探針的線寬（兩種以上時最大者＝切面線）→ 有填充（切面才有 poche；投影面的表面填充可能誤判，所以最後才看）
                     bool clsCut = ll != null && ll.Any(l => l.Cls == "cut"), clsProj = ll != null && ll.Any(l => l.Cls == "projection");
                     if (clsCut || clsProj) p.Status = clsCut ? "cut" : "proj";
                     else if (twoWidths && p.Widths.Count > 0) p.Status = p.Widths.Any(w => Math.Abs(w - wMax) < 1e-9) ? "cut" : "proj";
                     else p.Status = fills > 0 ? "cut" : "shown";
                 }
+            return alive;
         }
 
-        private static void DeleteProbes(Document doc, List<Site> sites)
+        private static void DeleteProbes(Ctx c, List<Site> sites)
         {
             var ids = new List<ElementId>();
             foreach (var s in sites) foreach (var p in s.Probes) if (p.WallId > 0) { ids.Add(new ElementId(p.WallId)); p.WallId = -1; }
             if (ids.Count == 0) return;
-            using (var t = new Transaction(doc, "RevitDrawingExport 探針：刪牆"))
+            using (var t = new Transaction(c.Doc, "RevitDrawingExport 探針：刪除"))
             {
                 t.Start();
-                try { doc.Delete(ids); } catch (Exception ex) { Log.Error("刪除探針牆失敗", ex); }
-                t.Commit();
+                SetFh(t, c.Pre);
+                try { c.Doc.Delete(ids); } catch (Exception ex) { Log.Error("刪除探針失敗", ex); if (c.Warnings.Count < 30) c.Warnings.Add("刪除探針失敗：" + ex.Message); }
+                try { t.Commit(); } catch (Exception ex) { Log.Error("刪除探針交易失敗", ex); try { if (t.HasStarted()) t.RollBack(); } catch { } }
             }
         }
 
@@ -398,11 +634,22 @@ namespace RevitDrawingExport.Export
             return new FilteredElementCollector(doc).WhereElementIsNotElementType().GetElementCount();
         }
 
-        private static WallType PickWallType(Document doc)
+        /// <summary>
+        /// 牆探針的牆類型：基本牆、單層（沒有複合層／掃掠／凹槽的運算）、厚度 0.1–1 ft 中最接近 0.25 ft 者；找不到才退回最薄的基本牆。
+        /// （0.7.0 選「最薄」，在 Snowdon 範例專案上放牆時出現 Can't make Wall，原因未確認；可能是厚度極小或多層類型，這次改選單層中等厚度並把失敗訊息記下來。）
+        /// </summary>
+        private static WallType PickWallType(Document doc, out object info)
         {
-            return new FilteredElementCollector(doc).OfClass(typeof(WallType)).Cast<WallType>()
-                .Where(w => { try { return w.Kind == WallKind.Basic; } catch { return false; } })
-                .OrderBy(w => { try { return w.Width; } catch { return 99.0; } }).FirstOrDefault();
+            var all = new FilteredElementCollector(doc).OfClass(typeof(WallType)).Cast<WallType>()
+                .Where(w => { try { return w.Kind == WallKind.Basic; } catch { return false; } }).ToList();
+            Func<WallType, int> layers = w => { try { var cs = w.GetCompoundStructure(); return cs == null ? 1 : cs.LayerCount; } catch { return 99; } };
+            Func<WallType, double> width = w => { try { return w.Width; } catch { return 99.0; } };
+            var good = all.Where(w => width(w) >= 0.1 && width(w) <= 1.0).ToList();
+            WallType pick = good.Where(w => layers(w) == 1).OrderBy(w => Math.Abs(width(w) - 0.25)).FirstOrDefault()
+                         ?? good.OrderBy(w => layers(w)).ThenBy(w => Math.Abs(width(w) - 0.25)).FirstOrDefault()
+                         ?? all.OrderBy(w => width(w)).FirstOrDefault();
+            info = pick == null ? null : new { id = pick.Id.Value, name = pick.Name, widthFt = Math.Round(width(pick), 4), layers = layers(pick), basicWallTypes = all.Count };
+            return pick;
         }
 
         // ================================================================ 候選點
@@ -492,7 +739,7 @@ namespace RevitDrawingExport.Export
             return best;
         }
 
-        /// <summary>region 點：在 inside 迴圈內（偶奇）、離邊界 ≥ 0.8 ft、探針牆外框不碰既有元件、在裁剪框內。對照組：不在任何 outsideRegions 內，取離 near 最近者。</summary>
+        /// <summary>region 點：在 inside 迴圈內（偶奇）、離邊界 ≥ 0.8 ft、探針外框不碰既有元件、在裁剪框內。對照組：不在任何 outsideRegions 內，取離 near 最近者。</summary>
         private static void PickPoints(Site s, List<double[]> inside, List<List<double[]>> outsideRegions, int need, ProbeOptions opt, Occupancy occ,
             Func<double, double, bool> inCrop, double[] near)
         {
@@ -539,7 +786,7 @@ namespace RevitDrawingExport.Export
                 }
             if (near != null) cand = cand.OrderBy(p => (p.X - near[0]) * (p.X - near[0]) + (p.Y - near[1]) * (p.Y - near[1])).ToList();
             else cand = cand.OrderBy(p => p.X * 7919 + p.Y).ToList();
-            // 取離最近點優先、再保持彼此相距：直接取前 need 個（格距 ≥ 1 ft 已避免探針牆重疊）
+            // 取離最近點優先、再保持彼此相距：直接取前 need 個（格距 ≥ 1 ft 已避免探針重疊）
             s.Points = cand.Take(need).ToList();
             if (s.Points.Count == 0) s.Note = "找不到空地（候選 0），此區無法探測";
         }
@@ -550,11 +797,12 @@ namespace RevitDrawingExport.Export
             public double CutLo = double.NaN, CutHi = double.NaN, CutMid = double.NaN;
             public double LowLo = double.NaN, LowHi = double.NaN, LowMid = double.NaN;
             public double HighTop = double.NaN;
+            public bool AboveCutShown;
             public string Confidence = "none";
             public double Resolution = double.NaN;
         }
 
-        private static int Rank(string st) { return st == "none" ? 0 : st == "error" ? -1 : st == "cut" ? 2 : 1; }
+        private static int Rank(string st) { return st == "none" ? 0 : st == "error" ? -1 : st == "unknown" ? -2 : st == "cut" ? 2 : 1; }
 
         private static Derived Derive(List<Probe> probes, ProbeOptions opt)
         {
@@ -579,16 +827,21 @@ namespace RevitDrawingExport.Export
             d.LowLo = firstShown.Z0; d.LowHi = firstShown.Z1; d.LowMid = (d.LowLo + d.LowHi) / 2;
             // 最低有顯示探針是「剛好被下緣切到」的那一個：下緣∈(其 z0, z1)。若其下方還有更低的有顯示探針（非單調），信心低
             d.HighTop = shown.Max(p => p.Z1);
+            d.AboveCutShown = !double.IsNaN(d.CutHi) && shown.Any(p => p.Status != "cut" && p.Z0 >= d.CutHi - 1e-6);
             bool monotonic = true;
-            // 由下往上必須是 none* → proj* → cut{1,} → none*（允許 proj 為空，或 shown 取代 proj／cut）
-            int phase = 0; // 0 none, 1 shown-below-cut, 2 cut, 3 none-above
+            // 由下往上必須是 none* → proj* → cut{1,} → proj* → none*（0.7.1：剖切面以上若有顯示也算單調；proj 可為空，shown 可取代 proj／cut）
+            int phase = 0; // 0 none-below, 1 shown-below-cut, 2 cut, 3 shown-above-cut, 4 none-above
             foreach (var p in coarse)
             {
                 int r = Rank(p.Status);
-                if (phase == 0) { if (r == 1) phase = 1; else if (r == 2) phase = 2; }
-                else if (phase == 1) { if (r == 2) phase = 2; else if (r == 0) phase = 3; }
-                else if (phase == 2) { if (r == 0) phase = 3; else if (r == 1) { monotonic = false; } }
-                else if (phase == 3) { if (r != 0) monotonic = false; }
+                switch (phase)
+                {
+                    case 0: if (r == 1) phase = 1; else if (r == 2) phase = 2; break;
+                    case 1: if (r == 2) phase = 2; else if (r == 0) phase = 4; break;
+                    case 2: if (r == 1) phase = 3; else if (r == 0) phase = 4; break;
+                    case 3: if (r == 2) monotonic = false; else if (r == 0) phase = 4; break;
+                    default: if (r != 0) monotonic = false; break;
+                }
             }
             double fine = opt.FineStepFt * 1.01;
             bool resolved = !double.IsNaN(d.Resolution) && d.Resolution <= fine && (d.LowHi - d.LowLo) <= fine;
@@ -608,12 +861,12 @@ namespace RevitDrawingExport.Export
                 derived = new
                 {
                     cutIntervalFt = Interval(d.CutLo, d.CutHi), cutMidFt = Rd(d.CutMid),
-                    lowestShownIntervalFt = Interval(d.LowLo, d.LowHi), highestShownTopFt = Rd(d.HighTop), confidence = d.Confidence,
+                    lowestShownIntervalFt = Interval(d.LowLo, d.LowHi), highestShownTopFt = Rd(d.HighTop), aboveCutShown = d.AboveCutShown, confidence = d.Confidence,
                 },
                 probes = withProbes ? s.Probes.OrderBy(p => p.Z0).Select(p => (object)new
                 {
                     z0 = Math.Round(p.Z0, 4), z1 = Math.Round(p.Z1, 4), status = p.Status, lines = p.Lines, fills = p.Fills,
-                    widths = p.Widths.Count > 0 ? p.Widths.ToArray() : null, fine = p.Fine ? (bool?)true : null, error = p.Error,
+                    widths = p.Widths.Count > 0 ? p.Widths.ToArray() : null, fine = p.Fine ? (bool?)true : null, error = p.Error, element = p.Element,
                 }).ToList() : null,
             };
         }

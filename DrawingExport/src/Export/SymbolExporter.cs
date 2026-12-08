@@ -23,6 +23,12 @@ namespace RevitDrawingExport.Export
         public bool IncludeSolidFootprints;
         /// <summary>0.7.0：true（預設）＝完整診斷檔的符號線附 z0／z1／vis／elem，用來判斷 Revit 為何不畫某些線。</summary>
         public bool DiagCurves = true;
+        /// <summary>
+        /// 0.7.1：這些 BuiltInCategory 名的實例，若實例原點高於視圖剖切面（整個元件在剖切面以上）就整個略過（skipped=aboveCutModelLines）。
+        /// 依據：A101 L1 的植栽（RPC 樹）原點高於剖切面的 6 棵，其 3D 模型線十字（本地 z 1.83／3.75）Revit 全不畫；原點在地面（低於剖切面）的樹，其十字（z 18）Revit 有畫。
+        /// 預設只含 OST_Planting（其他類別如門的平面開啟弧，原點在剖切面以上仍會畫，不能一概過濾）。空集合＝不過濾。經驗規則，單一範例驗證。
+        /// </summary>
+        public HashSet<string> DropAboveCutCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "OST_Planting" };
     }
 
     /// <summary>
@@ -69,7 +75,13 @@ namespace RevitDrawingExport.Export
 
         private sealed class SolidRec { public Solid S; public bool Direct; public double ZMin, ZMax; }
 
-        private sealed class Counters { public int Nested, Solids, Meshes, Points; public List<SolidRec> SolidList = new List<SolidRec>(); }
+        private sealed class Counters
+        {
+            public int Nested, Solids, Meshes, Points, SolidRejected;
+            public List<SolidRec> SolidList = new List<SolidRec>();
+            /// <summary>0.7.1：每個實體的 體積／面數／邊數／包圍盒錯誤／是否收下，最多 8 筆（診斷門的實體為何沒出輪廓）。</summary>
+            public List<string> SolidDiag = new List<string>();
+        }
 
         private sealed class InstRec
         {
@@ -83,7 +95,8 @@ namespace RevitDrawingExport.Export
             public int NestedInstances, Solids;
             public int DroppedHidden;
             public string Flip; public bool FlipOk; public string FlipGeo;
-            public int SolidFootprints, SolidsSkippedByZ, SolidErrors; public string SolidErrorSample;
+            public int SolidFootprints, SolidsSkippedByZ, SolidErrors, SolidRejected, SolidFaceNull, SolidFallback; public string SolidErrorSample;
+            public List<string> SolidDiag = new List<string>();
             public string TypeKey;
             public double OwnFit = -1, TypeFit = -1, MaxDev = -1;
             public Dictionary<string, double> FlipFits = new Dictionary<string, double>();
@@ -242,6 +255,9 @@ namespace RevitDrawingExport.Export
                     droppedHiddenLines = r.DroppedHidden, nestedInstances = r.NestedInstances, giCount = r.GiCount,
                 solids = r.Solids, solidFootprints = opt.IncludeSolidFootprints ? (int?)r.SolidFootprints : null, solidsSkippedByZ = opt.IncludeSolidFootprints ? (int?)r.SolidsSkippedByZ : null,
                 solidErrors = r.SolidErrors > 0 ? (int?)r.SolidErrors : null, solidErrorSample = r.SolidErrorSample,
+                    solidRejected = r.SolidRejected > 0 ? (int?)r.SolidRejected : null, solidFaceNull = r.SolidFaceNull > 0 ? (int?)r.SolidFaceNull : null,
+                    solidFallback = r.SolidFallback > 0 ? (int?)r.SolidFallback : null,
+                    solidDiag = opt.DiagCurves && r.SolidDiag != null && r.SolidDiag.Count > 0 ? r.SolidDiag : null,
                     link = r.LinkId > 0 ? new { id = r.LinkId, uid = r.LinkUid, name = r.LinkName } : null,
                 });
                 packInst.Add(new
@@ -270,6 +286,9 @@ namespace RevitDrawingExport.Export
                 skippedReasons = skipCounts,
                 droppedHiddenLines = recs.Sum(x => x.DroppedHidden),
                 solidFootprints = opt.IncludeSolidFootprints ? (int?)recs.Sum(x => x.SolidFootprints) : null,
+                solidsRejected = opt.IncludeSolidFootprints ? (int?)recs.Sum(x => x.SolidRejected) : null,
+                solidsFaceNull = opt.IncludeSolidFootprints ? (int?)recs.Sum(x => x.SolidFaceNull) : null,
+                solidFallbackFootprints = opt.IncludeSolidFootprints ? (int?)recs.Sum(x => x.SolidFallback) : null,
                 viewDetailLevel = ViewDetail(view), cutZFt = double.IsInfinity(zRange[0]) ? (double?)null : zRange[0], bottomZFt = double.IsInfinity(zRange[1]) ? (double?)null : zRange[1],
                 byCategory = catStats.ToDictionary(k => k.Key, k => new { instances = k.Value[0], withFit = k.Value[1], fitGe90 = k.Value[2], curveCountDiffersFromInstanceGeometry = k.Value[3], flipped = k.Value[4] }),
                 flipDerivedFailed = recs.Count(x => x.Skip == null && !x.FlipOk && x.HasGi),
@@ -286,7 +305,7 @@ namespace RevitDrawingExport.Export
             {
                 schema = "revit-family-symbols-direct", version = 1, units = "feet", exporter,
                 exportedAtUtc = DateTime.UtcNow.ToString("o"), view = info,
-                options = new { categories = opt.Categories == null ? null : opt.Categories.ToArray(), opt.IncludeLinks, opt.IncludeHiddenSubcategories, tolMm = opt.TolMm, opt.IncludeSolidFootprints, opt.DiagCurves },
+                options = new { categories = opt.Categories == null ? null : opt.Categories.ToArray(), opt.IncludeLinks, opt.IncludeHiddenSubcategories, tolMm = opt.TolMm, opt.IncludeSolidFootprints, opt.DiagCurves, dropAboveCutCategories = opt.DropAboveCutCategories == null ? null : opt.DropAboveCutCategories.ToArray() },
                 linePatterns = patObj, stats, warnings, symbols = typeOut, instances = instOut,
             };
             var pack1 = new
@@ -432,6 +451,11 @@ namespace RevitDrawingExport.Export
 
                 if (Math.Abs(r.BX.Z) > 1e-6 || Math.Abs(r.BY.Z) > 1e-6) { r.Skip = "nonVertical"; recs.Add(r); return; }
 
+                // 0.7.1：植栽等「元件整個在剖切面以上」者，Revit 不畫其 3D 模型線（十字），略過整個實例（Revit 匯出的線照用）
+                if (opt.DropAboveCutCategories != null && opt.DropAboveCutCategories.Count > 0 && r.Bic != null && opt.DropAboveCutCategories.Contains(r.Bic)
+                    && zRange != null && !double.IsInfinity(zRange[0]) && r.ZOrigin > zRange[0] + 1e-6)
+                { r.Skip = "aboveCutModelLines"; recs.Add(r); return; }
+
                 GeometryElement ge = fi.get_Geometry(gopt);
                 if (ge == null) { r.Skip = "noGeometry"; recs.Add(r); return; }
 
@@ -456,6 +480,7 @@ namespace RevitDrawingExport.Export
                     }
                 }
                 r.GiCount = giCount; r.NestedInstances = cs.Nested; r.Solids = cs.Solids;
+                r.SolidRejected = cs.SolidRejected; r.SolidDiag = cs.SolidDiag;
                 if (giXf != null)
                 {
                     Transform g = linkXf != null ? linkXf.Multiply(giXf) : giXf;
@@ -579,18 +604,37 @@ namespace RevitDrawingExport.Export
             if (sol != null)
             {
                 c.Solids++;
-                try
+                // 0.7.1：0.7.0 的門 83 個實體 0 個出輪廓、也沒錯誤（原因不明：體積／面數檢查或包圍盒例外被靜默吞掉）。
+                // 改成：面數>0 就收（體積≤0 的開殼實體也收，由 ExtrusionAnalyzer 或平面面備案處理）；包圍盒失敗改由邊的端點算 z 範圍；每個實體記一筆診斷字串
+                double vol = double.NaN; int faces = -1, edges = -1; string bbErr = null; bool accepted = false;
+                try { vol = sol.Volume; } catch (Exception ex) { bbErr = "volume:" + ex.GetType().Name; }
+                try { faces = sol.Faces.Size; } catch (Exception ex) { bbErr = (bbErr ?? "") + " faces:" + ex.GetType().Name; }
+                try { edges = sol.Edges.Size; } catch { }
+                if (faces > 0)
                 {
-                    if (sol.Volume > 1e-9 && sol.Faces.Size > 0)
+                    double zmin = double.MaxValue, zmax = double.MinValue;
+                    try
                     {
                         var bb = sol.GetBoundingBox();
-                        double zmin = double.MaxValue, zmax = double.MinValue;
                         foreach (var x in new[] { bb.Min.X, bb.Max.X }) foreach (var y in new[] { bb.Min.Y, bb.Max.Y }) foreach (var z in new[] { bb.Min.Z, bb.Max.Z })
                         { var q = bb.Transform.OfPoint(new XYZ(x, y, z)); zmin = Math.Min(zmin, q.Z); zmax = Math.Max(zmax, q.Z); }
-                        c.SolidList.Add(new SolidRec { S = sol, Direct = direct, ZMin = zmin, ZMax = zmax });
                     }
+                    catch (Exception ex)
+                    {
+                        bbErr = (bbErr ?? "") + " bbox:" + ex.GetType().Name;
+                        zmin = double.MaxValue; zmax = double.MinValue;
+                        try
+                        {
+                            foreach (Edge e in sol.Edges) foreach (XYZ q in e.Tessellate()) { zmin = Math.Min(zmin, q.Z); zmax = Math.Max(zmax, q.Z); }
+                        }
+                        catch (Exception ex2) { bbErr += " edges:" + ex2.GetType().Name; }
+                    }
+                    if (zmin <= zmax) { c.SolidList.Add(new SolidRec { S = sol, Direct = direct, ZMin = zmin, ZMax = zmax }); accepted = true; }
                 }
-                catch { }
+                if (!accepted) c.SolidRejected++;
+                if (c.SolidDiag.Count < 8)
+                    c.SolidDiag.Add("vol=" + (double.IsNaN(vol) ? "?" : vol.ToString("0.#####", CultureInfo.InvariantCulture)) + " faces=" + faces + " edges=" + edges
+                        + " direct=" + direct + " accepted=" + accepted + (bbErr != null ? " err=" + bbErr : ""));
                 return;
             }
             if (go is Solid) c.Solids++;
@@ -636,12 +680,24 @@ namespace RevitDrawingExport.Export
                         zlo = linkXf.OfPoint(new XYZ(0, 0, sr.ZMin)).Z; zhi = linkXf.OfPoint(new XYZ(0, 0, sr.ZMax)).Z;
                     }
                     if (zlo >= cutZ - 1e-6 || zhi <= botZ + 1e-6) { r.SolidsSkippedByZ++; continue; }
-                    var plane = Plane.CreateByNormalAndOrigin(XYZ.BasisZ, new XYZ(0, 0, sr.ZMin - 1.0));
-                    var ea = ExtrusionAnalyzer.Create(sr.S, plane, XYZ.BasisZ);
-                    var face = ea.GetExtrusionBase();
-                    if (face == null) continue;
+                    IList<CurveLoop> loops = null;
+                    try
+                    {
+                        var plane = Plane.CreateByNormalAndOrigin(XYZ.BasisZ, new XYZ(0, 0, sr.ZMin - 1.0));
+                        var ea = ExtrusionAnalyzer.Create(sr.S, plane, XYZ.BasisZ);
+                        var face = ea.GetExtrusionBase();
+                        if (face == null) r.SolidFaceNull++; else loops = face.GetEdgesAsCurveLoops();
+                    }
+                    catch (Exception ex) { r.SolidErrors++; if (r.SolidErrorSample == null) r.SolidErrorSample = "ExtrusionAnalyzer " + ex.GetType().Name + ": " + ex.Message; }
+                    // 0.7.1 備案：ExtrusionAnalyzer 沒結果（開殼、非實體、失敗）時，直接取朝下（沒有則朝上）的水平平面面的邊界
+                    if (loops == null || loops.Count == 0)
+                    {
+                        loops = PlanarFootprintLoops(sr.S);
+                        if (loops != null && loops.Count > 0) r.SolidFallback++;
+                    }
+                    if (loops == null || loops.Count == 0) continue;
                     var st = ResolveStyle(d, hostView, sr.S.GraphicsStyleId, isHost, styleCache, patterns);
-                    foreach (CurveLoop loop in face.GetEdgesAsCurveLoops())
+                    foreach (CurveLoop loop in loops)
                     {
                         var pts = new List<P2>();
                         foreach (Curve c in loop)
@@ -663,6 +719,21 @@ namespace RevitDrawingExport.Export
                 }
                 catch (Exception ex) { r.SolidErrors++; if (r.SolidErrorSample == null) r.SolidErrorSample = ex.GetType().Name + ": " + ex.Message; }
             }
+        }
+
+        /// <summary>0.7.1 備案：實體朝下的水平平面面（沒有則朝上）的邊界迴圈；座標與實體同一座標系。</summary>
+        private static IList<CurveLoop> PlanarFootprintLoops(Solid s)
+        {
+            var bottom = new List<CurveLoop>(); var top = new List<CurveLoop>();
+            foreach (Face f in s.Faces)
+            {
+                var pf = f as PlanarFace;
+                if (pf == null) continue;
+                double nz = pf.FaceNormal.Z;
+                if (nz < -0.999) bottom.AddRange(pf.GetEdgesAsCurveLoops());
+                else if (nz > 0.999) top.AddRange(pf.GetEdgesAsCurveLoops());
+            }
+            return bottom.Count > 0 ? bottom : top;
         }
 
         // ---------------------------------------------------------------- 樣式

@@ -212,8 +212,8 @@ API 查證（Revit 2024，`Nice3point.Revit.Api.RevitAPI 2024.0.0` 的 `RevitAPI
 | `list_sheets` | — | `{document, count, sheets:[{sheetNumber, name, uniqueId, id, isPlaceholder, viewports:[{viewportId, viewId, viewUniqueId, viewName, viewType, scale, sheetBox:{center,min,max}}]}]}` |
 | `export_view_2d` | `viewId`（long）或 `viewUniqueId`；`outPath`（絕對路徑，.json）；選用 `selfTessellate`、`arcTolerance`、`includeGeometricObjects`、`includeAnnotations`、`includePatternLines`、`includeFaces`、`forceDisplayStyle`（`Wireframe`／`HLR`…）；選用覆寫 `viewRange`、`section`（見 §16）；0.7 選用 `probePlanRegions`（見 §20.4） | `{outPath, bytes, schemaVersion, view, elements, polylines, segments, texts, fills, faceEdges, errors, depthSpanFeet, linesByCategory, linesByClass, callbacks, errorSamples, warnings, usedTempView, overrideLog, viewRange, sectionBox, fillPatterns, planRegions, planRegionsFromLinks, links, familyInstances, elapsedMs}`（`planRegions`＝輸出的 Plan Region 數；`planRegionsFromLinks`＝其中來自連結模型者；`links`＝`links[]` 筆數；`familyInstances`＝帶 `transform` 的元件數） |
 | `inspect_elements` | **0.5.0** 唯讀：`viewId` 或 `viewUniqueId`；`elementIds`（long 陣列）或 `elementUniqueIds`；選用 `includeParams`（預設 true）、`includeTypeParams`（預設 false）、`outPath`（.json，有給就寫檔、只回摘要） | 見 §18 |
-| `export_family_symbols` | **0.6.0** 唯讀：`viewId` 或 `viewUniqueId`（平面視圖）；`outPath`（絕對路徑 .json）；選用 `includeSolidFootprints`（0.7，預設 false，見 §20.3）、`diagCurves`（0.7，預設 true）、`categories`（字串或字串陣列，類別名或 BuiltInCategory 名，預設＝視圖內所有模型類別的 FamilyInstance）、`includeLinks`（預設 true）、`includeHiddenSubcategories`（預設 false）、`tolMm`（預設 1） | 見 §19：`{outPath, symbolsPath, instancesPath, bytes, view, stats, warnings}` |
-| `probe_plan_regions` | **0.7.0** 臨時修改後一定 RollBack：`viewId`（平面視圖）；選用 `outPath`（.json）、`stepFt`、`fineStepFt`、`zMinFt`、`zMaxFt`、`coarseOnly`、`regionIds` | 見 §20.4：`{controlMatch, control, regions{regionId→viewRangeProbed}, apiTrial, modelElementCount{before,after,unchanged}, rolledBack, probesCreated, log, warnings, …}` |
+| `export_family_symbols` | **0.6.0** 唯讀：`viewId` 或 `viewUniqueId`（平面視圖）；`outPath`（絕對路徑 .json）；選用 `includeSolidFootprints`（0.7，預設 false，見 §20.3、§21.2）、`diagCurves`（0.7，預設 true）、`dropAboveCutCategories`（0.7.1，BuiltInCategory 名陣列，預設 `["OST_Planting"]`，空陣列＝不過濾，見 §21.3）、`categories`（字串或字串陣列，類別名或 BuiltInCategory 名，預設＝視圖內所有模型類別的 FamilyInstance）、`includeLinks`（預設 true）、`includeHiddenSubcategories`（預設 false）、`tolMm`（預設 1） | 見 §19：`{outPath, symbolsPath, instancesPath, bytes, view, stats, warnings}` |
+| `probe_plan_regions` | **0.7.0** 臨時修改後一定 RollBack：`viewId`（平面視圖）；選用 `outPath`（.json）、`stepFt`、`fineStepFt`、`zMinFt`、`zMaxFt`、`coarseOnly`、`regionIds`；**0.7.1** 選用 `probeKind`（`auto`｜`directshape`｜`wall`，預設 auto）、`maxSeconds`（預設 300）、`maxProbes`（預設 1000）、`batchPerSite`（預設 12），見 §21 | 見 §20.4、§21：`{controlMatch, control, regions{regionId→viewRangeProbed}, apiTrial, modelElementCount{before,after,unchanged}, rolledBack, probesCreated, probeKind, batches, timedOut, unmeasuredProbes, failures, log, warnings, …}` |
 | `export_sheet_2d` | （D4 預留） | 目前回錯誤，要求改用 `list_sheets` ＋ 逐視埠 `export_view_2d` |
 
 `sheetBox`（`Viewport.GetBoxCenter／GetBoxOutline`，圖紙座標英呎）是 D4 網頁依視埠組合圖紙所需。
@@ -380,4 +380,63 @@ API 直接讀的結果（每次探針回傳 `apiTrial`；2024.3 RevitAPI.xml 查
 
 判讀規則與能量到的值：探針牆跨過剖切面→切面線，所以 **cut＝被剖探針的 [z0, z1] 中點**；整個在視圖下緣（或視圖深度，兩者對牆表現相同，取較高者）以下→不顯示，所以 **lowestShown＝最低有顯示探針的 [z0, z1]**；剖切面以上的牆不顯示，因此 **量不到 Top**，也**分不出下緣與視圖深度**（結果的 `cannotMeasure` 欄會寫）。對照組（區域外）理論上應得到視圖本身的值（A101 L1：cut −1.916667 ft、下緣＝視圖深度＝−5.916667 ft）；`control.cutMatchesViewRange／lowestMatchesViewRange` 與 `controlMatch`（|Δ|≤0.03 ft）為 false 時，整個探針法不可靠，區域結果僅供參考。已知干擾：被地板擋住的探針（Revit 平面圖對遮擋有隱藏線處理，地板與樓板被排除在占用表外）→ 低於地板頂面的高度可能被誤判為「不顯示」，此時 `lowestShown` 偏高；`confidence` 為 `low` 表示由下往上的狀態序列不是 不顯示→(投影)→剖→不顯示。
 
-`export_view_2d` 加參數 `probePlanRegions:true`（不可與 `viewRange／section` 覆寫併用，會警告略過）：匯出後對該視圖擁有的每個 Plan Region 跑一次探針，把結果寫進 `planRegions[].viewRangeProbed`：`{cutAbsFt, cutIntervalFt[2], lowestShownAbsFt, lowestShownIntervalFt[2], highestShownTopFt, confidence, resolutionFt, cutDeltaFromControlFt, lowestDeltaFromControlFt, differsFromControl, controlMatch, note, method, cannotMeasure}`（英呎絕對高程）。結果同時摘要在 `stats.warnings`（controlMatch、元件數是否不變）。
+`export_view_2d` 加參數 `probePlanRegions:true`（不可與 `viewRange／section` 覆寫併用，會警告略過）：匯出後對該視圖擁有的每個 Plan Region 跑一次探針，把結果寫進 `planRegions[].viewRangeProbed`：`{cutAbsFt, cutIntervalFt[2], lowestShownAbsFt, lowestShownIntervalFt[2], highestShownTopFt, aboveCutShown（0.7.1）, confidence, resolutionFt, cutDeltaFromControlFt, lowestDeltaFromControlFt, differsFromControl, controlMatch, note, method, cannotMeasure}`（英呎絕對高程）。結果同時摘要在 `stats.warnings`（controlMatch、元件數是否不變）。
+
+> **0.7.1 更正**：上面 2.～4. 的「牆探針」「Regenerate」「剖切面以上的牆不顯示、量不到 Top」是 0.7.0 的設計，0.7.0 實機失敗（見 §21.1），已改。現行流程見 §21.1。
+
+## 21. 0.7.1：探針不被錯誤框卡住、門符號缺線診斷、植栽十字過濾（2026-12-09）
+
+### 21.1 probe_plan_regions 的實機失敗與 0.7.1 的修正
+
+**0.7.0 實機結果**（主線 2024-12-09 01:03，Revit 2024 Snowdon，view 1350581）：指令跑了約 10 分鐘後失敗。畫面跳出模態錯誤框「Error – cannot be ignored：Can't make Wall.」（只有 Cancel 可按），按 Cancel 後 log 為 `RegenerationFailedException: Failed to regenerate`（在 `PlaceAndMeasure` 的 `doc.Regenerate()`），`finally` 的 `tg.RollBack()` 有執行，沒有輸出 `probe_l1.json`。Log 時間顯示 01:03:46 → 01:13:45，剛好 10 分鐘，**不是運算了 10 分鐘，而是對話框等人按 Cancel**。
+
+**「Can't make Wall」的原因：未確認。** 手上只有這一則訊息，無法在不開 Revit 的情況下判定。可能性（由大到小，**皆為推測**）：①0.7.0 選的牆類型是「最薄」的基本牆，可能是厚度極小或多層（複合層／掃掠／凹槽）的類型，高度 0.25 ft、長 0.4 ft 的牆算不出幾何；②探針高度太小（精修 1/32 ft）；③探針與既有元件／彼此重疊造成接合失敗。0.7.1 的對策是讓原因可觀察，並且不依賴牆：
+
+| 項目 | 0.7.0 | 0.7.1 |
+|---|---|---|
+| 錯誤對話框 | 放牆交易沒設失敗處理 → 模態框卡住執行緒 | 每個交易都 `SetFailuresPreprocessor`（警告 `DeleteWarning`；錯誤＝刪掉出錯的元件，刪不掉再試預設解法，最後才回滾該批）＋ `SetClearAfterRollback(true)`＋`SetForcedModalHandling(false)`；不再另呼叫 `Regenerate`（交易 `Commit` 時重生並走失敗處理）。失敗訊息彙整在回傳 `failures.byMessage`（`嚴重度｜訊息文字` → 次數），`failures.probesLostToFailures`＝因失敗而作廢的探針數。**下次實跑看這裡就知道「Can't make Wall」的真正說法** |
+| 探針元件 | 牆（最薄的基本牆類型） | **預設 DirectShape**（類別 Generic Models，一個長 0.4 ft、深 0.2 ft、高＝間距的長方體，底面在探針高度）：不經牆型別的複合層／接合運算，也不依附樓層，不會有「Can't make Wall」。`probeKind=auto`：整批放不出來或整批都不顯示就改用牆；`directshape`／`wall` 只用該種。牆探針改選**單層、厚度 0.1–1 ft 中最接近 0.25 ft** 的基本牆類型（`probeKind.wallType` 回傳名稱／厚度／層數） |
+| 放置方式 | 一次放全部（每據點 66 個高度同時存在，需要 66 個空地點位） | 分批：每據點每批 `batchPerSite`（預設 12）個高度，量完刪掉再放下一批；點位需求降到 12 個；一批耗時 > 40 秒就自動減半 |
+| 時間／數量上限 | 無 | `maxSeconds`（預設 300，10–3600）、`maxProbes`（預設 1000）；每批前檢查，超過就停止放新探針，已量到的部分照樣判讀回傳，`timedOut`／`probeLimitReached`／`unmeasuredProbes` 標明，`warnings` 有說明 |
+| 例外 | 任何例外讓整個指令失敗 | 流程例外記進 `warnings`，已量到的部分照樣回傳（RollBack 仍在 `finally`） |
+| 單調性判讀 | 序列必須 none→(投影)→剖→none，剖切面以上有顯示就判 `confidence=low` | 允許 none→(投影)→剖→(投影)→none；新增 `aboveCutShown`（剖切面以上有探針被顯示）。**這點修正的是推理錯誤**：Revit 平面圖在剖切面與視圖頂之間的元件是會顯示的（主要範圍＝頂到下緣），0.7.0 假設「牆在剖切面以上不顯示」並不成立；`aboveCutShown=true` 時 `highestShownTopFt` 就是視圖頂（Top）的上界，不再是「量不到 Top」 |
+
+驗證步驟與指令：`docs/verify_0.7.1.md`。**以上全部尚未實機驗證**：DirectShape 在 Generic Models 類別的探針是否被 `export_view_2d` 判成 cut／projection（`LineClassifier` 對該類別的線寬排名、有無切面填充）也未驗證；回傳的 `probeKind.placedByKind`、每個探針的 `element` 與 `status` 可以看出實際情形。
+
+### 21.2 門符號缺線診斷（`tools/diag_symbols.py --only-v0 --plots 3`，sym07＝1a 預設，Snowdon A101 L1）
+
+分類方法：對 variant 0 的 31 個門實例，逐線貼回型主符號，列出 Revit 匯出圖面中「離任何直接線 > 10 mm」的線（`C:\Temp\drawing2d\door_miss.py`，內容＝`diag_symbols` 的貼回邏輯＋依 Revit 線屬性彙整；官方診斷輸出 `diag_symbols.py --only-v0` 的門缺少＝253 ft／53.0%，其中 237.5 ft 為 `unknown|pen2`、15.6 ft 為 `unknown|pen2|線型 36884`）。
+
+| 缺的線（Revit 有、API 曲線沒有） | 量 | 說明 |
+|---|---|---|
+| 兩點直線段，線寬 0.2032 mm（pen 2，全部是同一種較粗的線寬） | 長度分布：3.00 ft×42、0.41 ft×47、0.10 ft×60、0.17 ft×32、0.48 ft×24、0.15 ft×23、0.85 ft×8、2.74 ft×6… | **門框**（0.10／0.15／0.17／0.41／0.48 ft 的短邊：每個門兩側各一組約 0.48 × 0.17 ft（146 × 51 mm）的小矩形）與**門扇**（3.00／2.74 ft＝門寬的長邊，成對＝門扇厚度的兩條邊）。形狀見 `sym07\diag\Doors_678093.png`（綠＝Revit 有、紅＝API 有：矩形只有綠） |
+| 5 點折線，線寬 0.0762 mm（可能是投影線寬）、有／無線型 36884 | 129＋20 ft／51 條 | 開啟弧在 Revit 是只有 5 點的粗折線，與 API 精確弧差 > 10 mm 的部分；官方診斷用 `--arc-tol-mm 25` 豁免弧，所以這組不計入官方的缺少量 |
+
+結論：**門缺的線全部是實體的邊**（門框、門扇——Revit 取實體的剖切輪廓與下方投影輪廓畫出來），**不是**牆開口邊、**不是**子類別可見性問題（`droppedHiddenLines=0`；`Plan Swing`／`Panel`／`<Hidden Lines>` 的 `Line` 與 `Arc` 都已畫出且吻合，門 v0 extra 0.5%）。曲線能涵蓋的上限＝門約 47%。線寬較粗（0.2032 mm）推測是切面線，**未以 `cls` 證實**（Revit 匯出裡這些線 `cls=unknown`）。
+
+**但是 1b（`-SolidFootprints`）的門 recall 沒有上升（46.6% → 46.6%）**，原因在 0.7.0 的實體輪廓程式：A101 L1 的 34 個門，`solids` 共 83 個，但 `solidFootprints=0`、`solidsSkippedByZ=0`、`solidErrors=0`——83 個實體**既沒出輪廓、也沒被 z 過濾、也沒丟例外**。程式路徑上能讓實體「靜默消失」的只有兩處：①`Walk2` 的 `sol.Volume > 1e-9 && sol.Faces.Size > 0` 檢查或 `GetBoundingBox()` 例外被空的 `catch { }` 吞掉（實體根本沒進清單）；②`ExtrusionAnalyzer.GetExtrusionBase()` 回 null 時 `continue`（沒計數）。同一段程式對衛浴（111／199）、設備、柱都有出輪廓，所以不是方法本身的問題，是門的實體有特例（**具體原因未確認**）。0.7.1 的處置（見 §21.2.1）：不再靜默，逐實體記診斷；放寬收下條件；加平面面備案。
+
+#### 21.2.1 0.7.1 的實體輪廓變更（`includeSolidFootprints:true` 時）
+
+- `Walk2`：只要面數 > 0 就收下（體積 ≤ 0 的開殼實體也收）；`GetBoundingBox()` 失敗改由 `Edges` 端點算 z 範圍；不能算 z 範圍才拒絕（`solidRejected`）。每個實體在實例診斷的 `solidDiag[]` 留一行（最多 8 行）：`vol= faces= edges= direct= accepted= err=`。
+- `AddSolidFootprints`：`ExtrusionAnalyzer` 丟例外或回 null（`solidFaceNull`）→ 改取實體**朝下（沒有則朝上）的水平平面面**的邊界迴圈當輪廓（`solidFallback` 計數）；兩者都沒有才放棄。
+- 新增 `stats.solidsRejected／solidsFaceNull／solidFallbackFootprints`；實例診斷新增 `solidRejected／solidFaceNull／solidFallback／solidDiag`。
+- **下次實跑 1b 後**：看 `l1_direct.json` 中 Doors 的 `solidDiag`（例如 `vol=0 faces=6` 表示體積為 0 的開殼實體）與 `solidFallback`，再看門 recall 是否上升；若 `accepted=false` 或 `err=` 有字就是原因。門框／門扇是 pen 2 的切面線（0.2 mm），輪廓若來自 `Solid` 的 `GraphicsStyleId` 可能解析不到門的子類別（顯示 `(none)`），這只影響 `cat／sub`，不影響位置。
+
+### 21.3 植栽十字的規則與過濾
+
+資料（`C:\Temp\drawing2d\sym07\l1_direct.json`，13 個植栽實例）：
+
+| 實例原點 z（ft，絕對） | 與剖切面（−1.917）關係 | 十字線本地 z | 十字 Revit 有沒有畫 |
+|---|---|---|---|
+| −0.79（6 棵） | **高於**剖切面 | 1.83、3.75 | **沒有**（171 條線共 163.6 ft，其中 94.3 ft 離任何 Revit 線 > 10 mm＝多出；其餘與 Revit 畫的 3D 外框多邊形碰巧重合） |
+| −5.25、−4.42（7 棵，在地面層） | **低於**剖切面 | 18.0 | **有**（16 條，extra 0.0 ft） |
+
+所有植栽線 `vis=Visible`、`elem=true`、`z0==z1`（水平線）、`src=symbolGeometry`——這些欄位**無法區分**畫與不畫（其他類別的同條件線 Revit 有畫：衛浴本地 z 3.66、abs 0.2，高於剖切面 2.1 ft，Revit 有畫，extra 0%）。所以不是「線高於剖切面就不畫」這種逐線規則，而是**整個元件**的規則：原點高於剖切面的植栽，Revit 只畫它的 3D 外框多邊形（實體／網格），不畫族群內的模型線十字；原點在剖切面以下的，連高到 abs 12.75 ft（遠高於視圖頂 1.58 ft）的十字都畫（元件被剖切時，它的模型線全部算平面表示）。
+
+0.7.1：`SymbolExportOptions.DropAboveCutCategories`（參數 `dropAboveCutCategories`，BuiltInCategory 名陣列）預設 `["OST_Planting"]`：實例原點 z > 剖切面 z 的植栽，**整個略過**（`skipped="aboveCutModelLines"`，列入 `stats.skippedByReasonAndCategory`），讓網頁沿用 Revit 匯出的 3D 外框。套用後預期：植栽 extra 96 ft → 約 0 ft（6 棵的十字全部拿掉）。**限制**：①單一範例（13 棵）驗證的經驗規則；②門的平面開啟弧原點 z 也常高於剖切面（z 0.0），Revit 有畫，所以**不能對所有類別套用**，預設只含植栽；③其他類別若發現同樣現象，把 BuiltInCategory 名加進參數即可，不必改程式。
+
+### 21.4 其他
+
+- 版本 0.7.1：`ping.version`、`export_view_2d` 的 `exporter`。
+- `export_family_symbols`：新增 `dropAboveCutCategories`；`options` 回傳該值。

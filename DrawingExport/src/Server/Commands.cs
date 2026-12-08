@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.7.0";
+        public const string Version = "0.7.1";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -209,6 +209,12 @@ namespace RevitDrawingExport.Server
             if (p.TryGetValue("tolMm", out t) && t.Type != JTokenType.Null) opt.TolMm = t.Value<double>();
             if (p.TryGetValue("includeSolidFootprints", out t) && t.Type != JTokenType.Null) opt.IncludeSolidFootprints = t.Value<bool>();
             if (p.TryGetValue("diagCurves", out t) && t.Type != JTokenType.Null) opt.DiagCurves = t.Value<bool>();
+            // 0.7.1：dropAboveCutCategories＝BuiltInCategory 名陣列（預設 ["OST_Planting"]；給空陣列＝不過濾）
+            if (p.TryGetValue("dropAboveCutCategories", out t) && t is JArray da)
+            {
+                opt.DropAboveCutCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var x in da) opt.DropAboveCutCategories.Add(x.Value<string>().Trim());
+            }
             return SymbolExporter.Export(doc, view, opt, outPath);
         }
 
@@ -226,14 +232,22 @@ namespace RevitDrawingExport.Server
                 po.OnlyRegions = new HashSet<long>();
                 foreach (var x in ra) po.OnlyRegions.Add(x.Value<long>());
             }
+            if (p.TryGetValue("probeKind", out t) && t.Type != JTokenType.Null) po.ProbeKind = t.Value<string>();
+            if (p.TryGetValue("maxSeconds", out t) && t.Type != JTokenType.Null) po.MaxSeconds = t.Value<double>();
+            if (p.TryGetValue("maxProbes", out t) && t.Type != JTokenType.Null) po.MaxProbes = t.Value<int>();
+            if (p.TryGetValue("batchPerSite", out t) && t.Type != JTokenType.Null) po.BatchPerSite = t.Value<int>();
             if (po.StepFt < 0.02 || po.FineStepFt < 0.005) throw new ArgumentException("stepFt／fineStepFt 太小（最小 0.02／0.005 英呎）");
+            if (po.MaxSeconds < 10 || po.MaxSeconds > 3600) throw new ArgumentException("maxSeconds 必須在 10–3600 之間");
+            if (po.MaxProbes < 10) throw new ArgumentException("maxProbes 太小（最小 10）");
+            if (po.BatchPerSite < 1 || po.BatchPerSite > 100) throw new ArgumentException("batchPerSite 必須在 1–100 之間");
             return po;
         }
 
         /// <summary>
         /// 0.7.0：viewId（平面視圖）、outPath（選用，.json；有給就寫完整結果、回傳摘要）、選用 stepFt（預設 0.25）、fineStepFt（預設 1/32）、
         /// zMinFt／zMaxFt（絕對高程，預設標高 −2／+14）、coarseOnly、regionIds（只探這些 Plan Region）。
-        /// 在 TransactionGroup 內放臨時牆探針，結束一定 RollBack（回傳 modelElementCount 對照前後數量）。見 PlanRegionProbe。
+        /// 0.7.1 新增：probeKind（auto｜directshape｜wall，預設 auto）、maxSeconds（預設 300）、maxProbes（預設 1000）、batchPerSite（預設 12）。
+        /// 在 TransactionGroup 內放臨時探針元件，結束一定 RollBack（回傳 modelElementCount 對照前後數量）。見 PlanRegionProbe。
         /// </summary>
         private static object ProbePlanRegions(UIApplication app, JObject p)
         {
