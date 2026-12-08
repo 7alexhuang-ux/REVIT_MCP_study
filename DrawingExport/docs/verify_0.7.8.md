@@ -29,3 +29,8 @@ pwsh -NoProfile -File DrawingExport\tools\run_grids.ps1 -Port 8974 -ViewId 13505
 ## 2. 回歸
 
 0.7.7 的其他驗證（座標修正 A 項、`export_styles` 的 `penNumbersUsed`、`check_line_widths.py` 筆號核對）內容沒有變動，不必重做；若時間允許，抽跑 `run_styles.ps1` 確認版本檢查接受 0.7.8。
+
+## 主線實測（2026-12-09 04:31，Snowdon 實例 port 8974）
+- 部署：備份 backup/20261209_042759；另一 Revit 實例鎖住舊 dll，舊檔改名 RevitDrawingExport.dll.old_20261209_042759 後放新檔；ping 0.7.8。
+- run_grids.ps1 -Port 8974（C:/Temp/drawing2d/grid078）：無解析錯誤；grids=16、withViewPath=16、bubbleEnd0=6、bubbleEnd1=15；export_plan polylines 15111、errors 0。
+- check_grids：A 通過（21/21 框內、21/21 圓心＝文字、半徑 2.000 ft）；B 通過（推算 21 個、21 個 <= 0.5 ft、數量一致）。結論：全部通過。
