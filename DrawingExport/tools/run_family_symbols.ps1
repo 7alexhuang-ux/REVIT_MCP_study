@@ -6,6 +6,14 @@
 #   pwsh -File DrawingExport\tools\run_family_symbols.ps1 -ViewId 1350581 -OutDir C:\Temp\drawing2d\sym -Name l1 `
 #        -FsSymbols C:\Temp\drawing2d\symbols_v2.json
 #   -DryRun only prints the commands. Add -Categories "Doors","Plumbing Fixtures" to limit categories.
+# 0.7.2 solid footprints (door frames / leaves / fixture bodies come from solids, not curves):
+#   default (no switch)            = footprints for Doors + Plumbing Fixtures only (add-in default)
+#   -NoSolidFootprints             = off (the 0.7.1 default table, for baseline comparison)
+#   -SolidFootprints               = ALL categories (0.7.1 -SolidFootprints behaviour; mixes in columns/site/mullions)
+#   -SolidFootprintCategories OST_Doors,OST_PlumbingFixtures,...   = explicit BuiltInCategory names
+#   -ProbeJson C:/Temp/drawing2d/probe_l1.json = probe_plan_regions output (0.7.2 regions[].bestGuess; older files use
+#        cutAbsFt/lowestShownAbsFt; a summary json with regions.<id>.bestGuess{cut,bottom} also works). Sends planRegionRanges so doors
+#        inside Plan Regions are filtered with the region's cut plane / bottom instead of the main view's.
 # Equivalent raw curl (one line each):
 #   curl.exe -s -X POST http://127.0.0.1:8973/ -H "Content-Type: application/json" -d "{\"CommandName\":\"ping\",\"Parameters\":{},\"RequestId\":\"1\"}"
 #   curl.exe -s -X POST http://127.0.0.1:8973/ -H "Content-Type: application/json" --data-binary "@body_symbols.json"
@@ -20,6 +28,9 @@ param(
     [double]$TolMm = 10,
     [double]$ArcTolMm = 25,
     [switch]$SolidFootprints,
+    [switch]$NoSolidFootprints,
+    [string[]]$SolidFootprintCategories = @(),
+    [string]$ProbeJson = "",
     [switch]$SkipRevitExport,
     [switch]$DryRun
 )
@@ -53,7 +64,26 @@ if (-not $SkipRevitExport) {
 }
 
 $p = @{ viewId = $ViewId; outPath = $symOut; tolMm = 1 }
-if ($SolidFootprints) { $p.includeSolidFootprints = $true }
+if ($NoSolidFootprints) { $p.includeSolidFootprints = $false }
+elseif ($SolidFootprints) { $p.includeSolidFootprints = $true }
+elseif ($SolidFootprintCategories.Count -gt 0) { $p.solidFootprintCategories = @($SolidFootprintCategories) }
+if ($ProbeJson) {
+    $pj = (Get-Content -Raw -Encoding UTF8 -Path $ProbeJson) | ConvertFrom-Json
+    $ranges = @()
+    foreach ($prop in $pj.regions.PSObject.Properties) {
+        $r = $prop.Value
+        $cut = $null; $bot = $null
+        if ($r.bestGuess) {
+            if ($null -ne $r.bestGuess.cutFt) { $cut = [double]$r.bestGuess.cutFt } elseif ($null -ne $r.bestGuess.cut) { $cut = [double]$r.bestGuess.cut }
+            if ($null -ne $r.bestGuess.bottomFt) { $bot = [double]$r.bestGuess.bottomFt } elseif ($null -ne $r.bestGuess.bottom) { $bot = [double]$r.bestGuess.bottom }
+        }
+        if ($null -eq $cut -and $null -ne $r.cutAbsFt) { $cut = [double]$r.cutAbsFt }
+        if ($null -eq $bot -and $null -ne $r.lowestShownAbsFt) { $bot = [double]$r.lowestShownAbsFt }
+        if ($null -ne $cut -and $null -ne $bot) { $ranges += @{ id = [long]$prop.Name; cutFt = $cut; bottomFt = $bot } }
+        else { Write-Host ("probe region " + $prop.Name + ": no usable cut/bottom, skipped") }
+    }
+    if ($ranges.Count -gt 0) { $p.planRegionRanges = $ranges; Write-Host ("planRegionRanges from " + $ProbeJson + ": " + ($ranges | ConvertTo-Json -Compress)) }
+}
 if ($Categories.Count -gt 0) { $p.categories = $Categories }
 $r2 = Send-Command "export_family_symbols" $p (Join-Path $OutDir "body_symbols.json")
 if ($r2) {

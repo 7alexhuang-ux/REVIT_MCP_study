@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.7.1";
+        public const string Version = "0.7.2";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -207,7 +207,33 @@ namespace RevitDrawingExport.Server
             if (p.TryGetValue("includeLinks", out t) && t.Type != JTokenType.Null) opt.IncludeLinks = t.Value<bool>();
             if (p.TryGetValue("includeHiddenSubcategories", out t) && t.Type != JTokenType.Null) opt.IncludeHiddenSubcategories = t.Value<bool>();
             if (p.TryGetValue("tolMm", out t) && t.Type != JTokenType.Null) opt.TolMm = t.Value<double>();
-            if (p.TryGetValue("includeSolidFootprints", out t) && t.Type != JTokenType.Null) opt.IncludeSolidFootprints = t.Value<bool>();
+            // 0.7.2：實體輪廓預設開啟、只對門＋衛浴。includeSolidFootprints:false＝全關；includeSolidFootprints:true 且沒給 solidFootprintCategories＝全部類別（0.7.1 行為）；
+            // solidFootprintCategories＝BuiltInCategory 名陣列（空陣列＝全關）、或字串 "all"（全部類別）／"default"（門＋衛浴）。
+            bool footprintsExplicitTrue = false;
+            if (p.TryGetValue("includeSolidFootprints", out t) && t.Type != JTokenType.Null) { opt.IncludeSolidFootprints = t.Value<bool>(); footprintsExplicitTrue = opt.IncludeSolidFootprints; }
+            if (p.TryGetValue("solidFootprintCategories", out t) && t.Type != JTokenType.Null)
+            {
+                if (t is JArray sa)
+                {
+                    var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var x in sa) { var sx = x.Value<string>(); if (!string.IsNullOrWhiteSpace(sx)) set.Add(sx.Trim()); }
+                    if (set.Count == 0) opt.IncludeSolidFootprints = false; else { opt.SolidFootprintCategories = set; opt.IncludeSolidFootprints = true; }
+                }
+                else if (string.Equals(t.Value<string>(), "all", StringComparison.OrdinalIgnoreCase)) { opt.SolidFootprintCategories = null; opt.IncludeSolidFootprints = true; }
+                else if (!string.Equals(t.Value<string>(), "default", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("solidFootprintCategories 必須是 BuiltInCategory 名陣列、\"all\" 或 \"default\"");
+            }
+            else if (footprintsExplicitTrue) opt.SolidFootprintCategories = null;
+            // 0.7.2：planRegionRanges＝[{id, cutFt, bottomFt}]（絕對高程英呎；也接受 cut／bottom 欄名），通常取自 probe_plan_regions 的 regions[].bestGuess
+            if (p.TryGetValue("planRegionRanges", out t) && t is JArray pr)
+            {
+                foreach (var x in pr)
+                {
+                    var xo = x as JObject; if (xo == null) continue;
+                    JToken ti = xo["id"] ?? xo["regionId"], tc = xo["cutFt"] ?? xo["cut"], tb = xo["bottomFt"] ?? xo["bottom"];
+                    if (ti == null || tc == null || tb == null) throw new ArgumentException("planRegionRanges 每項需要 id、cutFt、bottomFt");
+                    opt.PlanRegionRanges.Add(new RegionRangeSpec { Id = ti.Value<long>(), CutFt = tc.Value<double>(), BottomFt = tb.Value<double>() });
+                }
+            }
             if (p.TryGetValue("diagCurves", out t) && t.Type != JTokenType.Null) opt.DiagCurves = t.Value<bool>();
             // 0.7.1：dropAboveCutCategories＝BuiltInCategory 名陣列（預設 ["OST_Planting"]；給空陣列＝不過濾）
             if (p.TryGetValue("dropAboveCutCategories", out t) && t is JArray da)

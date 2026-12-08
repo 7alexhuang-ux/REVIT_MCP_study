@@ -85,11 +85,44 @@ namespace RevitDrawingExport.Export
         /// <summary>放置交易的失敗處理：警告刪除；錯誤＝刪掉出錯的元件（探針本來就會刪），刪不掉再試預設解法，最後才回滾該批。</summary>
         private sealed class ProbeFailuresPreprocessor : IFailuresPreprocessor
         {
-            public readonly Dictionary<string, int> Counts = new Dictionary<string, int>();
+            public readonly Dictionary<string, int> Counts = new Dictionary<string, int>();        // 由 IFailuresPreprocessor 記到的
+            public readonly Dictionary<string, int> EventCounts = new Dictionary<string, int>();   // 0.7.2：由 Application.FailuresProcessing 事件記到的（第二條路，preprocessor 沒被呼叫時仍看得到）
+            public readonly List<string> Recent = new List<string>();                              // 最近一次放置交易的失敗訊息（供 warnings／探針 error 附上）
+            public readonly List<string> SetupErrors = new List<string>();                         // 0.7.2：設定失敗處理選項時丟的例外
+            public int PreprocessorCalls, EventCalls;
             public int DeletedElements, DeletedWarnings, RolledBack;
+
+            public void ResetRecent() { Recent.Clear(); }
+            public string RecentText() { return Recent.Count == 0 ? null : string.Join("；", Recent.Take(6)); }
+
+            /// <summary>事件路徑：只記錄，不改任何處理結果。</summary>
+            public void RecordFromEvent(FailuresAccessor fa)
+            {
+                EventCalls++;
+                IList<FailureMessageAccessor> msgs;
+                try { msgs = fa.GetFailureMessages(); } catch { return; }
+                foreach (var m in msgs)
+                {
+                    FailureSeverity sev = FailureSeverity.Error; string text = "?";
+                    try { sev = m.GetSeverity(); } catch { }
+                    try { text = m.GetDescriptionText(); } catch { }
+                    string key = sev + "｜" + text;
+                    int n; EventCounts.TryGetValue(key, out n); EventCounts[key] = n + 1;
+                    if (!Recent.Contains(key)) Recent.Add(key);
+                }
+            }
+
+            /// <summary>byMessage 輸出：兩條路徑各 key 取較大者。</summary>
+            public Dictionary<string, int> Merged()
+            {
+                var res = new Dictionary<string, int>(Counts);
+                foreach (var kv in EventCounts) { int n; if (!res.TryGetValue(kv.Key, out n) || kv.Value > n) res[kv.Key] = kv.Value; }
+                return res;
+            }
 
             public FailureProcessingResult PreprocessFailures(FailuresAccessor fa)
             {
+                PreprocessorCalls++;
                 bool rollback = false;
                 IList<FailureMessageAccessor> msgs;
                 try { msgs = fa.GetFailureMessages(); } catch { return FailureProcessingResult.Continue; }
@@ -101,6 +134,7 @@ namespace RevitDrawingExport.Export
                     try { text = m.GetDescriptionText(); } catch { }
                     string key = sev + "｜" + text;
                     int n; Counts.TryGetValue(key, out n); Counts[key] = n + 1;
+                    if (!Recent.Contains(key)) Recent.Add(key);
                     if (sev == FailureSeverity.Warning)
                     {
                         try { fa.DeleteWarning(m); DeletedWarnings++; } catch { }
@@ -235,6 +269,18 @@ namespace RevitDrawingExport.Export
             }
 
             bool rolledBack = false;
+            // 0.7.2：0.7.1 實機的牆探針有 176 支建立失敗（放置交易 RolledBack），但 failures.byMessage 是空的＝preprocessor 沒有被呼叫（或沒讀到訊息）。
+            // 兩條補救：①SetFailureHandlingOptions 改在 Transaction.Start 之前設定（官方範例的順序），例外記進 failures.setupErrors；
+            // ②訂閱 Application.FailuresProcessing 事件，只記錄訊息（不改處理結果），所以即使 preprocessor 沒被呼叫也能看到「Can't make Wall」的真正說法。
+            EventHandler<Autodesk.Revit.DB.Events.FailuresProcessingEventArgs> failHandler = (sender, ea) =>
+            {
+                try { c.Pre.RecordFromEvent(ea.GetFailuresAccessor()); } catch { }
+            };
+            bool subscribed = false;
+            try { doc.Application.FailuresProcessing += failHandler; subscribed = true; }
+            catch (Exception ex) { warnings.Add("訂閱 FailuresProcessing 失敗：" + ex.GetType().Name + " " + ex.Message); }
+            try
+            {
             using (var tg = new TransactionGroup(doc, "RevitDrawingExport 探針"))
             {
                 tg.Start();
@@ -274,6 +320,11 @@ namespace RevitDrawingExport.Export
                     try { tg.RollBack(); rolledBack = true; } catch (Exception ex) { Log.Error("探針 RollBack 失敗", ex); warnings.Add("RollBack 失敗：" + ex.Message); }
                 }
             }
+            }
+            finally
+            {
+                if (subscribed) { try { doc.Application.FailuresProcessing -= failHandler; } catch { } }
+            }
             int elemAfter = CountElements(doc);
             if (c.TimedOut) warnings.Add("超過時間上限 " + opt.MaxSeconds + " 秒，只量到部分（見 unmeasuredProbes）");
             if (c.ProbeLimit) warnings.Add("達到探針總數上限 " + opt.MaxProbes + "，只量到部分（見 unmeasuredProbes）");
@@ -296,7 +347,8 @@ namespace RevitDrawingExport.Export
                 siteOut.Add(SiteJson(s, d, true));
             }
             double ctrlCut = control != null ? control.CutMid : double.NaN;
-            bool controlMatch = control != null && !double.IsNaN(ctrlCut) && !double.IsNaN(expCut) && Math.Abs(ctrlCut - expCut) <= 0.03;
+            // 0.7.2：對照組的剖切面區間必須含視圖的剖切面（容差 0.02 ft）；DirectShape 沒有 cut 狀態時區間由「最高有顯示探針」推得（見 Derive）
+            bool controlMatch = control != null && !double.IsNaN(control.CutLo) && !double.IsNaN(expCut) && expCut >= control.CutLo - 0.02 && expCut <= control.CutHi + 0.02;
             double lowestExpected = double.IsNaN(expBottom) ? expDepth : double.IsNaN(expDepth) ? expBottom : Math.Max(expBottom, expDepth);
             foreach (var s in sites)
             {
@@ -307,6 +359,8 @@ namespace RevitDrawingExport.Export
                     cutAbsFt = Rd(d.CutMid), cutIntervalFt = Interval(d.CutLo, d.CutHi),
                     lowestShownAbsFt = Rd(d.LowMid), lowestShownIntervalFt = Interval(d.LowLo, d.LowHi),
                     highestShownTopFt = Rd(d.HighTop), aboveCutShown = d.AboveCutShown,
+                    // 0.7.2：直接可用的區間（絕對高程，英呎）與最佳猜測
+                    cutFt = Interval(d.CutLo, d.CutHi), bottomFt = Interval(d.BotLo, d.BotHi), bestGuess = BestGuess(d), cutFromShown = d.CutFromShown,
                     confidence = d.Confidence, resolutionFt = Rd(d.Resolution),
                     cutDeltaFromControlFt = (control != null && !double.IsNaN(d.CutMid) && !double.IsNaN(ctrlCut)) ? Rd(d.CutMid - ctrlCut) : (double?)null,
                     lowestDeltaFromControlFt = (control != null && !double.IsNaN(d.LowMid) && !double.IsNaN(control.LowMid)) ? Rd(d.LowMid - control.LowMid) : (double?)null,
@@ -331,6 +385,7 @@ namespace RevitDrawingExport.Export
                     cutAbsFt = Rd(control.CutMid), cutIntervalFt = Interval(control.CutLo, control.CutHi),
                     lowestShownAbsFt = Rd(control.LowMid), lowestShownIntervalFt = Interval(control.LowLo, control.LowHi),
                     highestShownTopFt = Rd(control.HighTop), aboveCutShown = control.AboveCutShown,
+                    cutFt = Interval(control.CutLo, control.CutHi), bottomFt = Interval(control.BotLo, control.BotHi), bestGuess = BestGuess(control), cutFromShown = control.CutFromShown,
                     cutMatchesViewRange = controlMatch,
                     lowestMatchesViewRange = !double.IsNaN(lowestExpected) && !double.IsNaN(control.LowMid) && Math.Abs(control.LowMid - lowestExpected) <= 0.03,
                     confidence = control.Confidence,
@@ -347,7 +402,9 @@ namespace RevitDrawingExport.Export
                 timedOut = c.TimedOut, probeLimitReached = c.ProbeLimit, unmeasuredProbes = unmeasured, maxSeconds = opt.MaxSeconds, maxProbes = opt.MaxProbes,
                 failures = new
                 {
-                    byMessage = c.Pre.Counts.OrderByDescending(kv => kv.Value).Take(20).ToDictionary(kv => kv.Key, kv => kv.Value),
+                    byMessage = c.Pre.Merged().OrderByDescending(kv => kv.Value).Take(20).ToDictionary(kv => kv.Key, kv => kv.Value),
+                    // 0.7.2：兩條收集路徑各自的呼叫次數與失敗處理選項的設定例外（byMessage 空、呼叫次數 0 ＝ preprocessor／事件都沒被呼叫）
+                    preprocessorCalls = c.Pre.PreprocessorCalls, eventCalls = c.Pre.EventCalls, setupErrors = c.Pre.SetupErrors,
                     deletedElements = c.Pre.DeletedElements, deletedWarnings = c.Pre.DeletedWarnings, transactionsRolledBack = c.Pre.RolledBack,
                     probesLostToFailures = c.PlacedFailed,
                 },
@@ -478,8 +535,7 @@ namespace RevitDrawingExport.Export
             var bic = kind == "wall" ? BuiltInCategory.OST_Walls : BuiltInCategory.OST_GenericModel;
             using (var t = new Transaction(c.Doc, "RevitDrawingExport 探針：類別可見"))
             {
-                t.Start();
-                SetFh(t, c.Pre);
+                StartWithFh(t, c.Pre);
                 try
                 {
                     var cat = Category.GetCategory(c.Doc, bic);
@@ -490,7 +546,8 @@ namespace RevitDrawingExport.Export
             }
         }
 
-        private static void SetFh(Transaction t, ProbeFailuresPreprocessor pre)
+        /// <summary>設定交易的失敗處理選項；回傳是否成功。例外記進 pre.SetupErrors（failures.setupErrors），不再只寫 log。</summary>
+        private static bool TrySetFh(Transaction t, ProbeFailuresPreprocessor pre, string when)
         {
             try
             {
@@ -499,8 +556,23 @@ namespace RevitDrawingExport.Export
                 fho.SetClearAfterRollback(true);
                 fho.SetForcedModalHandling(false);
                 t.SetFailureHandlingOptions(fho);
+                return true;
             }
-            catch (Exception ex) { Log.Error("設定失敗處理選項失敗", ex); }
+            catch (Exception ex)
+            {
+                string msg = when + "：" + ex.GetType().Name + " " + ex.Message;
+                if (pre.SetupErrors.Count < 6 && !pre.SetupErrors.Contains(msg)) pre.SetupErrors.Add(msg);
+                Log.Error("設定失敗處理選項失敗（" + when + "）", ex);
+                return false;
+            }
+        }
+
+        /// <summary>0.7.2：先設選項再 Start（官方範例的順序）；先設失敗時 Start 之後補設一次。</summary>
+        private static void StartWithFh(Transaction t, ProbeFailuresPreprocessor pre)
+        {
+            bool ok = TrySetFh(t, pre, "Start 之前");
+            t.Start();
+            if (!ok) TrySetFh(t, pre, "Start 之後");
         }
 
         private static ElementId CreateProbe(Ctx c, string kind, XYZ pt, double z0, double z1)
@@ -528,10 +600,10 @@ namespace RevitDrawingExport.Export
         {
             var doc = c.Doc; string kind = c.Kind;
             EnsureVisible(c, kind);
+            c.Pre.ResetRecent();
             using (var t = new Transaction(doc, "RevitDrawingExport 探針：放置"))
             {
-                t.Start();
-                SetFh(t, c.Pre);
+                StartWithFh(t, c.Pre);
                 foreach (var s in sites)
                     foreach (var p in s.Probes)
                     {
@@ -556,9 +628,11 @@ namespace RevitDrawingExport.Export
                 }
                 if (st != TransactionStatus.Committed)
                 {
+                    string why = c.Pre.RecentText();
+                    string failTxt = "放置交易未提交（" + st + "）" + (why != null ? "：" + why : "（沒有收到任何失敗訊息）");
                     foreach (var s in sites) foreach (var p in s.Probes)
-                        if (p.WallId > 0) { p.Status = "error"; p.Error = "放置交易未提交（" + st + "）"; p.WallId = -1; c.PlacedFailed++; }
-                    if (c.Warnings.Count < 30) c.Warnings.Add("放置交易未提交（" + st + "），這一批的探針全部作廢（失敗訊息見 failures）");
+                        if (p.WallId > 0) { p.Status = "error"; p.Error = failTxt; p.WallId = -1; c.PlacedFailed++; }
+                    if (c.Warnings.Count < 30) c.Warnings.Add(failTxt + "；這一批的探針全部作廢（完整訊息見 failures.byMessage）");
                 }
             }
             // 失敗處理可能刪掉出錯的元件：確認每個探針元件還在
@@ -622,8 +696,7 @@ namespace RevitDrawingExport.Export
             if (ids.Count == 0) return;
             using (var t = new Transaction(c.Doc, "RevitDrawingExport 探針：刪除"))
             {
-                t.Start();
-                SetFh(t, c.Pre);
+                StartWithFh(t, c.Pre);
                 try { c.Doc.Delete(ids); } catch (Exception ex) { Log.Error("刪除探針失敗", ex); if (c.Warnings.Count < 30) c.Warnings.Add("刪除探針失敗：" + ex.Message); }
                 try { t.Commit(); } catch (Exception ex) { Log.Error("刪除探針交易失敗", ex); try { if (t.HasStarted()) t.RollBack(); } catch { } }
             }
@@ -797,6 +870,8 @@ namespace RevitDrawingExport.Export
             public double CutLo = double.NaN, CutHi = double.NaN, CutMid = double.NaN;
             public double LowLo = double.NaN, LowHi = double.NaN, LowMid = double.NaN;
             public double HighTop = double.NaN;
+            public double BotLo = double.NaN, BotHi = double.NaN;   // 0.7.2：下緣區間＝(最後一個「不顯示」探針的頂, 最低「顯示」探針的頂]
+            public bool CutFromShown;                              // 0.7.2：沒有 cut 狀態探針時，剖切面改由「最高有顯示探針」推得
             public bool AboveCutShown;
             public string Confidence = "none";
             public double Resolution = double.NaN;
@@ -825,9 +900,23 @@ namespace RevitDrawingExport.Export
             var finestShown = shown.Where(p => Math.Abs((p.Z1 - p.Z0) - shown.Min(q => q.Z1 - q.Z0)) < 1e-9).OrderBy(p => p.Z0).First();
             var firstShown = finestShown;
             d.LowLo = firstShown.Z0; d.LowHi = firstShown.Z1; d.LowMid = (d.LowLo + d.LowHi) / 2;
+            // 0.7.2：下緣∈(下方最近不顯示探針的頂, 最低顯示探針的頂]（探針只要有一部分在 [下緣, 剖切面] 內就顯示）
+            {
+                var below = ps.Where(p => p.Status == "none" && p.Z1 <= firstShown.Z0 + 1e-6).ToList();
+                d.BotLo = below.Count > 0 ? below.Max(p => p.Z1) : firstShown.Z0;
+                d.BotHi = firstShown.Z1;
+            }
+            // 0.7.2：DirectShape 在剖切面那格不會被標成 cut（單一線寬、LineClassifier 沒有切／投差）→ 0.7.1 對照組 cutAbsFt=null、controlMatch=false。
+            // 改為：沒有 cut 探針時，剖切面∈(最高有顯示探針的 z0, z1]（探針有一部分在剖切面以下就顯示、完全在剖切面以上就不顯示）；以最高的、最細的有顯示探針為準。
+            if (cuts.Count == 0)
+            {
+                double topZ1 = shown.Max(p => p.Z1);
+                var top = shown.Where(p => Math.Abs(p.Z1 - topZ1) < 1e-6).OrderBy(p => p.Z1 - p.Z0).First();
+                d.CutLo = top.Z0; d.CutHi = top.Z1; d.CutMid = (d.CutLo + d.CutHi) / 2; d.Resolution = d.CutHi - d.CutLo; d.CutFromShown = true;
+            }
             // 最低有顯示探針是「剛好被下緣切到」的那一個：下緣∈(其 z0, z1)。若其下方還有更低的有顯示探針（非單調），信心低
             d.HighTop = shown.Max(p => p.Z1);
-            d.AboveCutShown = !double.IsNaN(d.CutHi) && shown.Any(p => p.Status != "cut" && p.Z0 >= d.CutHi - 1e-6);
+            d.AboveCutShown = !d.CutFromShown && !double.IsNaN(d.CutHi) && shown.Any(p => p.Status != "cut" && p.Z0 >= d.CutHi - 1e-6);
             bool monotonic = true;
             // 由下往上必須是 none* → proj* → cut{1,} → proj* → none*（0.7.1：剖切面以上若有顯示也算單調；proj 可為空，shown 可取代 proj／cut）
             int phase = 0; // 0 none-below, 1 shown-below-cut, 2 cut, 3 shown-above-cut, 4 none-above
@@ -845,8 +934,39 @@ namespace RevitDrawingExport.Export
             }
             double fine = opt.FineStepFt * 1.01;
             bool resolved = !double.IsNaN(d.Resolution) && d.Resolution <= fine && (d.LowHi - d.LowLo) <= fine;
-            d.Confidence = !monotonic ? "low" : resolved ? "high" : cuts.Count > 0 ? "medium" : "low";
+            d.Confidence = !monotonic ? "low" : resolved ? "high" : (cuts.Count > 0 || d.CutFromShown) ? "medium" : "low";
             return d;
+        }
+
+        private static readonly double[] SnapGrids = { 1.0, 0.5, 0.25, 1.0 / 12, 1.0 / 24, 1.0 / 96 };
+
+        /// <summary>區間內「最整」的值：依序試 1 ft、1/2 ft、1/4 ft、1 吋、1/2 吋、1/8 吋的倍數，第一個落在區間內者；都沒有取中點。</summary>
+        private static double Snap(double lo, double hi, out string grid)
+        {
+            grid = null;
+            if (double.IsNaN(lo) || double.IsNaN(hi)) return double.NaN;
+            string[] names = { "1ft", "1/2ft", "1/4ft", "1in", "1/2in", "1/8in" };
+            for (int i = 0; i < SnapGrids.Length; i++)
+            {
+                double g = SnapGrids[i];
+                double k = Math.Ceiling((lo - 1e-9) / g);
+                double v = k * g;
+                if (v <= hi + 1e-9) { grid = names[i]; return v; }
+            }
+            grid = "midpoint";
+            return (lo + hi) / 2;
+        }
+
+        private static object BestGuess(Derived d)
+        {
+            string gc, gb;
+            double cut = Snap(d.CutLo, d.CutHi, out gc);
+            double bot = Snap(d.BotLo, d.BotHi, out gb);
+            return new
+            {
+                cutFt = Rd(cut), bottomFt = Rd(bot),
+                basis = "區間內最整的值：剖切面取 " + (gc ?? "?") + " 的倍數、下緣取 " + (gb ?? "?") + " 的倍數（無法驗證，僅供 export_family_symbols 的 planRegionRanges 使用）",
+            };
         }
 
         private static double? Rd(double v) { return double.IsNaN(v) || double.IsInfinity(v) ? (double?)null : Math.Round(v, 4); }
@@ -860,7 +980,7 @@ namespace RevitDrawingExport.Export
                 points = s.Points.Count, note = s.Note,
                 derived = new
                 {
-                    cutIntervalFt = Interval(d.CutLo, d.CutHi), cutMidFt = Rd(d.CutMid),
+                    cutIntervalFt = Interval(d.CutLo, d.CutHi), cutMidFt = Rd(d.CutMid), bottomFt = Interval(d.BotLo, d.BotHi), bestGuess = BestGuess(d),
                     lowestShownIntervalFt = Interval(d.LowLo, d.LowHi), highestShownTopFt = Rd(d.HighTop), aboveCutShown = d.AboveCutShown, confidence = d.Confidence,
                 },
                 probes = withProbes ? s.Probes.OrderBy(p => p.Z0).Select(p => (object)new

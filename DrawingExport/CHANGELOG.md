@@ -2,6 +2,17 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
+## 0.7.2（2026-12-09，未部署、未實機驗證）
+
+0.7.1 實機（Revit 2024 Snowdon A101 L1）的結果與修正（schema.md §22）：
+
+- **實體輪廓改分類別**：新參數 `solidFootprintCategories`（預設 `OST_Doors`、`OST_PlumbingFixtures`），`includeSolidFootprints` 預設改 true 但只作用於這些類別；`includeSolidFootprints:true` 且沒給類別＝全部類別（0.7.1 舊行為）。0.7.1 全類別使「全部」62.3/3.2 → 18.7/15.7（混入柱、Site、Hardscape、豎框）。
+- **門的缺線（薄片被 z 篩掉）**：門的實體全是 `vol=0 faces=1` 的薄片（切面輪廓片），每個門 1 片被 `zlo >= cutZ` 砍掉（推論：片正好落在剖切面；Plan Region 內的門另因用了主視圖範圍）。薄片 z 判斷改含邊界（容差 0.02 ft）、直接取平面面邊界；新參數 `planRegionRanges`（`[{id,cutFt,bottomFt}]`）讓區域內的實例用區域的剖切面／下緣；`solidDiag` 多 `z／cut／bot／region／skip／via／loops`。
+- **探針失敗訊息收不到**：牆探針 176 支失敗但 `failures.byMessage` 空（preprocessor 沒被呼叫）。失敗處理選項改在 `Start()` 前設定（失敗再補設，例外記進 `failures.setupErrors`）、另訂閱 `Application.FailuresProcessing` 只記錄訊息；`failures.preprocessorCalls／eventCalls`；交易未提交時訊息附在探針 `error` 與 `warnings`。
+- **controlMatch 判讀**：DirectShape 在剖切面那格沒有 `cut` 狀態，改用「剖切面∈最高有顯示探針的 (z0, z1]」（`cutFromShown`），`controlMatch`＝視圖剖切面落在該區間 ±0.02 ft 內。
+- **regions 輸出**：直接給 `cutFt`／`bottomFt` 區間與 `bestGuess{cutFt,bottomFt,basis}`（區間內最整的值）。
+- `tools/run_probe.ps1`、`tools/run_family_symbols.ps1`（`-NoSolidFootprints`、`-SolidFootprintCategories`、`-ProbeJson`）、`docs/verify_0.7.2.md`。
+
 ## 0.7.1（2026-12-09，未部署、未實機驗證）
 
 0.7.0 實機（Revit 2024 Snowdon A101 L1）的結果與修正：

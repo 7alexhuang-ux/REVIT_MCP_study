@@ -361,7 +361,7 @@ python tools/family_symbols.py --selftest
 - 診斷檔每條符號線（`symbols[].lines[]`）多 `z0／z1`（曲線在其幾何座標系的 z 範圍）、`vis`（`GeometryObject.Visibility`）、`elem`（`IsElementGeometry`）；選項 `diagCurves:false` 可關。`stats` 多 `mirrorEquivalentInstances`、`skippedByReasonAndCategory`、`viewDetailLevel`、`cutZFt`、`bottomZFt`；`flipDisagreesWithGeometry` 改為「自己的符號以總變換貼回時，最吻合的不是『不翻』」的實例數（0 才正常）。
 - 實例診斷多 `solids`（實體數）；開 `includeSolidFootprints` 時另有 `solidFootprints／solidsSkippedByZ／solidErrors`。
 
-### 20.3 includeSolidFootprints（實驗，預設關，**未實機驗證**）
+### 20.3 includeSolidFootprints（實驗，預設關，**未實機驗證**；0.7.2 起預設只對門＋衛浴開啟，見 §22）
 
 用 `ExtrusionAnalyzer.Create(solid, Plane(z=zmin−1), +Z).GetExtrusionBase()` 取每個實體沿 z 投影的外輪廓（含孔），當成符號線（`kind:"SolidFootprint"`、`src:"solidFootprint"`、`cat` 取實體的 `GraphicsStyle` 類別）。只收 z 範圍與 [視圖下緣, 剖切面] 有交集的實體（被剖或在剖切面以下）。限制：非柱狀實體（越往上越寬）的輪廓與 Revit 的「切面輪廓＋下緣以上投影外緣」不同；實體被遮擋、族群「平面不顯示」（`FamilyElementVisibility.IsShownInTopBottom=false`，只在族群文件讀得到）的實體 API 讀不到，會多出線。所以預設關，驗收時用 `run_family_symbols.ps1 -SolidFootprints` 對照關閉時的 recall／extra 按類別決定要不要開。
 
@@ -440,3 +440,71 @@ API 直接讀的結果（每次探針回傳 `apiTrial`；2024.3 RevitAPI.xml 查
 
 - 版本 0.7.1：`ping.version`、`export_view_2d` 的 `exporter`。
 - `export_family_symbols`：新增 `dropAboveCutCategories`；`options` 回傳該值。
+
+## 22. 0.7.2：分類別實體輪廓、門的剖切面薄片、Plan Region 範圍、探針失敗訊息與判讀（2026-12-09）
+
+### 22.1 0.7.1 實機結果（Revit 2024 Snowdon A101 L1，view 1350581，2026-12-09 01:40，tol 10 mm／arc 25 mm）
+
+| 版本 | 門 recall／extra | 衛浴 | 全部 |
+|---|---|---|---|
+| 0.7.1 預設（無實體輪廓） | 46.6／0.4 | 82.7／1.4 | 62.3／3.2 |
+| 0.7.1 `-SolidFootprints`（全類別） | 71.5／0.3 | 87.4／1.5 | 18.7／15.7（混入柱、Structural Columns、Site、Hardscape、Mullions 的實體輪廓） |
+
+→ 實體輪廓對門與衛浴有效，對其他類別有害：0.7.2 改成**分類別**（22.2）。
+
+### 22.2 參數
+
+- `solidFootprintCategories`：BuiltInCategory 名陣列，**預設 `["OST_Doors","OST_PlumbingFixtures"]`**，只對這些類別的實例加實體輪廓。也接受字串 `"all"`（全部類別）、`"default"`（門＋衛浴）；空陣列＝全關。
+- `includeSolidFootprints`：0.7.2 起**預設 true**（但被上一項限制到門＋衛浴）。`false`＝全關（=0.7.1 的預設行為，基準對照用）；`true` 且沒給 `solidFootprintCategories`＝全部類別（=0.7.1 `-SolidFootprints` 的舊行為）。
+- `planRegionRanges`：`[{id, cutFt, bottomFt}]`（絕對高程，英呎；也接受欄名 `cut`／`bottom`），通常取自 `probe_plan_regions` 的 `regions[].bestGuess`。實例原點落在該 Plan Region 邊界內（偶奇規則，取第一個命中者）時，實體輪廓的 z 篩選用該區域的剖切面與下緣，而不是主視圖的。API 讀不到區域的 View Range（§20.4），所以由呼叫端提供。**只影響實體輪廓的 z 篩選**，不改曲線線條與植栽過濾（`dropAboveCutCategories` 仍用主視圖剖切面）。
+- 輸出：實例多 `region`（套用了哪個區域範圍）；`stats.regionRangesApplied`（每區域的套用實例數）、`stats.regionRangeNotes`；`options` 回傳 `solidFootprintCategories`、`planRegionRanges`。
+
+### 22.3 門還缺的 28%：診斷與修正（`tools/diag_symbols.py --only-v0` ＋ sym071s 的 `l1_direct.json`）
+
+資料（34 個門；`solidDiag` 與 `solidsSkippedByZ`）：
+
+| 實體組合 | 門數 | 說明 |
+|---|---|---|
+| 3 個實體：[面 1／邊 8 的片][面 1／邊 4 的片][空殼，面 0] | 21 | `solidFootprints=1`（取自備案的平面面）、`solidsSkippedByZ=1`：**每個門都剛好有 1 片被 z 篩掉** |
+| 2 個實體：[面 1／邊 4 的片][空殼] | 5 | `solidFootprints=0`、`solidsSkippedByZ=1`：唯一的片被篩掉 |
+| 1 個實體：空殼（面 0） | 6 | 沒有可取的實體（剩下缺的是弧線） |
+| 4 個實體：邊 12／8／2 的三片＋空殼 | 1 | 三片全被篩掉（門 1506352） |
+
+所有實體都是**薄片**（`vol=0 faces=1`，z 厚度 0），不是體積；0.7.1 的「面數＞0 就收」讓它們進了清單，卻在 `AddSolidFootprints` 的 z 判斷被砍：`if (zlo >= cutZ - 1e-6 || zhi <= botZ + 1e-6) continue;`。兩個原因（**推論，未以 Revit 內部資料證實**）：
+
+1. **薄片正好落在剖切面上。** 門的切面輪廓片（門框兩側 0.48×0.17 ft 的小矩形、門扇）是 Revit 在剖切面高度切出的輪廓，本地 z＝剖切高度（標準 4 ft）。主視圖的門在 −5.9167、剖切面 −1.9167，片的絕對 z＝−1.9167，與 `cutZ` 完全相等，被 `zlo >= cutZ − 1e-6` 砍掉（含邊界的判斷才對：Revit 把剖切面上的東西畫成切面線）。證據：每個門都剛好 1 片被 z 篩掉、被篩掉的是 8 邊／4 邊的片（＝缺的門框小矩形／門扇矩形）；缺的線全是 pen 2（0.2032 mm＝切面線寬，§21.2）。
+2. **門在 Plan Region 內，用錯了視圖範圍。** 多數門的原點 z（−5.92、−3.46、−2.46、0.00）對上探針量到的區域下緣（A101 L1：1350591 下緣 0.0／剖切 4.0；1350595、1606960 下緣 −3.4583／剖切 0.5417；1607076 下緣 −2.4583／剖切 5.5417）。這些門的片在主視圖範圍（−5.9167～−1.9167）以外（例如 z＝−3.46 的門，片若在本地 z＝4 就是 +0.5417），整批被篩掉。逐線缺口最多的就是這些門（以 10 mm 容差算，含弧線細分差：z＝−3.46 的 11 個門缺 56 ft、z＝−2.46 的 1506352 缺 55 ft）。
+
+0.7.2 修正：
+
+- 薄片（z 厚度 ≤ 0.01 ft）的 z 判斷改為**含邊界**（容差 0.02 ft）：`aboveCut = zlo > cutZ + 0.02`、`belowBottom = zhi < botZ − 0.02`；厚實體維持原本的嚴格判斷。
+- `planRegionRanges`（22.2）：門在區域內就用區域的剖切面與下緣。**沒給 `planRegionRanges` 時，區域內的門仍被主視圖範圍篩掉**（見驗收 2.1 的必要輸入）。
+- 薄片直接取水平平面面的邊界（`via=planar`），不再先讓 `ExtrusionAnalyzer` 丟例外；每個實體在 `solidDiag` 多一行 `z=… cut=… bot=… region=… skip=aboveCut|belowBottom｜via=planar|analyzer|none loops=N`。
+
+預期（**未實測**）：離線估算（`C:\Temp\drawing2d\door_potential.py`，把 sym071s 的 Revit 門線逐線對照直接線）——若所有「直線」缺口都補回，門 recall 上限約 **91.6%**（現況 68.6%，用逐線長度算，與 compare 的 71.5% 口徑略有差）；剩下約 42.7 ft 是 5 點以上的折線（22／23 點的外框，全在 1506352；其餘是弧線細分差異），1506352 的外框很可能也是它的 12／8 邊片，但不確定。所以門 90% 的目標**只有在每個片都被收下時才剛好達到**，沒有餘裕；extra 預期仍 ≈ 0.3%（輪廓與 Revit 線重合，0.7.1 已驗證 0.3%）。
+
+### 22.4 探針：失敗訊息、controlMatch、區間輸出
+
+**牆探針的失敗訊息為何是空的。** 0.7.1 的牆探針 320 支有 176 支失敗，`failures.byMessage` 空、`transactionsRolledBack=0`：放置交易 `Commit` 回傳 `RolledBack`，但 `IFailuresPreprocessor` 一次都沒被呼叫（計數器都是 0）。**原因未確認**；最可能是 `SetFailureHandlingOptions` 在 `Transaction.Start()` **之後**才呼叫沒生效（或丟了例外而被 `Log.Error` 吞掉，沒回報）。0.7.2：
+
+- 先設失敗處理選項、**再** `Start()`（官方範例的順序）；先設失敗才在 Start 後補設一次；例外記進 `failures.setupErrors`。
+- 另外訂閱 `Application.FailuresProcessing` 事件（只記錄，不改處理結果；探針流程前後訂閱／取消），訊息記進另一組計數；`failures.byMessage` 取兩條路徑各 key 較大者；`failures.preprocessorCalls`／`failures.eventCalls` 分別是兩條路徑被呼叫的次數（兩者皆 0 而交易仍 RolledBack ＝ 失敗不是經失敗處理系統產生的，看 `warnings`）。
+- 交易未提交時，探針的 `error` 與 `warnings` 直接附上最近收到的失敗訊息文字（`放置交易未提交（RolledBack）：Error｜…`）。
+
+**controlMatch 判讀。** 0.7.1 實機的對照組（DirectShape）逐探針狀態只有 `none`／`shown`，沒有 `cut`：探針全落在剖切面的一側（粗掃格 −2.1667～−1.9167 顯示、−1.9167～−1.6667 不顯示，剖切面剛好在格線上；精修只在狀態改變處加細），單一線寬時 `LineClassifier` 分不出切／投，所以 `cutAbsFt=null`、`controlMatch=false`。這是判讀問題，不是模型問題：對照組在 −5.9167（下緣）起顯示、到 −1.9167（＝視圖剖切面）止，與 View Range 吻合。0.7.2：沒有 `cut` 探針時，**剖切面∈（最高有顯示探針的 z0，z1]**（探針有一部分在剖切面以下就顯示、完全在剖切面以上就不顯示），取最高的、最細的有顯示探針（`cutFromShown=true`）；`controlMatch`＝視圖剖切面落在對照組剖切面區間 ±0.02 ft 內。有 `cut` 探針的據點（各區域）判讀不變。
+
+**輸出（`regions[<id>]` 與 `control`）新增：** `cutFt`＝`[lo, hi]`、`bottomFt`＝`[lo, hi]`（絕對高程，英呎；下緣∈（最後一個不顯示探針的頂，最低顯示探針的頂]；探針只要有一部分落在 [下緣, 剖切面] 內就顯示）、`bestGuess{cutFt, bottomFt, basis}`＝區間內最「整」的值（依序試 1 ft、1/2 ft、1/4 ft、1 吋、1/2 吋、1/8 吋的倍數，第一個落在區間內者）、`cutFromShown`。以 0.7.1 的 `probe_l1.json` 離線重算（`C:\Temp\drawing2d\sim_derive.py`）：
+
+| 區域 | cutFt | bottomFt | bestGuess（剖切／下緣） |
+|---|---|---|---|
+| 對照組 | [−1.9479, −1.9167] | [−5.9167, −5.8542] | −1.9167（區間含視圖剖切面 −1.9167，controlMatch＝true）／−5.9167 |
+| 1350591 | [3.9896, 4.0208] | [−0.0104, 0.0208] | 4.0／0.0 |
+| 1350595、1606960 | [0.5208, 0.5521] | [−3.4792, −3.4167] | 0.5417／−3.4583 |
+| 1607076 | [5.5208, 5.5521] | [−2.4792, −2.4167] | 5.5417／−2.4583 |
+
+與主線 0.7.1 整理的 `probe_l1_summary.json` 的 bestGuess 一致。`bestGuess` 是「區間內最整的值」，**不是量測值**（區間寬 1/32 ft，已是探針解析度）；`planRegionRanges` 只要在 ±0.02 ft 內就夠用。
+
+### 22.5 版本與工具
+
+- 版本 0.7.2：`ping.version`、`exporter`。`tools/run_probe.ps1` 檢查 0.7.2、印出 `failures` 兩條路徑計數與各區域 `cutFt／bottomFt／bestGuess`；`tools/run_family_symbols.ps1` 新增 `-NoSolidFootprints`、`-SolidFootprintCategories`、`-ProbeJson`（讀探針輸出→ `planRegionRanges`），`-SolidFootprints` 維持「全類別」。
+- **以上全部尚未實機驗證**（薄片落在剖切面的推論、區域範圍的套用、失敗事件是否收得到訊息、`bestGuess` 取整）。

@@ -19,8 +19,21 @@ namespace RevitDrawingExport.Export
         public bool IncludeHiddenSubcategories;
         /// <summary>同型實例符號一致、貼回吻合度的容差（毫米）。</summary>
         public double TolMm = 1.0;
-        /// <summary>0.7.0：true＝另用 ExtrusionAnalyzer 取每個實例「實體」的平面輪廓（Revit 匯出圖面裡門框／門扇／設備本體的線來自實體，不在曲線裡）。實驗性、預設關。</summary>
-        public bool IncludeSolidFootprints;
+        /// <summary>
+        /// 0.7.0：true＝另取每個實例「實體」的平面輪廓（Revit 匯出圖面裡門框／門扇／設備本體的線來自實體，不在曲線裡）。
+        /// 0.7.2：預設改為 true，但只對 <see cref="SolidFootprintCategories"/> 的類別做（預設門＋衛浴）；false＝完全關閉。
+        /// </summary>
+        public bool IncludeSolidFootprints = true;
+        /// <summary>
+        /// 0.7.2：加實體輪廓的 BuiltInCategory 名（預設 OST_Doors、OST_PlumbingFixtures）；null＝全部類別（請求 includeSolidFootprints:true 且沒給類別時的舊行為）。
+        /// 0.7.1 實測全類別會混入柱、Site、Hardscape、豎框等，使「全部」extra 3.2% → 15.7%；只留門與衛浴時這些不受影響。
+        /// </summary>
+        public HashSet<string> SolidFootprintCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "OST_Doors", "OST_PlumbingFixtures" };
+        /// <summary>
+        /// 0.7.2：Plan Region 實際生效的視圖範圍（絕對高程，英呎；通常取自 probe_plan_regions 的 bestGuess）。
+        /// 實例原點落在該區域邊界內時，實體輪廓的 z 篩選改用該區域的剖切面／下緣，而不是主視圖的（API 讀不到區域的 View Range，見 schema §20.4）。
+        /// </summary>
+        public List<RegionRangeSpec> PlanRegionRanges = new List<RegionRangeSpec>();
         /// <summary>0.7.0：true（預設）＝完整診斷檔的符號線附 z0／z1／vis／elem，用來判斷 Revit 為何不畫某些線。</summary>
         public bool DiagCurves = true;
         /// <summary>
@@ -29,6 +42,12 @@ namespace RevitDrawingExport.Export
         /// 預設只含 OST_Planting（其他類別如門的平面開啟弧，原點在剖切面以上仍會畫，不能一概過濾）。空集合＝不過濾。經驗規則，單一範例驗證。
         /// </summary>
         public HashSet<string> DropAboveCutCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "OST_Planting" };
+    }
+
+    public sealed class RegionRangeSpec
+    {
+        public long Id;
+        public double CutFt, BottomFt;
     }
 
     /// <summary>
@@ -105,6 +124,29 @@ namespace RevitDrawingExport.Export
             public string Skip;
             public long LinkId = -1; public string LinkUid, LinkName;
             public double ZOrigin;
+            public long RegionId = -1;   // 0.7.2：實例原點所在、且有給 View Range 的 Plan Region
+        }
+
+        private sealed class RegionRange { public long Id; public double Cut, Bottom; public List<double[]> Loops; }
+
+        private static RegionRange FindRegion(List<RegionRange> rs, double x, double y)
+        {
+            if (rs == null) return null;
+            foreach (var r in rs)
+            {
+                bool c = false;
+                foreach (var l in r.Loops)
+                {
+                    int n = l.Length / 2;
+                    for (int i = 0, j = n - 1; i < n; j = i++)
+                    {
+                        double xi = l[2 * i], yi = l[2 * i + 1], xj = l[2 * j], yj = l[2 * j + 1];
+                        if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+                    }
+                }
+                if (c) return r;
+            }
+            return null;
         }
 
         public static object Export(Document doc, View view, SymbolExportOptions opt, string outPath)
@@ -135,10 +177,36 @@ namespace RevitDrawingExport.Export
             }
             catch (Exception ex) { warnings.Add("讀取視圖剖切高度失敗：" + ex.Message); }
 
+            // 0.7.2：Plan Region 的 View Range（呼叫端給，通常取自探針結果）→ 區域邊界＋剖切面／下緣
+            var regionRanges = new List<RegionRange>();
+            var regionNotes = new List<object>();
+            if (opt.PlanRegionRanges != null && opt.PlanRegionRanges.Count > 0)
+            {
+                try
+                {
+                    var frame = new ViewFrame(new Vec3(view.Origin.X, view.Origin.Y, view.Origin.Z), new Vec3(view.RightDirection.X, view.RightDirection.Y, view.RightDirection.Z),
+                        new Vec3(view.UpDirection.X, view.UpDirection.Y, view.UpDirection.Z), new Vec3(view.ViewDirection.X, view.ViewDirection.Y, view.ViewDirection.Z));
+                    var owned = PlanRegionReader.CollectOwned(doc, view.Id);
+                    foreach (var spec in opt.PlanRegionRanges)
+                    {
+                        var e = owned.FirstOrDefault(x => x.Id.Value == spec.Id);
+                        if (e == null) { warnings.Add("planRegionRanges：視圖沒有 Plan Region " + spec.Id); regionNotes.Add(new { id = spec.Id, note = "視圖沒有此區域" }); continue; }
+                        try
+                        {
+                            var rr = PlanRegionReader.ReadPublic(doc, view, frame, e);
+                            if (rr.Loops.Count == 0) { warnings.Add("planRegionRanges：區域 " + spec.Id + " 讀不到邊界"); regionNotes.Add(new { id = spec.Id, note = "沒有邊界" }); continue; }
+                            regionRanges.Add(new RegionRange { Id = spec.Id, Cut = spec.CutFt, Bottom = spec.BottomFt, Loops = rr.Loops });
+                        }
+                        catch (Exception ex) { warnings.Add("planRegionRanges：讀取區域 " + spec.Id + " 失敗：" + ex.Message); }
+                    }
+                }
+                catch (Exception ex) { warnings.Add("planRegionRanges 處理失敗：" + ex.GetType().Name + " " + ex.Message); }
+            }
+
             // ---------------- 主模型 ----------------
             var hostOpt = new Options { View = view, ComputeReferences = false, IncludeNonVisibleObjects = false };
             foreach (var fi in CollectInstances(doc, view.Id, opt, skipped))
-                ReadInstance(doc, view, fi, null, hostOpt, true, opt, styleCache, patterns, recs, skipped, warnings, null, zRange);
+                ReadInstance(doc, view, fi, null, hostOpt, true, opt, styleCache, patterns, recs, skipped, warnings, null, zRange, regionRanges);
 
             // ---------------- 連結模型 ----------------
             var linkNotes = new List<object>();
@@ -160,7 +228,7 @@ namespace RevitDrawingExport.Export
                         Transform lxf = li.GetTotalTransform();
                         var lopt = new Options { View = lv, ComputeReferences = false, IncludeNonVisibleObjects = false };
                         foreach (var fi in CollectInstances(ldoc, lv.Id, opt, skipped))
-                            ReadInstance(ldoc, view, fi, li, lopt, false, opt, styleCache, patterns, recs, skipped, warnings, lxf, zRange);
+                            ReadInstance(ldoc, view, fi, li, lopt, false, opt, styleCache, patterns, recs, skipped, warnings, lxf, zRange, regionRanges);
                         linkNotes.Add(new { id = li.Id.Value, name = li.Name, linkedView = lv.Name, viewSource = how, instances = recs.Count - before });
                     }
                     catch (Exception ex)
@@ -258,6 +326,7 @@ namespace RevitDrawingExport.Export
                     solidRejected = r.SolidRejected > 0 ? (int?)r.SolidRejected : null, solidFaceNull = r.SolidFaceNull > 0 ? (int?)r.SolidFaceNull : null,
                     solidFallback = r.SolidFallback > 0 ? (int?)r.SolidFallback : null,
                     solidDiag = opt.DiagCurves && r.SolidDiag != null && r.SolidDiag.Count > 0 ? r.SolidDiag : null,
+                    region = r.RegionId > 0 ? (long?)r.RegionId : null,
                     link = r.LinkId > 0 ? new { id = r.LinkId, uid = r.LinkUid, name = r.LinkName } : null,
                 });
                 packInst.Add(new
@@ -297,6 +366,8 @@ namespace RevitDrawingExport.Export
                 mirrorEquivalentInstances = recs.Count(x => x.Skip == null && x.Flip != null),
                 skippedByReasonAndCategory = skipCat.ToDictionary(k => k.Key, k => k.Value),
                 links = linkNotes,
+                regionRangeNotes = regionNotes.Count > 0 ? regionNotes : null,
+                regionRangesApplied =regionRanges.Select(x => new { id = x.Id, cutFt = x.Cut, bottomFt = x.Bottom, instances = recs.Count(q => q.RegionId == x.Id) }).ToList(),
                 elapsedMs = sw.ElapsedMilliseconds,
             };
 
@@ -305,7 +376,7 @@ namespace RevitDrawingExport.Export
             {
                 schema = "revit-family-symbols-direct", version = 1, units = "feet", exporter,
                 exportedAtUtc = DateTime.UtcNow.ToString("o"), view = info,
-                options = new { categories = opt.Categories == null ? null : opt.Categories.ToArray(), opt.IncludeLinks, opt.IncludeHiddenSubcategories, tolMm = opt.TolMm, opt.IncludeSolidFootprints, opt.DiagCurves, dropAboveCutCategories = opt.DropAboveCutCategories == null ? null : opt.DropAboveCutCategories.ToArray() },
+                options = new { categories = opt.Categories == null ? null : opt.Categories.ToArray(), opt.IncludeLinks, opt.IncludeHiddenSubcategories, tolMm = opt.TolMm, opt.IncludeSolidFootprints, solidFootprintCategories = opt.SolidFootprintCategories == null ? null : opt.SolidFootprintCategories.ToArray(), planRegionRanges = opt.PlanRegionRanges.Select(x => new { id = x.Id, cutFt = x.CutFt, bottomFt = x.BottomFt }).ToArray(), opt.DiagCurves, dropAboveCutCategories = opt.DropAboveCutCategories == null ? null : opt.DropAboveCutCategories.ToArray() },
                 linePatterns = patObj, stats, warnings, symbols = typeOut, instances = instOut,
             };
             var pack1 = new
@@ -428,7 +499,7 @@ namespace RevitDrawingExport.Export
         // ---------------------------------------------------------------- 單一實例
         private static void ReadInstance(Document d, View hostView, FamilyInstance fi, RevitLinkInstance li, Options gopt, bool isHost,
             SymbolExportOptions opt, Dictionary<string, StyleRec> styleCache, Dictionary<long, object> patterns,
-            List<InstRec> recs, Action<string> skipped, List<string> warnings, Transform linkXf = null, double[] zRange = null)
+            List<InstRec> recs, Action<string> skipped, List<string> warnings, Transform linkXf = null, double[] zRange = null, List<RegionRange> regionRanges = null)
         {
             var r = new InstRec
             {
@@ -520,11 +591,18 @@ namespace RevitDrawingExport.Export
                     });
                     r.SymPts.Add(pts);
                 }
-                // 0.7.0（實驗，預設關）：實體的平面輪廓。Revit 匯出圖面中門框／門扇／設備本體的線來自實體（切面與投影），不是曲線
-                if (opt.IncludeSolidFootprints && cs.SolidList.Count > 0)
+                // 實體的平面輪廓。Revit 匯出圖面中門框／門扇／設備本體的線來自實體（切面與投影），不是曲線。
+                // 0.7.2：只對 SolidFootprintCategories 的類別做（預設門＋衛浴）；實例若在有給 View Range 的 Plan Region 內，z 篩選改用該區域的剖切面／下緣
+                if (opt.IncludeSolidFootprints && cs.SolidList.Count > 0
+                    && (opt.SolidFootprintCategories == null || (r.Bic != null && opt.SolidFootprintCategories.Contains(r.Bic))))
+                {
+                    double[] zEff = zRange;
+                    var reg = FindRegion(regionRanges, r.Origin.X, r.Origin.Y);
+                    if (reg != null) { zEff = new[] { reg.Cut, reg.Bottom }; r.RegionId = reg.Id; }
                     AddSolidFootprints(d, hostView, cs.SolidList,
                         giXf != null ? (linkXf != null ? linkXf.Multiply(giXf) : giXf) : (linkXf != null ? linkXf.Multiply(totForInv) : totForInv),
-                        linkXf, inv, fsx, fsy, isHost, opt, styleCache, patterns, r, zRange);
+                        linkXf, inv, fsx, fsy, isHost, opt, styleCache, patterns, r, zEff);
+                }
                 foreach (var c in instRaw)
                 {
                     var pts = new List<P2>(c.Pts.Count);
@@ -659,6 +737,8 @@ namespace RevitDrawingExport.Export
         /// 限制：Revit 畫的是「切面輪廓＋剖切面以下的投影外緣」，非柱狀（越往上越寬）的實體輪廓會與 Revit 不同；實體被遮擋、
         /// 族群「平面不顯示」（FamilyElementVisibility）的實體 API 讀不到，可能多出線——所以預設關，用 compare_symbols.py 按類別驗證。
         /// </summary>
+        private const double SheetThicknessFt = 0.01, SheetZTolFt = 0.02;
+
         private static void AddSolidFootprints(Document d, View hostView, List<SolidRec> solids, Transform toModel, Transform linkXf, Transform inv,
             double fsx, double fsy, bool isHost, SymbolExportOptions opt, Dictionary<string, StyleRec> styleCache, Dictionary<long, object> patterns,
             InstRec r, double[] zRange)
@@ -679,22 +759,46 @@ namespace RevitDrawingExport.Export
                     {
                         zlo = linkXf.OfPoint(new XYZ(0, 0, sr.ZMin)).Z; zhi = linkXf.OfPoint(new XYZ(0, 0, sr.ZMax)).Z;
                     }
-                    if (zlo >= cutZ - 1e-6 || zhi <= botZ + 1e-6) { r.SolidsSkippedByZ++; continue; }
-                    IList<CurveLoop> loops = null;
-                    try
+                    // 0.7.2：薄片（z 厚度 ≤ 0.01 ft 的單面「實體」，門的切面輪廓片就是這種）的 z 判斷改成含邊界（容差 0.02 ft）。
+                    // 0.7.1 的 A101 L1 門：每個門有 1 片被 z 篩掉，推論是片剛好落在剖切面（本地 z＝剖切高度，例如門在 −5.9167、剖切面 −1.9167 ⇒ 片在 −1.9167，原條件 zlo >= cutZ 剛好砍掉）；
+                    // 在 Plan Region 內的門則是因為用了主視圖的範圍。厚實體維持原本的嚴格判斷（剛好貼在剖切面上或下緣上的體積不畫）。
+                    bool sheet = (zhi - zlo) <= SheetThicknessFt;
+                    bool aboveCut = sheet ? zlo > cutZ + SheetZTolFt : zlo >= cutZ - 1e-6;
+                    bool belowBottom = sheet ? zhi < botZ - SheetZTolFt : zhi <= botZ + 1e-6;
+                    string zInfo = "z=" + zlo.ToString("0.###", CultureInfo.InvariantCulture) + (sheet ? "(sheet)" : ".." + zhi.ToString("0.###", CultureInfo.InvariantCulture))
+                        + " cut=" + (double.IsInfinity(cutZ) ? "-" : cutZ.ToString("0.###", CultureInfo.InvariantCulture)) + " bot=" + (double.IsInfinity(botZ) ? "-" : botZ.ToString("0.###", CultureInfo.InvariantCulture))
+                        + (r.RegionId > 0 ? " region=" + r.RegionId : "");
+                    if (aboveCut || belowBottom)
                     {
-                        var plane = Plane.CreateByNormalAndOrigin(XYZ.BasisZ, new XYZ(0, 0, sr.ZMin - 1.0));
-                        var ea = ExtrusionAnalyzer.Create(sr.S, plane, XYZ.BasisZ);
-                        var face = ea.GetExtrusionBase();
-                        if (face == null) r.SolidFaceNull++; else loops = face.GetEdgesAsCurveLoops();
+                        r.SolidsSkippedByZ++;
+                        if (r.SolidDiag.Count < 16) r.SolidDiag.Add(zInfo + " skip=" + (aboveCut ? "aboveCut" : "belowBottom"));
+                        continue;
                     }
-                    catch (Exception ex) { r.SolidErrors++; if (r.SolidErrorSample == null) r.SolidErrorSample = "ExtrusionAnalyzer " + ex.GetType().Name + ": " + ex.Message; }
+                    IList<CurveLoop> loops = null; string via = null;
+                    if (sheet)
+                    {
+                        // 薄片：ExtrusionAnalyzer 一定失敗（沒有體積），直接取水平平面面的邊界
+                        loops = PlanarFootprintLoops(sr.S);
+                        if (loops != null && loops.Count > 0) { r.SolidFallback++; via = "planar"; }
+                    }
+                    if (loops == null || loops.Count == 0)
+                    {
+                        try
+                        {
+                            var plane = Plane.CreateByNormalAndOrigin(XYZ.BasisZ, new XYZ(0, 0, sr.ZMin - 1.0));
+                            var ea = ExtrusionAnalyzer.Create(sr.S, plane, XYZ.BasisZ);
+                            var face = ea.GetExtrusionBase();
+                            if (face == null) r.SolidFaceNull++; else { loops = face.GetEdgesAsCurveLoops(); via = "analyzer"; }
+                        }
+                        catch (Exception ex) { r.SolidErrors++; if (r.SolidErrorSample == null) r.SolidErrorSample = "ExtrusionAnalyzer " + ex.GetType().Name + ": " + ex.Message; }
+                    }
                     // 0.7.1 備案：ExtrusionAnalyzer 沒結果（開殼、非實體、失敗）時，直接取朝下（沒有則朝上）的水平平面面的邊界
                     if (loops == null || loops.Count == 0)
                     {
                         loops = PlanarFootprintLoops(sr.S);
-                        if (loops != null && loops.Count > 0) r.SolidFallback++;
+                        if (loops != null && loops.Count > 0) { r.SolidFallback++; via = "planar"; }
                     }
+                    if (r.SolidDiag.Count < 16) r.SolidDiag.Add(zInfo + " via=" + (via ?? "none") + " loops=" + (loops == null ? 0 : loops.Count));
                     if (loops == null || loops.Count == 0) continue;
                     var st = ResolveStyle(d, hostView, sr.S.GraphicsStyleId, isHost, styleCache, patterns);
                     foreach (CurveLoop loop in loops)
