@@ -45,8 +45,8 @@ pwsh -NoProfile -File DrawingExport\tools\run_probe.ps1 -ViewId 1350631 -OutPath
 | 項目 | 預期 | 實測 |
 |---|---|---|
 | A. 文件未改 | 兩次都 `ok＝true`、`rolledBack＝true`、`modelElementCount.unchanged＝true`、`restoredAfterRollback＝true` | |
-| B. 不擴大 | `regions.1350650.cutFt` 仍 null；`reason.unmeasured` 有文字（含「64 個高度切片（6.08～22.08 ft）」）、`reason.scanFtMeasured＝[6.0833,22.0833]`、`note` 含「有放探針但所有高度切片都不顯示」；**沒有** `topBlockers`／`topBlockers_deprecated` | |
-| C. 擴大（判定原因①） | 若 `regions.1350650` 量到值（`cutFt`／`bottomFt` 有數字、`confidence`）→ 原因是 View Range 在預設範圍外；記下 cut／bottom 絕對高程，並檢查是否貼近新掃描邊緣（−11.9／+42.1 附近＝仍被截斷，再加大 `-WidenScanFt`）。對照 `expectedViewRangeFt` 與其他區域（cut 7.58、15.08、16.07）判斷是否合理 | |
+| B. 不擴大 | `regions.1350650.cutFt` 仍 null；`reason.unmeasured` 有文字（含「64 個高度切片（6.08～22.08 ft）」）、`reason.scanFtMeasured＝[6.0833,22.0833]`、`note` 含「有放探針但所有高度切片都不顯示」；**沒有** `topBlockers`／`topBlockers_deprecated`（驗收：解析 JSON，檢查 `regions.*.reason` 的鍵不含這兩個；**不要對整個輸出檔做字面 grep**——`note`／`warnings`／說明文字可能出現這個詞而誤判） | |
+| C. 擴大（判定原因①） | 若 `regions.1350650` 量到值（`cutFt`／`bottomFt` 有數字、`confidence`）→ 原因是 View Range 在預設範圍外；記下 cut／bottom 絕對高程，並檢查是否貼近新掃描邊緣（−13.9／+42.1 附近＝仍被截斷，再加大 `-WidenScanFt`）。對照 `expectedViewRangeFt` 與其他區域（cut 7.58、15.08、16.07）判斷是否合理 | |
 | D. 擴大後仍不顯示 | `reason.unmeasured` 末尾寫「已擴大到 … 仍全部不顯示」→ 原因①機率低，改查「被更高的實心元件遮住」「點不在區域顯示範圍」：可用 `-ZMinFt -30 -ZMaxFt 60` 再量一次，或在 Revit 開 L2 目視區域位置（x −48.75～−40.375、y 40.218～45.718 ft）有無樓板／屋頂／天花板蓋住（**主線操作，本步驟不由外掛處理**） | |
 | E. 其他區域不變 | `check_probe_hide.py probe0714_l2_before.json probe0715_l2_b.json` 的 A、E 通過；（`-RegionIds` 只量 1350650，其他區域不在輸出，C 項不適用） | |
 | F. 耗時 | 擴大多 ±80 個切片×12 點，預期仍在 `maxSeconds`（300）內；若 `timedOut＝true` 或 `unmeasuredProbes＞0` 記下，改 `-WidenScanFt 10` | |

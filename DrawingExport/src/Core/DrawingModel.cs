@@ -40,6 +40,10 @@ namespace RevitDrawingExport.Core
         public string DocTitle;
         /// <summary>平面視圖的實際 View Range（無論有沒有覆寫都記）；非平面為 null。</summary>
         public ViewRangeRec ViewRange;
+        /// <summary>0.7.16：viewRangeOverride 時，視圖「改之前」的原始 View Range（<see cref="ViewRange"/> 是匯出當下＝已套要求值的值）；沒用 viewRangeOverride 為 null。</summary>
+        public ViewRangeRec ViewRangeOriginal;
+        /// <summary>0.7.16：viewRangeOverride 的要求值與結果（是否套用、RollBack 後是否還原…）；沒用為 null。</summary>
+        public ViewRangeOverrideRec ViewRangeOverride;
         /// <summary>剖面／立面的實際剖面框；非剖面為 null。</summary>
         public SectionBoxRec Section;
         /// <summary>0.7.3：剖面覆寫（section 參數）的實際套用報告：用什麼方式、要求值、實際讀回值、差異；沒有剖面覆寫為 null。</summary>
@@ -59,6 +63,21 @@ namespace RevitDrawingExport.Core
         /// <summary>0.4.0：平面視圖的 Underlay（底圖）樓層 id（ViewPlan.GetUnderlayBaseLevel／GetUnderlayTopLevel），無為 -1。</summary>
         public long UnderlayBaseLevelId = -1, UnderlayTopLevelId = -1;
         public string UnderlayBaseLevelName, UnderlayTopLevelName;
+    }
+
+    /// <summary>
+    /// 0.7.16：export_view_2d 的 viewRangeOverride 結果。要求值是「相對視圖 GenLevel 的偏移（英呎）」，順序 [top, cut, bottom, viewDepth]，null＝沒要求（不改）。
+    /// </summary>
+    public sealed class ViewRangeOverrideRec
+    {
+        public double?[] RequestedOffsetFt = new double?[4];
+        /// <summary>true＝改完讀回的 View Range 等於要求值（匯出是在這個範圍下做的）。</summary>
+        public bool Applied;
+        /// <summary>RollBack 之後重新讀回的 View Range 與原值相同＝true；null＝尚未核對。</summary>
+        public bool? Restored;
+        /// <summary>為了能改 View Range 而暫時脫離視圖樣板（RollBack 會還原）。</summary>
+        public bool TemplateDetached;
+        public List<string> Notes = new List<string>();
     }
 
     /// <summary>View Range 的一個平面：參照樓層＋偏移＝絕對高度（英呎，Revit 內部座標）。</summary>
@@ -380,7 +399,7 @@ namespace RevitDrawingExport.Core
         public List<PlanRegionRec> PlanRegions = new List<PlanRegionRec>();
         public List<LinkRec> Links = new List<LinkRec>();
         public ExportStats Stats = new ExportStats();
-        public string Exporter = "RevitDrawingExport 0.7.15";
+        public string Exporter = "RevitDrawingExport 0.7.16";
         public string RevitVersion;
         public string ExportedAtUtc;
     }
@@ -465,6 +484,21 @@ namespace RevitDrawingExport.Core
                         if (p.HasAbs) { w.WritePropertyName("absFt"); WriteNum(w, p.AbsFt, 6); w.WritePropertyName("absMm"); WriteNum(w, p.AbsFt * PaperMm.MmPerFoot, 2); }
                         w.WriteEndObject();
                     }
+                    w.WriteEndObject();
+                }
+                if (v.ViewRangeOriginal != null) { w.WritePropertyName("viewRangeOriginal"); WriteViewRange(w, v.ViewRangeOriginal); }
+                if (v.ViewRangeOverride != null)
+                {
+                    var vo = v.ViewRangeOverride;
+                    w.WritePropertyName("viewRangeOverride"); w.WriteStartObject();
+                    w.WritePropertyName("requestedOffsetFt"); w.WriteStartObject();
+                    for (int pi = 0; pi < 4; pi++)
+                        if (vo.RequestedOffsetFt[pi].HasValue) { w.WritePropertyName(ViewRangeOverrideMath.PlaneNames[pi]); WriteNum(w, vo.RequestedOffsetFt[pi].Value, 6); }
+                    w.WriteEndObject();
+                    Prop(w, "applied", vo.Applied);
+                    w.WritePropertyName("viewRangeRestored"); if (vo.Restored.HasValue) w.WriteValue(vo.Restored.Value); else w.WriteNull();
+                    Prop(w, "templateDetached", vo.TemplateDetached);
+                    w.WritePropertyName("notes"); w.WriteStartArray(); foreach (var n in vo.Notes) w.WriteValue(n); w.WriteEndArray();
                     w.WriteEndObject();
                 }
                 if (v.Section != null) WriteSectionBox(w, "sectionBox", v.Section);

@@ -56,6 +56,7 @@ namespace RevitDrawingExport.Export
         /// </summary>
         public static DrawingData Export(Document doc, View view, ExportOptionsEx opt, ViewOverrideSpec spec, string outPath, out long bytes, Action<DrawingData> beforeWrite = null)
         {
+            if (spec != null && spec.ViewRangeOverride != null) return ExportWithViewRangeOverride(doc, view, opt, spec.ViewRangeOverride, outPath, out bytes, beforeWrite);
             if (spec == null || !spec.Any) return ExportCore(doc, view, view, opt, outPath, new List<string>(), out bytes, beforeWrite);
 
             var log = new List<string>();
@@ -140,6 +141,114 @@ namespace RevitDrawingExport.Export
             if (sor != null) sor.RolledBack = ok;
             bytes = WriteJsonFile(result, outPath);
             return result;
+        }
+
+        /// <summary>
+        /// 0.7.16：viewRangeOverride——在 TransactionGroup 內「直接」暫改平面視圖的 View Range（不複製視圖），在改過的範圍下匯出，匯出後一定 RollBack（例外路徑也是），
+        /// 不存檔。RollBack 後重新讀回 View Range 與原值核對（viewRangeOverride.viewRangeRestored）；沒還原或模型元件數改變＝rolledBack:false（呼叫端視為失敗）。
+        /// 匯出檔的 view.viewRange＝匯出當下（已套要求值）、view.viewRangeOriginal＝改之前。
+        /// </summary>
+        private static DrawingData ExportWithViewRangeOverride(Document doc, View view, ExportOptionsEx opt, double?[] req, string outPath, out long bytes, Action<DrawingData> beforeWrite)
+        {
+            var vp = view as ViewPlan;
+            if (vp == null) throw new ArgumentException("viewRangeOverride 只適用平面視圖（ViewPlan），此視圖是 " + view.ViewType);
+            var original = ViewOverrides.ReadViewRange(doc, view);
+            if (original == null || original.GenLevelId < 0 || original.Planes.Count < 4)
+                throw new InvalidOperationException("讀不到視圖的 GenLevel 或 View Range，無法用 viewRangeOverride");
+            // 先檢查合法性（不動文件）：要求值蓋過現值後 Top ≥ Cut ≥ Bottom ≥ ViewDepth
+            double?[] eff;
+            string bad = ViewRangeOverrideMath.Validate(req, ViewRangeOverrideMath.CurrentRelative(original), out eff);
+            if (bad != null) throw new ArgumentException("viewRangeOverride：" + bad);
+
+            var rec = new ViewRangeOverrideRec();
+            for (int i = 0; i < 4; i++) rec.RequestedOffsetFt[i] = req[i];
+            var log = new List<string>();
+            for (int i = 0; i < 4; i++)
+                if (req[i].HasValue) log.Add("viewRangeOverride." + ViewRangeOverrideMath.PlaneNames[i] + "＝GenLevel（" + original.GenLevelName + "）+ " + req[i].Value.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) + " ft");
+
+            DrawingData result = null;
+            Exception failure = null;
+            bool rolledBack = false;
+            var rbWarnings = new List<string>();
+            int elemBefore = CountModelElements(doc);
+            long templateBefore = TemplateIdOf(view);
+            using (var tg = new TransactionGroup(doc, "RevitDrawingExport 暫改 View Range"))
+            {
+                tg.Start();
+                try
+                {
+                    using (var t = new Transaction(doc, "RevitDrawingExport 暫改 View Range（匯出後 RollBack）"))
+                    {
+                        t.Start();
+                        ViewOverrides.ApplyViewRangeOffsets(vp, req);
+                        doc.Regenerate();
+                        var mism = ViewRangeOverrideMath.Mismatches(ViewOverrides.ReadViewRange(doc, view), req);
+                        if (mism.Count > 0 && view.ViewTemplateId != null && view.ViewTemplateId.Value > 0)
+                        {
+                            // 視圖樣板可能鎖住 View Range：暫時脫離樣板（脫離時視圖保留樣板當下的設定；整個 TransactionGroup RollBack 會還原）後重套
+                            log.Add("改完讀回與要求不符（" + string.Join("；", mism) + "），視圖有樣板（id " + view.ViewTemplateId.Value + "）→ 暫時脫離樣板後重套");
+                            view.ViewTemplateId = ElementId.InvalidElementId;
+                            rec.TemplateDetached = true;
+                            ViewOverrides.ApplyViewRangeOffsets(vp, req);
+                            doc.Regenerate();
+                            mism = ViewRangeOverrideMath.Mismatches(ViewOverrides.ReadViewRange(doc, view), req);
+                        }
+                        if (mism.Count > 0) throw new InvalidOperationException("暫改 View Range 後讀回與要求不符：" + string.Join("；", mism));
+                        t.Commit();
+                    }
+                    rec.Applied = true;
+                    long b0;
+                    result = ExportCore(doc, view, view, opt, null, log, out b0, beforeWrite);
+                }
+                catch (Exception ex) { failure = ex; }
+                finally
+                {
+                    // 例外路徑也要 RollBack：失敗重試一次（同臨時視圖路徑）
+                    for (int attempt = 1; attempt <= 2 && !rolledBack; attempt++)
+                    {
+                        try { tg.RollBack(); rolledBack = true; if (attempt > 1) rbWarnings.Add("暫改 View Range 的 RollBack 第 " + attempt + " 次才成功"); }
+                        catch (Exception ex)
+                        {
+                            Log.Error("暫改 View Range RollBack 失敗（第 " + attempt + " 次）", ex);
+                            rbWarnings.Add("暫改 View Range 的 RollBack 失敗（第 " + attempt + " 次）：" + ex.Message);
+                            if (attempt == 1) { try { System.Threading.Thread.Sleep(200); } catch { } }
+                        }
+                    }
+                }
+            }
+            // RollBack 後重新讀回 View Range 與原值核對（文件有沒有真的還原）
+            string diff = null;
+            bool restored = false;
+            try { restored = ViewRangeOverrideMath.Same(original, ViewOverrides.ReadViewRange(doc, view), out diff); }
+            catch (Exception ex) { diff = "RollBack 後讀回失敗：" + ex.GetType().Name + " " + ex.Message; }
+            long templateAfter = TemplateIdOf(view);
+            bool templateRestored = templateBefore == templateAfter;
+            rec.Restored = restored && templateRestored;
+            int elemAfter = CountModelElements(doc);
+            bool ok = rolledBack && rec.Restored.Value && elemBefore == elemAfter;
+            string problem = (!rolledBack ? "RollBack 失敗（已重試一次），文件的 View Range 可能仍是暫改值，請關閉不存檔或手動復原；" : "")
+                + (!restored ? "RollBack 後 View Range 與原值不同（" + diff + "）；" : "")
+                + (!templateRestored ? "RollBack 後視圖樣板 id 與原值不同（before=" + templateBefore + "，after=" + templateAfter + "）；" : "")
+                + (elemBefore != elemAfter ? "模型元件數改變（before=" + elemBefore + "，after=" + elemAfter + "）；" : "");
+
+            if (failure != null)
+            {
+                // 例外：已盡力 RollBack；把還原核對結果帶在訊息裡一起丟出
+                throw new InvalidOperationException(failure.Message + "（已 RollBack：" + (ok ? "文件已還原，View Range 與原值相同" : "還原未確認——" + problem) + "）", failure);
+            }
+            foreach (var w in rbWarnings) result.Stats.Warnings.Add(w);
+            if (!ok) result.Stats.Warnings.Add(problem);
+            if (rec.TemplateDetached) rec.Notes.Add("視圖樣板鎖住 View Range：已暫時脫離樣板後重套；RollBack 後樣板 id " + (templateRestored ? "已還原（" + templateBefore + "）" : "未還原（見 warnings）"));
+            result.View.ViewRangeOriginal = original;
+            result.View.ViewRangeOverride = rec;
+            result.View.RolledBack = ok;
+            bytes = WriteJsonFile(result, outPath);
+            return result;
+        }
+
+        private static long TemplateIdOf(View v)
+        {
+            try { var id = v.ViewTemplateId; return id == null ? -1 : id.Value; } catch { return -1; }
         }
 
         private static HashSet<long> CollectViewerIds(Document doc)

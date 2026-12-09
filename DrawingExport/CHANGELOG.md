@@ -2,6 +2,16 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
+## 0.7.16（2026-12-09，未部署、未實機驗證）
+
+網頁端要驗證「4 呎帶從 Bottom 量起」需要 Bottom ≠ View Depth 的平面（Snowdon 候選平面 Bottom 全都＝View Depth，07:59），外加 0.7.15 實機（07:36 P0）與審查的小項。規格 `docs/schema.md` §35，步驟 `docs/verify_0.7.16.md`（只有 `viewRangeOverride` 要實機）。
+
+- **`export_view_2d` 新增 `viewRangeOverride`**（平面類視圖）：`{topOffsetFt, cutOffsetFt, bottomOffsetFt, depthOffsetFt}`（英呎、相對視圖 GenLevel，省略＝不改）。在 `TransactionGroup` 內**直接暫改來源視圖的 `PlanViewRange`**（不複製視圖）、在改過的範圍下匯出、`finally` **一定 RollBack**（例外路徑也是），不存檔；RollBack 後**重新讀回** View Range（與視圖樣板 id）與原值核對。輸出：`view.viewRange`＝匯出當下（已套要求值）、新增 `view.viewRangeOriginal`（改之前）、`view.viewRangeOverride{requestedOffsetFt, applied, viewRangeRestored, templateDetached, notes}`；`rolledBack` 含「已還原」，不成立則 `Success＝false`。不合法組合（depth 高於 bottom、bottom 高於 cut、cut 高於 top…，相等可以）**直接報錯、不動文件**；不認得的鍵、非數字、超過 ±1000 ft、一個鍵都沒有、非平面視圖都報錯。視圖樣板鎖住時暫時脫離樣板重套（同 `viewRange` 覆寫）。與 `viewRange`／`section`／`probePlanRegions` 不可併用。純函式 `Core/ViewRangeOverrideMath`。**未實機驗證**：`SetViewRange` 直接改視圖的行為、RollBack 後是否真的還原（獨立證據＝`check_view_range.py` E 項）。
+- **`check_detail_lines.py` B 項弧線修正**（07:36 P0）：25 條詳圖線的條數、線寬全對，但 18 條 `<Hidden Lines>` 弧只有 71／231（30.7%）頂點落在匯出線 0.02 ft 內。根因（離線重現）：外掛的弧頂點依弧取樣（在真弧上），2D 匯出把弧切成很少的弦（4～7 點）、弦距弧遠大於 0.02 ft，「點到折線距離」對弧不適用。改成「點到通過 2D 折線各頂點的圓弧」的距離（圓心／半徑取自 `arc.center`／`arc.radiusM`），並加 B2：2D 折線頂點也要在圓上。**離線結果：P0 231／231（弧 217／217、B2 0 個離圓），L1 4／4、L2 16／16、L3 8／8 不退步。** 外掛輸出沒有改。
+- **新工具**：`tools/run_view_range.ps1`（base → `-DepthOffsetFts "-4;-8"` 各一次 → 不合法組合 → base_after → 自動跑檢查；`-DryRun`）、`tools/check_view_range.py`（A 輸出＝要求值、B 沒要求的平面不變、C `viewRangeOriginal`＝baseline、D 回應 `rolledBack`／`viewRangeRestored`、E 改完再匯出＝baseline、F 不合法被拒；`--selftest` 8 個案例）。所有 `run_*.ps1` 版本檢查接受 0.7.16。
+- **0.7.15 審查小修（文件）**：`verify_0.7.14.md` E 項補實測（1350641、2408688 前後相同，容差 0.02）、補「先過濾再分群的順序在 API 層，單元測試只蓋純函式」；`verify_0.7.15.md` 「−11.9」改「−13.9」、B 項註明驗收別用字面 grep；`Commands.cs` `0.02||` 補空白。
+- 版本 0.7.16；單元測試 151 項（新增 `Release0716Tests` 19 項）；R24 建置 0 錯誤；`check_view_range.py`／`check_detail_lines.py` `--selftest` 通過。
+
 ## 0.7.15（2026-12-09，未部署、未實機驗證）
 
 0.7.14 實機（Snowdon 8974，07:21–07:23）結果與審查（`review_0714`，可接受、無必修）的收尾。規格 `docs/schema.md` §34，步驟 `docs/verify_0.7.15.md`（只列 2、4 兩項要實機）。

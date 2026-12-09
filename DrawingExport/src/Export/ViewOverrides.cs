@@ -13,6 +13,12 @@ namespace RevitDrawingExport.Export
     {
         public JObject ViewRange;   // { top|cutPlane|bottom|viewDepth: { level, offsetMm } }
         public JObject Section;     // { originMm, viewDir, widthMm, heightMm, farClipOffsetMm, farClipMode }
+        /// <summary>
+        /// 0.7.16：viewRangeOverride＝{ topOffsetFt, cutOffsetFt, bottomOffsetFt, depthOffsetFt }（英呎，相對視圖 GenLevel；省略＝不改），順序 [top, cut, bottom, viewDepth]。
+        /// 與 <see cref="ViewRange"/> 不同：不複製視圖，直接在 TransactionGroup 內暫改來源視圖、匯出後 RollBack（同探針 hideBlockers）。
+        /// </summary>
+        public double?[] ViewRangeOverride;
+        /// <summary>需要走「複製視圖」路徑的覆寫（viewRange／section）。viewRangeOverride 走另一條路徑，不算在內。</summary>
         public bool Any { get { return ViewRange != null || Section != null; } }
 
         public static ViewOverrideSpec FromParams(JObject p)
@@ -21,6 +27,13 @@ namespace RevitDrawingExport.Export
             JToken t;
             if (p.TryGetValue("viewRange", out t) && t.Type == JTokenType.Object) s.ViewRange = (JObject)t;
             if (p.TryGetValue("section", out t) && t.Type == JTokenType.Object) s.Section = (JObject)t;
+            if (p.TryGetValue("viewRangeOverride", out t) && t.Type != JTokenType.Null)
+            {
+                if (t.Type != JTokenType.Object) throw new ArgumentException("viewRangeOverride 必須是物件，例：{\"cutOffsetFt\":4,\"bottomOffsetFt\":0,\"depthOffsetFt\":-4}");
+                s.ViewRangeOverride = ViewRangeOverrideMath.Parse((JObject)t);
+                if (s.ViewRange != null || s.Section != null)
+                    throw new ArgumentException("viewRangeOverride 不能與 viewRange／section 併用（前者暫改來源視圖，後兩者複製視圖覆寫）");
+            }
             return s;
         }
     }
@@ -126,6 +139,25 @@ namespace RevitDrawingExport.Export
             }
             catch { rec.FarClipMode = "unknown"; }
             return rec;
+        }
+
+        // ---------- 0.7.16：viewRangeOverride（直接暫改來源視圖，交易內呼叫；呼叫端的 TransactionGroup 負責 RollBack） ----------
+        /// <summary>
+        /// 把要求的平面改成「參照 GenLevel、偏移＝要求值」，其餘平面不動（SetViewRange 一次寫入；違反 Top ≥ Cut ≥ Bottom ≥ ViewDepth 時 Revit 會丟例外）。
+        /// 呼叫前應已用 <see cref="ViewRangeOverrideMath.Validate"/> 檢查過，這裡不再重複。
+        /// </summary>
+        public static void ApplyViewRangeOffsets(ViewPlan vp, double?[] req)
+        {
+            var gen = vp.GenLevel;
+            if (gen == null) throw new InvalidOperationException("此平面視圖沒有 GenLevel，無法用 viewRangeOverride（偏移相對 GenLevel）");
+            var pvr = vp.GetViewRange();
+            for (int i = 0; i < 4; i++)
+            {
+                if (!req[i].HasValue) continue;
+                pvr.SetLevelId(Planes[i], gen.Id);
+                pvr.SetOffset(Planes[i], req[i].Value);
+            }
+            vp.SetViewRange(pvr);
         }
 
         // ---------- 套用覆寫（在臨時複製視圖、交易內呼叫） ----------

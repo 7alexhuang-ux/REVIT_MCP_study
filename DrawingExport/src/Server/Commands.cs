@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.7.15";
+        public const string Version = "0.7.16";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -50,7 +50,9 @@ namespace RevitDrawingExport.Server
                             if (ej.TryGetValue("rolledBack", out rb) && rb.Type == JTokenType.Boolean && !rb.Value<bool>())
                             {
                                 resp.Success = false;
-                                resp.Error = "export_view_2d：暫存視圖未確認復原（RollBack 失敗或模型元件數改變），文件可能殘留暫存視圖；詳見 data.warnings";
+                                resp.Error = ej["viewRangeOverride"] != null
+                                    ? "export_view_2d：暫改的 View Range 未確認復原（RollBack 失敗、View Range／視圖樣板與原值不同或模型元件數改變），文件的視圖設定可能被改動；詳見 data.warnings、data.viewRangeOverride"
+                                    : "export_view_2d：暫存視圖未確認復原（RollBack 失敗或模型元件數改變），文件可能殘留暫存視圖；詳見 data.warnings";
                                 return resp;
                             }
                             break;
@@ -337,7 +339,7 @@ namespace RevitDrawingExport.Server
             if (p.TryGetValue("hideBlockers", out t) && t.Type != JTokenType.Null) po.HideBlockers = t.Value<bool>();
             if (p.TryGetValue("widenScanFt", out t) && t.Type != JTokenType.Null) po.WidenScanFt = t.Value<double>();
             if (po.WidenScanFt < 0 || po.WidenScanFt > 200) throw new ArgumentException("widenScanFt 必須在 0–200 英呎之間（0＝不擴）");
-            if (po.StepFt < 0.02|| po.FineStepFt < 0.005) throw new ArgumentException("stepFt／fineStepFt 太小（最小 0.02／0.005 英呎）");
+            if (po.StepFt < 0.02 || po.FineStepFt < 0.005) throw new ArgumentException("stepFt／fineStepFt 太小（最小 0.02／0.005 英呎）");
             if (po.MaxSeconds < 10 || po.MaxSeconds > 3600) throw new ArgumentException("maxSeconds 必須在 10–3600 之間");
             if (po.MaxProbes < 10) throw new ArgumentException("maxProbes 太小（最小 10）");
             if (po.BatchPerSite < 1 || po.BatchPerSite > 100) throw new ArgumentException("batchPerSite 必須在 1–100 之間");
@@ -631,7 +633,7 @@ namespace RevitDrawingExport.Server
             bool probe = p.TryGetValue("probePlanRegions", out t) && t.Type != JTokenType.Null && t.Value<bool>();
             Action<Core.DrawingData> post = null;
             string probeNote = null;
-            if (probe && spec != null && spec.Any) probeNote = "probePlanRegions 不能與 viewRange／section 覆寫併用，已略過";
+            if (probe && spec != null && (spec.Any || spec.ViewRangeOverride != null)) probeNote = "probePlanRegions 不能與 viewRange／viewRangeOverride／section 覆寫併用，已略過";
             else if (probe && !(view is ViewPlan)) probeNote = "probePlanRegions 只支援平面視圖，已略過";
             else if (probe)
             {
@@ -677,6 +679,9 @@ namespace RevitDrawingExport.Server
                 tempViewSelfSkipped = data.View.TempViewSelfSkipped,
                 overrideLog = data.View.OverrideLog,
                 viewRange = data.View.ViewRange,
+                viewRangeOriginal = data.View.ViewRangeOriginal,
+                viewRangeOverride = data.View.ViewRangeOverride,
+                viewRangeRestored = data.View.ViewRangeOverride != null ? data.View.ViewRangeOverride.Restored : null,
                 sectionBox = data.View.Section,
                 sectionOverride = SectionOverrideJson(data.View.SectionOverride),
                 fillPatterns = data.FillPatterns.Count,

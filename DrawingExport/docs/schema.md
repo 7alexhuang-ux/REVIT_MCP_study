@@ -210,7 +210,7 @@ API 查證（Revit 2024，`Nice3point.Revit.Api.RevitAPI 2024.0.0` 的 `RevitAPI
 |---|---|---|
 | `ping` | — | `{pong, exporter, version, schemaVersion, revit, revitBuild, document, time}` |
 | `list_sheets` | — | `{document, count, sheets:[{sheetNumber, name, uniqueId, id, isPlaceholder, viewports:[{viewportId, viewId, viewUniqueId, viewName, viewType, scale, sheetBox:{center,min,max}}]}]}` |
-| `export_view_2d` | `viewId`（long）或 `viewUniqueId`；`outPath`（絕對路徑，.json）；選用 `selfTessellate`、`arcTolerance`、`includeGeometricObjects`、`includeAnnotations`、`includePatternLines`、`includeFaces`、`forceDisplayStyle`（`Wireframe`／`HLR`…）；選用覆寫 `viewRange`、`section`（見 §16）；0.7 選用 `probePlanRegions`（見 §20.4） | `{outPath, bytes, schemaVersion, view, elements, polylines, segments, texts, fills, faceEdges, errors, depthSpanFeet, linesByCategory, linesByClass, callbacks, errorSamples, warnings, usedTempView, overrideLog, viewRange, sectionBox, fillPatterns, planRegions, planRegionsFromLinks, links, familyInstances, elapsedMs}`（`planRegions`＝輸出的 Plan Region 數；`planRegionsFromLinks`＝其中來自連結模型者；`links`＝`links[]` 筆數；`familyInstances`＝帶 `transform` 的元件數） |
+| `export_view_2d` | `viewId`（long）或 `viewUniqueId`；`outPath`（絕對路徑，.json）；選用 `selfTessellate`、`arcTolerance`、`includeGeometricObjects`、`includeAnnotations`、`includePatternLines`、`includeFaces`、`forceDisplayStyle`（`Wireframe`／`HLR`…）；選用覆寫 `viewRange`、`section`（見 §16）；0.7.16 選用 `viewRangeOverride`（英呎、相對 GenLevel、暫改後 RollBack，見 §35.1）；0.7 選用 `probePlanRegions`（見 §20.4） | `{outPath, bytes, schemaVersion, view, elements, polylines, segments, texts, fills, faceEdges, errors, depthSpanFeet, linesByCategory, linesByClass, callbacks, errorSamples, warnings, usedTempView, overrideLog, viewRange, sectionBox, fillPatterns, planRegions, planRegionsFromLinks, links, familyInstances, elapsedMs}`（`planRegions`＝輸出的 Plan Region 數；`planRegionsFromLinks`＝其中來自連結模型者；`links`＝`links[]` 筆數；`familyInstances`＝帶 `transform` 的元件數） |
 | `inspect_elements` | **0.5.0** 唯讀：`viewId` 或 `viewUniqueId`；`elementIds`（long 陣列）或 `elementUniqueIds`；選用 `includeParams`（預設 true）、`includeTypeParams`（預設 false）、`outPath`（.json，有給就寫檔、只回摘要） | 見 §18 |
 | `export_family_symbols` | **0.6.0** 唯讀：`viewId` 或 `viewUniqueId`（平面視圖）；`outPath`（絕對路徑 .json）；選用 `includeSolidFootprints`（0.7，預設 false，見 §20.3、§21.2）、`diagCurves`（0.7，預設 true）、`dropAboveCutCategories`（0.7.1，BuiltInCategory 名陣列，預設 `["OST_Planting"]`，空陣列＝不過濾，見 §21.3）、`categories`（字串或字串陣列，類別名或 BuiltInCategory 名，預設＝視圖內所有模型類別的 FamilyInstance）、`includeLinks`（預設 true）、`includeHiddenSubcategories`（預設 false）、`tolMm`（預設 1） | 見 §19：`{outPath, symbolsPath, instancesPath, bytes, view, stats, warnings}` |
 | `probe_plan_regions` | **0.7.0** 臨時修改後一定 RollBack：`viewId`（平面視圖）；選用 `outPath`（.json）、`stepFt`、`fineStepFt`、`zMinFt`、`zMaxFt`、`coarseOnly`、`regionIds`；**0.7.1** 選用 `probeKind`（`auto`｜`directshape`｜`wall`，預設 auto）、`maxSeconds`（預設 300）、`maxProbes`（預設 1000）、`batchPerSite`（預設 12），見 §21 | 見 §20.4、§21：`{controlMatch, control, regions{regionId→viewRangeProbed}, apiTrial, modelElementCount{before,after,unchanged}, rolledBack, probesCreated, probeKind, batches, timedOut, unmeasuredProbes, failures, log, warnings, …}` |
@@ -1261,3 +1261,48 @@ Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurv
 - **`footprintCategories` 未知類別名直接報錯**（見 §33.1）：`FootprintCategoryMath.Unknown`（對 `BuiltInCategory` 列舉名正規化比對，不做部分比對）；顯示名只認英文（本機化的顯示名請改用 `OST_` 名）。
 - **`run_*.ps1` 全部 `PositionalBinding=$false`**：`pwsh -File` 呼叫時，命令列把引號內有空白的值拆開（`Furniture,"Specialty Equipment"` → `Furniture,Specialty` 與 `Equipment"`），多出的字串過去默默落進位置參數 `-FsSymbols`；現在會直接報「找不到接受位置參數的…」。`run_family_symbols.ps1` 的 `-Categories`／`-FootprintCategories`／`-SolidFootprintCategories` 以 `;`（或 `,`）分隔，項目含引號字元就報錯；`-FsSymbols` 檔案不存在就報錯。其他 run 腳本沒有陣列參數。
 - 版本 0.7.15；單元測試 132 項（新增 `Release0715Tests` 3 項）；R24 建置 0 錯誤。
+
+
+## 35. 0.7.16：`export_view_2d` 的 `viewRangeOverride`（暫改 View Range 後匯出、RollBack）、詳圖弧線檢查（2026-12-09）
+
+起因：①網頁要驗證「4 呎帶從 Bottom 量起」這條規則，需要 **Bottom ≠ View Depth** 的平面；Snowdon 候選平面（L3、L4、Lobby、Café、Mezzanine、Toilet、Parking）Bottom 都＝View Depth，沒有現成的視圖（07:59）。②P0（停車層）`check_detail_lines.py` B 項只有 30.7% 命中（07:36 實機）。**本版新增項尚未實機驗證**；步驟見 `verify_0.7.16.md`。
+
+### 35.1 `viewRangeOverride`（Parameters；`export_view_2d`；只限平面類視圖 `ViewPlan`）
+
+```json
+"viewRangeOverride": { "topOffsetFt": 7, "cutOffsetFt": 4, "bottomOffsetFt": 0, "depthOffsetFt": -4 }
+```
+
+| 鍵 | 對應平面 | 意義 |
+|---|---|---|
+| `topOffsetFt`／`cutOffsetFt`／`bottomOffsetFt`／`depthOffsetFt` | top／cut／bottom／viewDepth | **相對視圖 GenLevel 的偏移（英呎）**；該平面的參照樓層改成 GenLevel、offset＝此值。省略或 `null`＝這個平面不改（維持原模式、原參照樓層、原偏移） |
+
+- **與既有 `viewRange`（§16）的差別**：`viewRange` 用毫米、可指定任意樓層，走「複製視圖→套覆寫→匯出→RollBack」（匯出的是暫存複製視圖）；`viewRangeOverride` 用英呎、一律相對 GenLevel，**直接暫改來源視圖本身**（不複製視圖），匯出後 RollBack。兩者**不可併用**（也不可與 `section` 併用）、不可與 `probePlanRegions` 併用（後者略過並在 `warnings` 說明）。
+- **流程**（`ViewExporter.ExportWithViewRangeOverride`，寫法同探針 `hideBlockers`）：讀原 View Range（`viewRangeOriginal`）→ **先驗證合法性（不動文件）** → `TransactionGroup` 內一個 Transaction：`PlanViewRange.SetLevelId／SetOffset`＋`ViewPlan.SetViewRange`、`doc.Regenerate()`、讀回比對要求值 → `CustomExporter.Export(同一個視圖)` → `finally` **一定 `TransactionGroup.RollBack()`**（匯出例外、讀回不符的例外路徑也是；失敗重試一次）→ RollBack 後**重新讀回** View Range（與視圖樣板 id）與原值核對 → 寫檔。**文件不存檔、不留任何修改。**
+- **合法性檢查**（`ViewRangeOverrideMath.Validate`）：把要求值蓋過現值後，依 top、cut、bottom、viewDepth 的順序，**有高度的平面必須不增**（相等可以；例如 Snowdon 的 Bottom＝View Depth）。違反（depth 高於 bottom、bottom 高於 cut、cut 高於 top…）→ 直接回錯誤（`ArgumentException: viewRangeOverride：View Range 不合法：viewDepth（2 ft，要求值）高於 bottom（0 ft，要求值）…未改文件`），**不動文件、不匯出**；比較對象若是沒要求的平面，訊息標「現值」。現值是 unlimited 或讀不到絕對高度的平面不參與比較（只會被 Revit 自己的檢查擋）。
+- **其他輸入檢查**（一律 `ArgumentException`，不默默略過）：不認得的鍵（訊息列出可用鍵）、值不是數字、NaN／無限大、`|值| > 1000`、物件裡一個有效鍵都沒有、視圖不是 `ViewPlan`、視圖沒有 GenLevel。
+- **視圖樣板**：先不脫離樣板直接改；若讀回與要求不符且視圖有樣板，**暫時脫離樣板**（同 §16；視圖保留樣板當下的設定）後重套，仍不符就丟錯誤（已 RollBack）。樣板脫離寫在 `viewRangeOverride.templateDetached`、`notes`，並核對 RollBack 後視圖樣板 id 與原值相同。
+- **輸出**（回應與 JSON 檔；沒用 `viewRangeOverride` 時這些欄位都不出現）：
+  - `view.viewRange`（回應頂層 `viewRange`）：**匯出當下**的值（＝已套要求值）。
+  - `view.viewRangeOriginal`（回應頂層 `viewRangeOriginal`）：改之前的原始 View Range（同 `viewRange` 格式）。
+  - `view.viewRangeOverride`（回應頂層 `viewRangeOverride`）：`{requestedOffsetFt: {top?, cut?, bottom?, viewDepth?}, applied, viewRangeRestored, templateDetached, notes[]}`；`viewRangeRestored`＝RollBack 後重新讀回的 View Range（與視圖樣板 id）與原值相同。回應頂層另有 `viewRangeRestored`（同值）。
+  - `view.rolledBack`／回應 `rolledBack`＝RollBack 成功**且** `viewRangeRestored`＝true **且**模型元件數不變。**任一不成立 → 回應 `Success＝false`**（`Error`「暫改的 View Range 未確認復原…」，`Data` 仍附完整結果與 `warnings` 供診斷），呼叫端要視為失敗並檢查 Revit 文件（關閉不存檔最安全）。
+  - `overrideLog`：逐平面「viewRangeOverride.bottom＝GenLevel（L2）+ 0 ft」。
+- **離線已證明**（單元測試 `Release0716Tests`）：參數解析、合法性檢查（含 Snowdon L2 的 bottom 0／depth −4 為合法、depth 高於 bottom／bottom 高於 cut／cut 高於 top 為錯誤、unlimited 平面不擋）、讀回比對、RollBack 後還原比對、JSON 輸出欄位。**未實機驗證**：`PlanViewRange.SetViewRange` 在視圖上直接改是否被視圖樣板／相依視圖擋、RollBack 後讀回是否真的還原（外掛有自我核對，但 `check_view_range.py` E 項才是獨立證據）、改 View Range 後 `CustomExporter` 的輸出是否符合預期（網頁驗證 4 呎規則要的正是這個）。
+- **工具**：`tools/run_view_range.ps1`（`-ViewId 1350631 -BottomOffsetFt 0 -DepthOffsetFts "-4;-8" -Port 8974`：base → 各 depth → invalid → base_after）、`tools/check_view_range.py`（A 輸出 `viewRange`＝要求值（要求值取自 `body_*.json`）、B 沒要求的平面不變、C `viewRangeOriginal`＝baseline、D 回應 `rolledBack`／`viewRangeRestored`、E 改完再匯出＝baseline（view range 與元件／線／文字／填色數）、F 不合法組合被拒；`--selftest <export_view_2d.json>` 離線合成 8 個案例）。
+
+### 35.2 `check_detail_lines.py` B 項：弧線改比「弧上的點」
+
+**0.7.15 實機（07:36，P0 停車層，`C:/Temp/drawing2d/p0/detail/`）**：25 條詳圖線（18 條 `<Hidden Lines>` 弧、其餘直線），條數、線寬（C、D 項）全對，但 B 項 231 個頂點只有 71 個（30.7%）落在匯出圖面同元件線 0.02 ft 內。**根因（離線重現）**：外掛 `export_detail_lines` 的弧頂點是依弧**取樣**（例：2150263 有 24 點、R＝4.14 m；2151510 有 13 點、R＝48.768 m，全在真弧上），而 2D 匯出（`CustomExporter`）把同一條弧**切成很少的弦**（2150263 只有 7 點、2150264 與 2151510 只有 4 點），弦與弧的距離（矢高）遠大於 0.02 ft；原本「點到折線距離」量的是點到弦，必然不吻合。條數、線寬、頂點的位置都沒錯，是比對方法對弧不適用。
+
+**修正**（只改驗證腳本，外掛輸出不變）：詳圖線 `kind＝Arc` 且有 `arc.center.uv`／`arc.radiusM` 時，改量「點到通過 2D 折線各頂點的圓弧」的距離——2D 折線每兩個相鄰頂點之間，取圓心＝`arc.center`、半徑＝`arc.radiusM` 的短弧；點在該弧的角度範圍內＝`|到圓心距離 − 半徑|`，範圍外＝到弧端點。另加 **B2**：弧的 2D 折線每個頂點本身也要在這個圓上（容差同 `--tol-ft`），否則 FAIL。非弧（直線／折線）仍用點到折線距離。
+
+**離線結果**：P0（`p0/detail`）**231／231（100.0%）**，其中 18 條弧 217 個頂點全部命中、B2 的 72 個 2D 折線頂點 0 個不在圓上，結果「全部通過」；L1（`detail0713_l1`）4／4、L2（`detail0713_l2`）16／16、L3（`l3/detail`）8／8，皆「全部通過」（與修改前相同，它們沒有弧）；`--selftest` 通過。
+
+### 35.3 其他（0.7.15 審查小修）
+
+`verify_0.7.14.md` E 項補實測（1350641、2408688 前後相同，容差 0.02）與「先過濾再分群的順序在 API 層，單元測試只蓋純函式」；`verify_0.7.15.md` 「−11.9」改「−13.9」（掃描範圍 6.0833−20）、B 項註明驗收用 JSON 鍵檢查、不要字面 grep；`Commands.cs` `0.02||` 補空白。所有 `run_*.ps1` 的版本檢查接受 0.7.16。
+
+### 35.4 版本與工具（0.7.16）
+
+版本 0.7.16：`ping.version`、`exporter`（`RevitDrawingExport 0.7.16`）；新純函式 `Core/ViewRangeOverrideMath`（`Parse／CurrentRelative／Validate／Mismatches／Same`），單元測試 `Release0716Tests` 19 項（共 151 項，全過）；R24 建置 0 錯誤。新工具 `run_view_range.ps1`、`check_view_range.py`；`check_detail_lines.py` 改 B 項。步驟 `docs/verify_0.7.16.md`。

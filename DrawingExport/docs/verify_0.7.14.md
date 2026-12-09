@@ -51,6 +51,8 @@ pwsh -NoProfile -File DrawingExport\tools\run_tag_symbols.ps1 -ViewId 1350581 -O
 
 `check_tag_symbols.py` 的 E 項輸出「OK」；若 FAIL 列出群數與各群線數，貼回。
 
+**測試範圍的限制**：「先過濾共識線、再分群」的**順序**寫在 Revit API 層（`TagSymbolExporter`），單元測試只覆蓋純函式 `TagSymbolMath.ConsensusFilter`（`Release0714Tests`）；順序有沒有寫對，只有部署後的 `check_tag_symbols.py` E 項（共識類型 `variants` 數）抓得到，單元測試過不代表順序正確。
+
 ## 3. 探針 `firstHitOwners` 與 `hideBlockers`（`probe_plan_regions`，約 1–5 分鐘／次；L2）
 
 ```powershell
@@ -65,7 +67,7 @@ python DrawingExport\tools\check_probe_hide.py C:/Temp/drawing2d/probe0714_l2_be
 | B. 文件未改 | before 與 hide 兩次都 `ok＝true`、`rolledBack＝true`、`modelElementCount.unchanged＝true` | ✅ 元件數 34509→34509、`rolledBack＝true`、`ok＝true`（check A：OK） |
 | C. 隱藏已還原 | hide 的 `hideBlockers.restoredAfterRollback＝true`、`stillHiddenAfterRollback＝0`；**手動目視**：跑完後 L2 平面視圖的樓梯（881948、746421）仍顯示（沒有留下暫時隱藏） | ✅ `restoredAfterRollback＝true`、`stillHiddenAfterRollback＝0`（check B：OK）；目視樓梯仍顯示：**主線未目視記錄**（以 IsHidden 逐一核對代替） |
 | D. 原本量不到的區域 | 1350650（28 格點）、1607271（128 格點）放寬後有候選點，`hideBlockers.sitesRelaxed` 列出這兩個據點與隱藏的元件（預期 Stairs#881948、Stairs#746421 等）；`cutFt／bottomFt／bestGuess` 有值。**量到的值是否合理**：與同視圖其他區域、`expectedViewRangeFt` 比對，記下 `confidence`。**量到的值合理性門檻（0.7.15 補）**：量到的 `cutFt` 與 `bottomFt` 區間寬度需 ≤ 0.04 ft（解析度 1/32 ft）且 `confidence＝high`；`cutFt`＞`bottomFt`；`cutFt` 與該據點對照組／同視圖其他區域的差距可以很大（區域可有自己的 View Range），但**不得落在掃描範圍邊緣**（zMin／zMax 各 0.25 ft 內＝被掃描範圍截斷的徵兆）；實隱藏元件數要與 `hiddenElements` 相符 | ✅/⚠ **1607271 量到了**：cut [16.0521,16.0833]、bottom [15.8333,15.8646]、`confidence＝high`、隱藏 14 個（Lines#1376288、Stairs#1556525、Runs#1556760、Supports#1557298、Railings#1607303、Top Rails#1607323、Stairs#746421…）；cut−bottom＝0.25 ft（視圖範圍很薄，與 L2 對照組 cut 12.0677 差 +4.0 ft、下緣差 +7.75 ft，數值自洽、不在掃描邊緣）。**1350650 仍量不到**：隱藏 33 個擋路元件後 12 點×64 個高度切片（絕對高程 6.08～22.08 ft）**全部 none（lines＝0、fills＝0、無 error）**，見 §3.1 |
-| E. 原本量得到的區域不變 | 1350641（cut 7.583／下緣 7.333）、2408688（cut 15.083／下緣 13.667）與 before 相同（`check_probe_hide.py` C 項，容差 0.02 ft）；這兩個據點空地夠，不會被放寬 | |
+| E. 原本量得到的區域不變 | 1350641（cut 7.583／下緣 7.333）、2408688（cut 15.083／下緣 13.667）與 before 相同（`check_probe_hide.py` C 項，容差 0.02 ft）；這兩個據點空地夠，不會被放寬 | ✅ 1350641、2408688 前後相同（`check_probe_hide.py` C 項，容差 0.02 ft：OK；2026-12-09 07:23 實機，記錄於 `schema.md` §33.3） |
 | F. 對照組 | `controlMatch＝true`；`hideBlockers.cannotBeHidden`、`hideFailed` 記下數字（非 0 要看 `warnings`） | ✅ `controlMatch＝true`（before、after 都是）；`requestedElements＝47`、`hiddenElements＝36`、`alreadyHidden＝0`、**`cannotBeHidden＝11`**、`hideFailed＝0`、`warnings＝[]`；耗時 56.8 秒（before 95.7 秒）；對照組 cut 12.0521–12.0833、bottom 8.0833–8.1146，與視圖範圍（cut 12.0833、bottom 8.0833）吻合 |
 | G. 若 D 仍量不到 | 看 `reason` 與 `reasonBeforeHide`；`View.HideElements` 若被視圖樣板擋會在 `warnings` 出現「HideElements 整批失敗」 | ✅ 沒有「HideElements 整批失敗」（`hideFailed＝0`、`warnings＝[]`）。1350650 的 `reason` 在 0.7.14 沒有「量不到」的說明（只有 `reasonBeforeHide`）——0.7.15 新增 `reason.unmeasured`／`scanFtMeasured` 與 `widenScanFt` 選項，見 §3.1 |
 
