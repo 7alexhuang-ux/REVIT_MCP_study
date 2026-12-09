@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check_cut_patterns.py（0.7.17；0.7.18 改多層試配與按圖樣分組）
+"""check_cut_patterns.py（0.7.17；0.7.18 改多層試配與按圖樣分組；0.7.19 剖面座標與閘門報錯）
 
 網頁牆缺口主因疑似「材料切面填充圖樣（例：混凝土 Cut Pattern）」：Revit 把圖樣輸出成大量短 projection 線，網頁沒畫。
 本工具驗證 export_cut_patterns 的圖樣定義＋切面多邊形，能不能重建出 export_view_2d 裡那批短 projection 線。
@@ -26,8 +26,10 @@
   0.7.18 多層試配：多層元件（例：Rainscreen 外牆）的每一條短線，對「所有層」的前景圖樣逐一試配，任一層的圖樣命中就算命中，
       歸到命中的那個圖樣；全部未中時歸到該元件「命中最多（再看方向配得上最多）」的圖樣。覆寫（--from-export 的元件／類別覆寫、
       export_cut_patterns 的 resolved）已統一時只有一個候選。resolved 標 hidden（覆寫把圖樣關掉）的層不算候選。
-  0.7.18 按圖樣分組：報告末尾列「各圖樣命中率」；結束碼改看 --gate-patterns（預設 Concrete，門檻 --min-hit），其他圖樣只列觀察
-      （Wood - Finish、Crosshatch、Sand 的短線多半不是圖樣線）；--gate-patterns all＝改看整體命中率（0.7.17 的行為）。
+  0.7.18 按圖樣分組：報告末尾列「各圖樣命中率」；結束碼改看 --gate-pattern（舊名 --gate-patterns；預設 Concrete，門檻 --min-hit；0.7.19：閘門圖樣在視圖沒出現＝報錯、結束碼 2），其他圖樣只列觀察
+      （Wood - Finish、Crosshatch、Sand 的短線多半不是圖樣線）；--gate-pattern all＝改看整體命中率（0.7.17 的行為）。
+  0.7.19 剖面類視圖：Model 圖樣的位移自動加上「模型原點 (0,0,0) 在視圖 uv 的落點」（由 export_view_2d 的 view.origin/right/up 算；--no-model-origin 關閉；平面為 0,0）；
+      沒有可比對元件（立面）＝不適用、結束碼 0。
 
   --selftest   合成資料驗證本工具自身的判斷邏輯（含「位移錯了命中率掉下來」的失敗案例）。
 
@@ -342,7 +344,7 @@ def recon_dashes(poly_edges, pat, shift, min_len):
         if abs(g.offset) < 1e-9:
             continue
         nvals = [x * g.n[0] + y * g.n[1] for x in (min(xs), max(xs)) for y in (min(ys), max(ys))]
-        n0 = g.ox * g.n[0] + g.oy * g.n[1]
+        n0 = (g.ox + shift[0]) * g.n[0] + (g.oy + shift[1]) * g.n[1]  # 0.7.19：含圖樣原點位移（0.7.18 漏了，shift 很大時 k 範圍會錯）
         ks = sorted(((v - n0) / g.offset) for v in (min(nvals), max(nvals)))
         for k in range(int(math.floor(ks[0])) - 1, int(math.ceil(ks[1])) + 2):
             ts = crossings(poly_edges, g, k, shift)
@@ -374,8 +376,26 @@ def _label(e, cands, pats, primary):
     return "%s %s%s" % (primary, nm, ("＋%d" % (len(cands) - 1)) if len(cands) > 1 else "")
 
 
-def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, out=print, gate=None):
-    """gate：圖樣名稱清單（不分大小寫）。有給且資料中出現過，結束判定只看這些圖樣的命中率；None／空＝看整體。
+def model_origin_uv(d):
+    """0.7.19：模型原點 (0,0,0) 投影到視圖 uv：u＝(0−origin)·right、v＝(0−origin)·up（d＝export_view_2d 輸出，取 d["view"]）。
+    Model 圖樣的專案原點落在這裡；平面視圖 origin xy＝(0,0) 時為 (0,0)，剖面／立面／詳圖才非零。缺欄位回 (0,0)。"""
+    v = (d or {}).get("view") or {}
+    o, r, u = v.get("origin"), v.get("right"), v.get("up")
+    if not (o and r and u and len(o) >= 3 and len(r) >= 3 and len(u) >= 3):
+        return (0.0, 0.0)
+    du = -sum(float(o[i]) * float(r[i]) for i in range(3)) + 0.0
+    dv = -sum(float(o[i]) * float(u[i]) for i in range(3)) + 0.0
+    return (du, dv)
+
+
+class GateError(Exception):
+    pass
+
+
+def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, out=print, gate=None, model_uv=(0.0, 0.0)):
+    """gate：圖樣名稱清單（不分大小寫）。有給（且不是 all）時結束判定只看這些圖樣的命中率；**0.7.19：閘門圖樣在本視圖沒出現就丟 GateError**
+    （不再默默退回整體命中率；例外：整個視圖沒有可比對的元件＝不適用，回傳 ok＝True）。None／空／all＝看整體。
+    model_uv：Model 圖樣額外位移（模型原點在視圖 uv 的落點，見 model_origin_uv）；Drafting 圖樣不加。
     回傳 (ok, 整體命中率, 各圖樣統計 dict)。"""
     by = element_lines(d)
     rows = []
@@ -387,6 +407,11 @@ def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, 
         if pid not in pat_cache:
             pat_cache[pid] = Pattern(pid, pats[str(pid)], scale)
         return pat_cache[pid]
+
+    def shift_of(pat):
+        if pat.target == "Model":
+            return (shift[0] + model_uv[0], shift[1] + model_uv[1])
+        return shift
 
     for e in els:
         cands_raw = e.get("cands")
@@ -405,7 +430,7 @@ def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, 
         if not segs:
             continue
         # 每個候選圖樣對每條線的比對結果
-        res = {c: [match_segment(s, get_pat(c), shift, tol, ang_tol) for s in segs] for c in cands}
+        res = {c: [match_segment(s, get_pat(c), shift_of(get_pat(c)), tol, ang_tol) for s in segs] for c in cands}
 
         def score(c):
             ok = sum(1 for r in res[c] if r[4] == "ok")
@@ -443,7 +468,7 @@ def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, 
             edges = []
             for p in by[e["index"]]["cut"]:
                 edges.extend(seg_list(p))
-            keys, odd = recon_dashes(edges, pat, shift, min_len)
+            keys, odd = recon_dashes(edges, pat, shift_of(pat), min_len)
             if keys and odd == 0:
                 recall = len(keys & hit_keys[primary]) / float(len(keys))
                 rec_txt = "%.1f%%（%d/%d）" % (100 * recall, len(keys & hit_keys[primary]), len(keys))
@@ -475,22 +500,31 @@ def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, 
             ("%s %s" % (pid, g["name"]))[:24], len(g["els"]), g["all"], g["ok"], 100 * rate, g["noangle"], g["perp"], g["dash"], "  ← 閘門" if is_gate else ""))
         if is_gate:
             gate_hit.append((g["name"], g["ok"], g["all"], rate))
-    if gate_names and gate_hit:
+    if not groups:
+        out("結果：不適用（本視圖沒有「被剖切、有非實心圖樣、且有短 projection 線」的元件；立面通常如此）")
+        return True, 0.0, groups
+    if gate_names:
+        present = set(g["name"].lower() for g in groups.values() if g["name"])
+        missing = [n for n in gate_names if n not in present]
+        if missing:
+            raise GateError("閘門圖樣 %s 在本視圖沒有出現（出現的圖樣：%s）；請用 --gate-pattern 指定本視圖有的圖樣名稱，或 --gate-pattern all 改看整體命中率" % (
+                "、".join(x.strip() for x in gate if x.strip().lower() in missing),"、".join(sorted(set(g["name"] for g in groups.values() if g["name"]))) or "無"))
         ok = all(r >= min_hit for _, _, _, r in gate_hit)
         basis = "閘門圖樣 " + "、".join("%s %d/%d＝%.2f%%" % (n, o, a, 100 * r) for n, o, a, r in gate_hit) + "；其他圖樣列觀察，不影響結果"
     else:
         ok = allh >= min_hit
-        basis = ("閘門圖樣 %s 未出現，改看整體命中率 %.2f%%" % ("/".join(gate_names), 100 * allh)) if gate_names else "整體命中率 %.2f%%" % (100 * allh)
-    out("結果：%s（%s；命中率門檻 %.0f%%，位移 %s，容差 %.3f ft，方向容差 %.2f°）" % ("通過" if ok else "未通過", basis, 100 * min_hit, shift, tol, ang_tol))
+        basis = "整體命中率 %.2f%%" % (100 * allh)
+    out("結果：%s（%s；命中率門檻 %.0f%%，位移 %s，Model 圖樣專案原點落點 %s，容差 %.3f ft，方向容差 %.2f°）" % ("通過" if ok else "未通過", basis, 100 * min_hit, shift, (round(model_uv[0], 4), round(model_uv[1], 4)), tol, ang_tol))
     return ok, allh, groups
 
 
 # ---------------------------------------------------------------- 自測
-def _synth_export(shift=(0.0, 0.0), scale=96):
+def _synth_export(shift=(0.0, 0.0), scale=96, target="Drafting", grid_mul=1.0):
     """合成：1 個矩形元件 40×2 ft，Drafting 圖樣 2 組（45° 實線 spacing 0.01 紙面 ft、0° 虛線）；短 projection 線由本工具的生成器產生。"""
-    pat = {"name": "T", "target": "Drafting", "solid": False, "grids": [
-        {"angleDeg": 45.0, "origin": [0.0, 0.0], "shift": 0.0, "offset": 0.012, "segments": [0.004, 0.006]},
-        {"angleDeg": 0.0, "origin": [0.001, 0.002], "shift": 0.003, "offset": 0.02, "segments": [0.005, 0.005]},
+    m = grid_mul
+    pat = {"name": "T", "target": target, "solid": False, "grids": [
+        {"angleDeg": 45.0, "origin": [0.0, 0.0], "shift": 0.0, "offset": 0.012 * m, "segments": [0.004 * m, 0.006 * m]},
+        {"angleDeg": 0.0, "origin": [0.001 * m, 0.002 * m], "shift": 0.003 * m, "offset": 0.02 * m, "segments": [0.005 * m, 0.005 * m]},
     ]}
     poly = [(0.0, 0.0, 40.0, 0.0), (40.0, 0.0, 40.0, 2.0), (40.0, 2.0, 0.0, 2.0), (0.0, 2.0, 0.0, 0.0)]
     P = Pattern(1, pat, scale)
@@ -564,10 +598,19 @@ def selftest():
     ck("按圖樣分組：報告有「各圖樣命中率」且閘門圖樣 T 通過", okm and any("各圖樣命中率" in x for x in st) and any("← 閘門" in x for x in st), [x for x in st if x.startswith("結果")][0])
     okw, ratew, _gw = check(s5, e5, p5, d5, (0.3, 0.4), 0.02, 0.75, 1.0, 0.99, 0.001, out=lambda *_: None, gate=["T"])
     ck("閘門圖樣位移錯：未通過", not okw, "rate=%.4f" % ratew)
-    # 閘門圖樣沒出現：退回整體
+    # 0.7.19：閘門圖樣沒出現＝明確報錯（不再默默退回整體）；all＝看整體
+    gate_err = None
+    try:
+        check(s5, e5, p5, d5, (0.0, 0.0), 0.02, 0.75, 1.0, 0.99, 0.001, out=lambda *_: None, gate=["Concrete"])
+    except GateError as ex:
+        gate_err = str(ex)
+    ck("閘門圖樣未出現：丟 GateError（訊息列出本視圖有的圖樣）", gate_err is not None and "Concrete" in gate_err and "T" in gate_err, str(gate_err))
     st = []
-    okg, rateg, _gg = check(s5, e5, p5, d5, (0.0, 0.0), 0.02, 0.75, 1.0, 0.99, 0.001, out=st.append, gate=["Concrete"])
-    ck("閘門圖樣未出現：改看整體命中率", okg and any("未出現，改看整體" in x for x in st), [x for x in st if x.startswith("結果")][0])
+    oka, ratea, _ga = check(s5, e5, p5, d5, (0.0, 0.0), 0.02, 0.75, 1.0, 0.99, 0.001, out=st.append, gate=["all"])
+    ck("--gate-pattern all：看整體命中率", oka and any("整體命中率" in x for x in st), [x for x in st if x.startswith("結果")][0])
+    st = []
+    oke, ratee, ge = check(s5, [], p5, d5, (0.0, 0.0), 0.02, 0.75, 1.0, 0.99, 0.001, out=st.append, gate=["Concrete"])
+    ck("沒有可比對的元件（立面）：不適用、不報錯、ok", oke and not ge and any("不適用" in x for x in st), " ".join(st))
     # 非閘門圖樣很差不影響結果：加一個 Crosshatch 元件（0 命中）
     d6 = json.loads(json.dumps(d5))
     d6["fillPatterns"]["3"] = {"name": "Concrete", "target": "Drafting", "solid": False, "grids": [d6["fillPatterns"]["1"]["grids"][0]]}
@@ -584,6 +627,21 @@ def selftest():
         {"resolved": {"fg": {"patternId": 2, "source": "materialCut"}}}]}]}]}
     _sc, ecp, _pp = from_cut_patterns(cp, d5)
     ck("from_cut_patterns：hidden 或無 patternId 的層不算候選", ecp[0]["cands"] == [2] and ecp[0]["fg"] == 2, str(ecp[0]["cands"]))
+    # ---- 0.7.19：剖面類視圖的 Model 圖樣：專案原點落在視圖 uv 的 (u0,v0)
+    mu = model_origin_uv({"view": {"origin": [100.0, 50.0, 7.0], "right": [1.0, 0.0, 0.0], "up": [0.0, 0.0, 1.0]}})
+    ck("model_origin_uv：剖面（右＝X、上＝Z）origin (100,50,7) → (-100,-7)", abs(mu[0] + 100.0) < 1e-9 and abs(mu[1] + 7.0) < 1e-9, str(mu))
+    mp = model_origin_uv({"view": {"origin": [0.0, 0.0, -15.25], "right": [1.0, 0.0, 0.0], "up": [0.0, 1.0, 0.0]}})
+    ck("model_origin_uv：平面 origin xy＝0 → (0,0)（與 0.7.18 相容）", abs(mp[0]) < 1e-9 and abs(mp[1]) < 1e-9, str(mp))
+    ck("model_origin_uv：缺欄位 → (0,0)", model_origin_uv({"view": {}}) == (0.0, 0.0))
+    dm, nm = _synth_export(shift=(-100.0, -7.0), scale=1, target="Model", grid_mul=96.0)
+    sm, em, pm = synth_from_export(dm)
+    okm1, ratem1, _g1 = check(sm, em, pm, dm, (0.0, 0.0), 0.02, 0.75, 1.0, 0.99, 0.001, out=lambda *_: None, model_uv=(-100.0, -7.0))
+    ck("剖面 Model 圖樣：加上專案原點落點 → 命中率 ≥ 99%", okm1 and nm > 20, "rate=%.4f dash=%d" % (ratem1, nm))
+    okm2, ratem2, _g2 = check(sm, em, pm, dm, (0.0, 0.0), 0.02, 0.75, 1.0, 0.99, 0.001, out=lambda *_: None, model_uv=(0.0, 0.0))
+    ck("剖面 Model 圖樣：不加落點（等於 0.7.18）→ 命中率明顯下降", (not okm2) and ratem2 < 0.5, "rate=%.4f" % ratem2)
+    # Drafting 圖樣不受 model_uv 影響（跟視圖對齊）
+    okd, rated, _gd = check(scale, els, pats, d, (0.0, 0.0), 0.02, 0.75, 1.0, 0.99, 0.001, out=lambda *_: None, model_uv=(-100.0, -7.0))
+    ck("Drafting 圖樣不加 model_uv：命中率仍 ≥ 99%", okd, "rate=%.4f" % rated)
     print()
     print("結果：%s" % ("全部通過" if not fails else "有 %d 項未通過" % len(fails)))
     return 0 if not fails else 1
@@ -603,7 +661,8 @@ def main(argv=None):
     ap.add_argument("--tol", type=float, default=0.02)
     ap.add_argument("--ang-tol", type=float, default=0.75)
     ap.add_argument("--min-hit", type=float, default=0.95)
-    ap.add_argument("--gate-patterns", default="Concrete", help="結束碼只看這些圖樣名稱（逗號分隔、不分大小寫）的命中率；all＝改看整體命中率")
+    ap.add_argument("--gate-pattern", "--gate-patterns", dest="gate_patterns", default="Concrete", help="結束碼只看這些圖樣名稱（逗號分隔、不分大小寫，預設 Concrete）的命中率；本視圖沒出現就報錯（結束碼 2）；all＝改看整體命中率")
+    ap.add_argument("--no-model-origin", action="store_true", help="不替 Model 圖樣加上「模型原點在視圖 uv 的落點」位移（0.7.19 預設加；平面視圖本來就是 0,0）")
     ap.add_argument("--min-dash-ft", type=float, default=0.05)
     ap.add_argument("--shift", default="0,0")
     ap.add_argument("--json-out")
@@ -631,7 +690,12 @@ def main(argv=None):
         else:
             scale, els, pats = from_cut_patterns(load(cpp), d)
         gate = [x for x in a.gate_patterns.split(",") if x.strip()]
-        ok, _, _g = check(scale, els, pats, d, shift, a.tol, a.ang_tol, a.short_ft, a.min_hit, a.min_dash_ft, gate=gate)
+        muv = (0.0, 0.0) if a.no_model_origin else model_origin_uv(d)
+        try:
+            ok, _, _g = check(scale, els, pats, d, shift, a.tol, a.ang_tol, a.short_ft, a.min_hit, a.min_dash_ft, gate=gate, model_uv=muv)
+        except GateError as ex:
+            print("錯誤：%s" % ex)
+            return 2
         return 0 if ok else 1
     ap.print_help()
     return 2

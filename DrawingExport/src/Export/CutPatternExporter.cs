@@ -31,6 +31,18 @@ namespace RevitDrawingExport.Export
             var data = ViewExporter.ExportData(doc, view, exportOpt);
             int scale = data.View.Scale;
             var elIdx = CutPatternMath.CutElementIndexes(data.Lines);
+            // 0.7.19：視圖種類（plan／section／elevation／detail）與 Model 圖樣的專案原點在視圖 uv 的落點（剖面類視圖才非零）
+            string viewKind = CutPatternMath.ViewKind(data.View.ViewType);
+            var modelOriginUv = CutPatternMath.ModelOriginUv(
+                new[] { data.View.Origin.X, data.View.Origin.Y, data.View.Origin.Z },
+                new[] { data.View.Right.X, data.View.Right.Y, data.View.Right.Z },
+                new[] { data.View.Up.X, data.View.Up.Y, data.View.Up.Z });
+            if (viewKind == "elevation" && elIdx.Count == 0)
+                warnings.Add("0.7.19：立面視圖通常沒有被剖切的元件（沒有 cls＝cut 線），cutElements＝0 是正常結果，不代表漏讀。");
+            else if (elIdx.Count == 0)
+                warnings.Add("本視圖沒有 cls＝cut 的元件（cutElements＝0）。");
+            if (viewKind != "plan")
+                warnings.Add("0.7.19：剖面類視圖（" + data.View.ViewType + "）：被剖切元件以本視圖 export_view_2d 的 cls＝cut 為準；圖樣座標用視圖 uv（u＝frame.right、v＝frame.up，相對 frame.origin，與 export_view_2d 同座標系）。Drafting 圖樣跟視圖對齊；Model 圖樣的專案原點落在 patterns[].alignment.modelOriginViewUvFt（推定，待實機核對）。");
 
             // 每個元件的線統計（cut／projection／短 projection：長度 < 1 ft，疑似圖樣虛線段）
             var cutLines = new Dictionary<int, int>(); var projLines = new Dictionary<int, int>(); var shortProj = new Dictionary<int, int>();
@@ -207,8 +219,12 @@ namespace RevitDrawingExport.Export
                     var al = new JObject();
                     if (tgt == "Model")
                     {
-                        al["origin"] = "專案內部原點（模型座標 0,0）；平面視圖剖面的圖樣線落在水平面，u／v 軸＝模型 X／Y（推定，待實機核對）";
+                        if (viewKind == "plan")
+                            al["origin"] = "專案內部原點（模型座標 0,0）；平面視圖剖面的圖樣線落在水平面，u／v 軸＝模型 X／Y（推定，待實機核對）";
+                        else
+                            al["origin"] = "專案內部原點（模型座標 0,0,0）投影到視圖 uv 的落點＝modelOriginViewUvFt（剖面／立面／詳圖；圖樣線落在剖切面上，u／v 是視圖的 right／up；推定，待實機核對）";
                         al["originModelFt"] = new JArray(0.0, 0.0);
+                        al["modelOriginViewUvFt"] = new JArray(Math.Round(modelOriginUv[0], 6), Math.Round(modelOriginUv[1], 6));
                     }
                     else
                     {
@@ -259,7 +275,8 @@ namespace RevitDrawingExport.Export
                 ["document"] = doc.Title,
                 ["view"] = new JObject
                 {
-                    ["id"] = vf.Id, ["uniqueId"] = vf.UniqueId, ["name"] = vf.Name, ["viewType"] = vf.ViewType, ["scale"] = scale,
+                    ["id"] = vf.Id, ["uniqueId"] = vf.UniqueId, ["name"] = vf.Name, ["viewType"] = vf.ViewType, ["kind"] = viewKind, ["scale"] = scale,
+                    ["modelOriginViewUvFt"] = new JArray(Math.Round(modelOriginUv[0], 6), Math.Round(modelOriginUv[1], 6)),
                     ["templateId"] = TemplateId(view),
                     ["detailLevel"] = viewDetail,
                     ["filters"] = viewFilters,

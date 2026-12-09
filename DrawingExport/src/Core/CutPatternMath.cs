@@ -31,8 +31,9 @@ namespace RevitDrawingExport.Core
     {
         /// <summary>
         /// Revit 切面圖樣的優先序（推定，官方文件沒有逐層說明）：元件覆寫＞過濾器覆寫（依視圖過濾器順序，先出現者勝）＞類別覆寫＞材料（或 Coarse 時的型別粗略填充）。
-        /// 0.7.18 起三個欄位各自取第一個有說話的來源：圖樣（IsSet）、顏色（Color≠null，沒有就退回材料顏色）、可見性（Visible＝false＝不顯示）。
-        /// 因此「覆寫只改顏色」＝沿用材料圖樣＋覆寫顏色；「覆寫設不可見」＝回傳 Hidden＝true（圖樣 id 仍保留供參考）。
+        /// 0.7.19：圖樣與可見性依優先序取「第一個明示的來源」（指定了圖樣，或設為不可見）——高優先序明示指定圖樣＝顯示，低優先序的不可見不生效
+        /// （0.7.18 是任何來源不可見就標 hidden）；顏色仍取第一個有說話的來源（沒有就退回材料顏色）。
+        /// 因此「覆寫只改顏色」＝沿用材料圖樣＋覆寫顏色；「最高優先序明示設不可見」＝回傳 Hidden＝true（圖樣 id 仍保留供參考）。
         /// 回傳 null＝沒有任何來源指定圖樣、也沒有被設成不可見。
         /// </summary>
         public static CutSlot ResolveSlot(CutSlot element, IList<CutSlot> filters, CutSlot category, CutSlot material)
@@ -42,24 +43,59 @@ namespace RevitDrawingExport.Core
             if (filters != null) foreach (var f in filters) if (f != null) chain.Add(f);
             if (category != null) chain.Add(category);
 
+            // 0.7.19：第一個「明示」來源＝指定了圖樣，或把切面圖樣設為不可見（只改色、Visible＝true 且沒圖樣＝沒說話，略過）。
+            // 它決定可見性：明示指定圖樣且沒設不可見＝顯示，更低優先序的「不可見」不生效；明示設不可見＝hidden。
+            CutSlot top = null;
+            foreach (var s in chain) if (s.IsSet || s.Visible == false) { top = s; break; }
+            bool hidden = top != null && top.Visible == false;
+
             CutSlot patSrc = null;
-            foreach (var s in chain) if (s.IsSet) { patSrc = s; break; }
-            if (patSrc == null && material != null && material.IsSet) patSrc = material;
+            if (top != null && top.IsSet) patSrc = top;
+            else
+            {
+                // 最高優先序是「只設不可見」或沒有明示來源：圖樣 id 往更低優先序找（hidden 時僅供參考）
+                foreach (var s in chain) if (s.IsSet) { patSrc = s; break; }
+                if (patSrc == null && material != null && material.IsSet) patSrc = material;
+            }
 
-            CutSlot hidSrc = null;
-            foreach (var s in chain) if (s.Visible == false) { hidSrc = s; break; }
-
-            if (patSrc == null && hidSrc == null) return null;
+            if (patSrc == null && !hidden) return null;
 
             var r = new CutSlot();
             if (patSrc != null) { r.Pattern = patSrc.Pattern; r.Source = patSrc.Source; }
-            else r.Source = hidSrc.Source;
+            else r.Source = top.Source;
             CutSlot colSrc = null;
             foreach (var s in chain) if (s.Color != null) { colSrc = s; break; }
             if (colSrc == null && material != null && material.Color != null) colSrc = material;
             if (colSrc != null) { r.Color = colSrc.Color; r.ColorSource = colSrc.Source; }
-            if (hidSrc != null) { r.Hidden = true; r.Visible = false; }
+            if (hidden) { r.Hidden = true; r.Visible = false; }
             return r;
+        }
+
+        /// <summary>
+        /// 0.7.19：視圖種類（輸出 view.kind）：plan（平面類）、section（剖面）、elevation（立面）、detail（詳圖）、other。輸入是 View.ViewType.ToString()。
+        /// </summary>
+        public static string ViewKind(string viewType)
+        {
+            switch (viewType ?? "")
+            {
+                case "FloorPlan": case "CeilingPlan": case "EngineeringPlan": case "AreaPlan": return "plan";
+                case "Section": return "section";
+                case "Elevation": return "elevation";
+                case "Detail": return "detail";
+                default: return "other";
+            }
+        }
+
+        /// <summary>
+        /// 0.7.19：模型座標原點 (0,0,0) 投影到視圖座標系的 (u,v)（英呎）：u＝(0−origin)·right、v＝(0−origin)·up。
+        /// Model 圖樣的「專案內部原點」在視圖 uv 的落點。平面視圖 origin xy＝(0,0) 時為 (0,0)；剖面／立面／詳圖視圖才非零（推定，待實機核對）。
+        /// </summary>
+        public static double[] ModelOriginUv(double[] origin, double[] right, double[] up)
+        {
+            if (origin == null || right == null || up == null || origin.Length < 3 || right.Length < 3 || up.Length < 3) return new double[] { 0.0, 0.0 };
+            double u = -(origin[0] * right[0] + origin[1] * right[1] + origin[2] * right[2]);
+            double v = -(origin[0] * up[0] + origin[1] * up[1] + origin[2] * up[2]);
+            return new double[] { u + 0.0, v + 0.0 };
         }
 
         /// <summary>

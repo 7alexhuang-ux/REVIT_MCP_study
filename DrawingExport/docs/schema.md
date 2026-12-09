@@ -1388,7 +1388,7 @@ Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurv
 ### 37.3 詳細程度與 Coarse Scale Fill（推定）
 
 - `view.detailLevel`：視圖的 `View.DetailLevel`（`Coarse／Medium／Fine`）；`cutElements[].detailLevel`／`detailLevelSource`：**有效詳細程度**＝元件覆寫＞過濾器覆寫（先出現者勝）＞類別覆寫＞視圖（`OverrideGraphicSettings.DetailLevel`，`Undefined` 視同沒指定；連結元件只用視圖）。
-- 有效詳細程度為 **Coarse** 且型別有 `Coarse Scale Fill Pattern`／`Coarse Scale Fill Color` 參數（`COARSE_SCALE_FILL_PATTERN_ID_PARAM`／`COARSE_SCALE_FILL_PATTERN_COLOR`，牆、樓板等型別有）時：`resolved.fg` 的底層來源改成該型別粗略填充（`source＝typeCoarseScaleFill`，**無背景**；`resolved.bg＝null`），**不看材料切面圖樣**；型別沒設圖樣＝`resolved.fg＝null`。沒有這組參數的型別（族群、柱…）與 Medium／Fine 仍用材料。覆寫（元件／過濾器／類別）仍在底層來源之上（推定）。這個對應是依 Revit 介面行為的**推定**，**未實機核對**（Snowdon 兩個測試視圖 P0、L3 都不是 Coarse）。
+- 有效詳細程度為 **Coarse** 且型別有 `Coarse Scale Fill Pattern`／`Coarse Scale Fill Color` 參數（`COARSE_SCALE_FILL_PATTERN_ID_PARAM`／`COARSE_SCALE_FILL_PATTERN_COLOR`，牆、樓板等型別有）時：`resolved.fg` 的底層來源改成該型別粗略填充（`source＝typeCoarseScaleFill`，**無背景**；`resolved.bg＝null`），**不看材料切面圖樣**；型別沒設圖樣＝`resolved.fg＝null`。沒有這組參數的型別（族群、柱…）與 Medium／Fine 仍用材料。覆寫（元件／過濾器／類別）仍在底層來源之上（推定）。這個對應是依 Revit 介面行為的**推定**；**2026-12-09 10:20 實機（8974）：P0、L3 本身都是 Coarse，`resolvedByCoarseFill` 41／41、216／283，命中率 99.52%→99.76%、87.20%→93.64%，推定成立**。
 - `parts[].coarseScaleFill`：`{hasParameter, patternId, color, usedForResolve, note}`（`usedForResolve＝true` 才代表 resolved 用了它；不是 Coarse 時只供參考）；`layers[].resolvedFrom`：`materialCut｜typeCoarseScaleFill`；`stats.viewIsCoarse`、`stats.resolvedByCoarseFill`。
 - `warnings` 增三條說明上述推定。
 
@@ -1409,7 +1409,52 @@ Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurv
 | 項目 | 狀態 |
 |---|---|
 | 覆寫三欄位各取最高優先序來源的規則、`Is*Visible＝false` 的優先序 | 推定；兩個測試視圖沒有任何圖樣覆寫（0.7.17 讀法漏掉不可見／只改色，0.7.18 讀法尚未在有這類覆寫的視圖驗證） |
-| Coarse 視圖的型別粗略填充取代材料圖樣 | 推定，未在 Coarse 視圖驗證 |
+| Coarse 視圖的型別粗略填充取代材料圖樣 | 實機驗證成立（P0、L3，2026-12-09 10:20）；剖面／詳圖視圖未驗證 |
 | 元件／過濾器／類別覆寫的 `DetailLevel` 優先序 | 推定 |
 | 連結模型元件的覆寫與詳細程度 | 不處理（只用視圖詳細程度，覆寫略） |
 | L3 Walls 缺口主因 | 未解釋 |
+
+
+## 38. 0.7.19：`export_cut_patterns` 擴到剖面／立面／詳圖視圖、`resolved` 優先序修正（2026-12-09）
+
+起因：要求平面、剖面、立面、詳圖的切面填充都要和 Revit 圖紙一致。0.7.17／0.7.18 只在平面（P0 1350555、L3 1350675）實機驗過（Coarse 填充後 Concrete 99.76%／98.20%）。剖面類視圖（`ViewSection`：Section、Elevation、Detail）沿用同一條路——被剖切元件＝該視圖 `export_view_2d` 內 `cls＝cut` 的元件，輸出格式不變。
+
+### 38.1 剖面類視圖
+
+- `view.kind`：`plan｜section｜elevation｜detail｜other`（純函式 `CutPatternMath.ViewKind`，依 `View.ViewType`：FloorPlan／CeilingPlan／EngineeringPlan／AreaPlan→plan，Section→section，Elevation→elevation，Detail→detail）。`view.viewType` 仍是 Revit 原字串。
+- 座標：圖樣與切面線用**視圖 uv**（u＝`view.frame.right`、v＝`frame.up`，相對 `frame.origin`，英呎，與 `export_view_2d` 同座標系）。剖面的 frame 是剖切面的方向（`viewDir` 指向觀看者），平面是 X／Y。
+- **Drafting 圖樣**：跟視圖（紙面）對齊，與平面相同，不需額外位移。
+- **Model 圖樣**：專案內部原點 (0,0,0) 投影到視圖 uv 的落點＝`view.modelOriginViewUvFt`（也寫在每個 Model 圖樣的 `alignment.modelOriginViewUvFt`）：`u＝(0−origin)·right`、`v＝(0−origin)·up`（純函式 `CutPatternMath.ModelOriginUv`）。平面視圖 origin xy＝(0,0) 時為 (0,0)（與 0.7.18 相同）；剖面／立面／詳圖才非零。**推定**：Model 圖樣線落在剖切面上、以專案原點為相位基準；沒有在實機核對（見 38.4）。`check_cut_patterns.py` 預設把這個落點加到 Model 圖樣的位移上（`--no-model-origin` 關掉）。
+- **立面**通常沒有被剖切的元件（沒有 `cls＝cut`），`stats.cutElements＝0` 是正常結果；`warnings` 會說明。`check_cut_patterns.py` 遇到沒有可比對的元件回「不適用」、結束碼 0。
+- 詳細程度（`view.detailLevel`、各元件 `detailLevel`）與 Coarse Scale Fill 的做法同 §37.3；剖面／詳圖視圖的預設詳細程度常是 Medium／Fine（用材料切面圖樣），要看 `view.detailLevel`。
+- 新增 `warnings` 兩條：立面 `cutElements＝0` 說明；非平面視圖的座標與對齊說明。
+
+### 38.2 `resolved` 優先序修正（0.7.18 審查小修）
+
+0.7.18：任何來源 `visible＝false` 就標 `hidden＝true`——分不出「明示可見」與「預設可見」，高優先序明示指定圖樣、低優先序（例如類別）把切面圖樣關掉時，會誤標隱藏。0.7.19 改成**依優先序取第一個「明示」來源**（元件覆寫＞過濾器覆寫（依視圖過濾器順序）＞類別覆寫＞材料；明示＝指定了圖樣，或把切面圖樣設為不可見；只改顏色或 `visible＝true` 且沒圖樣＝沒說話，略過）：
+
+- 明示來源指定圖樣、沒設不可見 → 顯示該圖樣，**更低優先序的不可見不生效**。
+- 明示來源設不可見 → `hidden＝true`；它若沒給圖樣，`patternId` 往更低優先序找第一個有圖樣的來源（僅供參考）。
+- 顏色不變：各取第一個有說話的來源，沒有就退回材料顏色（`colorSource`）。
+- 沒有任何明示來源 → 材料（或 Coarse 型別粗略填充），不隱藏。
+
+### 38.3 `check_cut_patterns.py`
+
+- **`--gate-pattern`**（`--gate-patterns` 為舊名別名）：結束碼只看這些圖樣名稱（逗號分隔、不分大小寫，預設 `Concrete`）的命中率。**閘門圖樣在本視圖沒出現 → 明確報錯、結束碼 2**，訊息列出本視圖實際有的圖樣；不再默默退回整體命中率（0.7.18 的行為）。`--gate-pattern all`＝整體命中率。整個視圖沒有可比對的元件（立面）→「不適用」、結束碼 0。`run_cut_patterns.ps1` 新增 `-GatePattern`（`-GatePatterns` 為別名）。
+- **Model 圖樣專案原點落點**：從 `export_view_2d` 輸出的 `view.origin／right／up` 算 `model_origin_uv`，加到 Model 圖樣的位移（Drafting 不加）；報告結果行顯示落點。
+- **修正**：`recon_dashes` 的圖樣線序號範圍 k 沒把圖樣原點位移算進去（`--shift` 或 Model 落點很大時重建召回會是 0）。平面視圖落點＝0，0.7.18 結果不受影響。
+- `--selftest` 24 項（新增：閘門缺席報錯、`all`、無元件不適用、`model_origin_uv`、剖面 Model 圖樣加／不加落點、Drafting 不受影響）。
+- 離線用 `C:/Temp/drawing2d/cp0718/`（P0、L3）重跑：P0 Concrete 5420／5433（99.76%）、L3 722／771（93.64%）、Concrete 709／722（98.20%），與 0.7.18 實機逐位相同。
+
+### 38.4 離線觀察與未驗證
+
+- 離線用既有剖面／立面匯出（只有 `export_view_2d`，沒有 `export_cut_patterns`，用 `--from-export`＝只看材料圖樣、不含 Coarse）：剖面 677684 整體 1070／2497（42.85%）——Concrete(21874) 39.71%（方向不符 1096）、748 Concrete 99.14%；立面 855058 整體 972／1207（80.53%），Concrete 100%、Sand 46.35%。**這不是外掛輸出的驗證**（沒套 Coarse、沒有逐層解析）：剖面 Concrete 方向大量不符，推測是 Coarse 視圖改用型別粗略填充（748 Concrete 而非 21874），要用部署後的 `export_cut_patterns` 才能判定。
+- 這兩個剖面／立面匯出的 `fillPatterns` 裡，被剖切元件用到的非實心圖樣全是 Drafting；**沒有在剖面視圖驗到 Model 圖樣**，`modelOriginViewUvFt` 是推定。
+
+| 項目 | 狀態 |
+|---|---|
+| 剖面（677684）／立面（855058）／詳圖視圖的 `export_cut_patterns` 實機輸出與 `check` 命中率 | 未驗證（`verify_0.7.19.md`，主線部署後） |
+| 詳圖視圖挑哪一張 | 離線找不到既有詳圖視圖輸出（`C:/Temp/drawing2d/` 沒有 `viewType＝Detail`），由主線實機時用 `list_sheets`／視圖清單挑 |
+| Model 圖樣在剖面視圖的相位基準＝專案原點在視圖 uv 的投影 | 推定，未驗證 |
+| 剖面視圖內圖樣線的角度基準（u 軸＝`frame.right`） | 推定，未驗證 |
+| `resolved` 優先序（元件＞過濾器＞類別＞材料） | 推定（0.7.18 起），兩個平面視圖沒有覆寫可驗 |
