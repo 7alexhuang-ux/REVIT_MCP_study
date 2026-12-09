@@ -1311,7 +1311,7 @@ Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurv
 
 ### 36.1 動機與離線證據
 
-網頁第二十、二十一輪審查：停車層 P0 的 Walls 少 17.1%，未命中 449.7 ft 中 96.8% 是 < 1 ft 的兩點 projection 線，86% 在 Foundation 24"、約 10% 在 Core Concrete 12"／18"；L3 Walls 未命中 84.5 ft 中 Solar Wall 57%、Core 12" 37.6%。**這批短線就是材料切面填充圖樣（Concrete，FillPatternElement 21874）的虛線段**：Revit 的 `Export2DGeometricObjectsIncludingPatternLines`（外掛預設開）把圖樣線輸出成短 `projection` 線，網頁沒有圖樣定義就畫不出來。
+網頁第二十、二十一輪審查：停車層 P0 的 Walls 少 17.1%，未命中 449.7 ft 中 96.8% 是 < 1 ft 的兩點 projection 線，86% 在 Foundation 24"、約 10% 在 Core Concrete 12"／18"。L3 Walls 缺口（未命中 84.5 ft 中 Solar Wall 57%、Core 12" 37.6%）**未解釋**（Solar Wall 短線只 6.5 ft，不是 L3 Walls 缺口主因；0.7.17 曾推論 Solar Wall、Core 12" 同樣，實機不支持，見 §37.5）。**P0 這批短線就是材料切面填充圖樣（Concrete，FillPatternElement 21874）的虛線段**：Revit 的 `Export2DGeometricObjectsIncludingPatternLines`（外掛預設開）把圖樣線輸出成短 `projection` 線，網頁沒有圖樣定義就畫不出來。
 
 離線推估（`check_cut_patterns.py --estimate`，輸入 `p0/export_plan.json`、`l3/export_plan.json`，比例 1:96）：
 
@@ -1365,3 +1365,51 @@ Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurv
 ### 36.5 版本與工具（0.7.17）
 
 版本 0.7.17：`ping.version`、`exporter`（`RevitDrawingExport 0.7.17`）；新純函式 `Core/CutPatternMath`（`ResolveSlot／ToModelFt／SpacingModelFt／SegmentsModelFt／Basis／LineAngleDeg／CutElementIndexes`），單元測試 `Release0717Tests` 7 項；`Export/CutPatternExporter`；工具 `tools/check_cut_patterns.py`（`--estimate`／`--check`／`--selftest`）、`tools/run_cut_patterns.ps1`（`-Views "1350555;1350675" -Port 8974`）；`run_*.ps1` 的版本檢查接受 0.7.17。
+
+## 37. 0.7.18：`export_cut_patterns` 修正（覆寫只改色／不可見、過濾器停用、詳細程度）（2026-12-09）
+
+起因：0.7.17 審查與實機（09:58，8974）。0.7.17 實機 `stats.withOverride＝0`，但 `SlotOf` 只在覆寫有 `patternId` 時才記錄，**「切面圖樣設成不可見」與「只改顏色」的覆寫被漏掉**，這個 0 不能證明沒有這兩類覆寫；過濾器沒查 `GetIsFilterEnabled`（與 `export_styles` 不一致）；也沒讀詳細程度，Coarse 視圖牆／樓板改用型別的 Coarse Scale Fill Pattern，材料圖樣不適用。
+
+### 37.1 覆寫 slot 與 `resolved`
+
+- `overrides.element／category／filters[]` 的 `fg`／`bg` 現在也會出現在**沒有 `patternId`** 的情況：`{patternId: null, color, source, visible}`——`visible＝false`（`IsCutForeground／BackgroundPatternVisible`）或有顏色就記錄；什麼都沒設＝`null`（`Is*Visible＝true`、無圖樣、無顏色視同沒覆寫）。
+- `resolved.fg／bg`：**三個欄位各自取優先序最高、有說話的來源**（優先序仍是推定：元件覆寫＞過濾器覆寫（依視圖過濾器順序）＞類別覆寫＞材料）：
+  - `patternId`／`source`：第一個有圖樣的來源，沒有才退回材料。
+  - `color`／`colorSource`：第一個有顏色的覆寫，沒有才退回材料切面顏色。**覆寫只改色＝沿用材料圖樣、顏色用覆寫**。
+  - `hidden`：任一覆寫來源 `visible＝false` ⇒ `hidden＝true`（`visible＝false`）。此時 `patternId` 仍保留依優先序得到的圖樣（材料的）供參考，沒有任何圖樣來源則為 `null`、`source` 為關掉它的覆寫。**網頁遇到 `hidden＝true` 不畫該圖樣。**
+  - 沒有圖樣來源且沒有被設成不可見 ⇒ `null`（同 0.7.17）。
+- `cutElements[].summary` 與 `check_cut_patterns.py` 的候選圖樣都排除 `hidden`／`patternId＝null` 的層。
+
+### 37.2 過濾器
+
+- 過濾器覆寫只算 `View.GetIsFilterEnabled＝true` **且** `GetFilterVisibility＝true` 的過濾器；停用的不算（與 `export_styles` 的 `enabled` 一致）；取消勾選可見性＝符合的元件被隱藏，覆寫無意義，同樣不算。
+- 新增 `view.filters[]`：`{id, name, enabled, visibility, overridesCounted}`（全部視圖過濾器，`enabled／visibility` 讀取失敗為 `null`）；`stats.viewFilters／disabledFiltersIgnored／hiddenFiltersIgnored`。
+
+### 37.3 詳細程度與 Coarse Scale Fill（推定）
+
+- `view.detailLevel`：視圖的 `View.DetailLevel`（`Coarse／Medium／Fine`）；`cutElements[].detailLevel`／`detailLevelSource`：**有效詳細程度**＝元件覆寫＞過濾器覆寫（先出現者勝）＞類別覆寫＞視圖（`OverrideGraphicSettings.DetailLevel`，`Undefined` 視同沒指定；連結元件只用視圖）。
+- 有效詳細程度為 **Coarse** 且型別有 `Coarse Scale Fill Pattern`／`Coarse Scale Fill Color` 參數（`COARSE_SCALE_FILL_PATTERN_ID_PARAM`／`COARSE_SCALE_FILL_PATTERN_COLOR`，牆、樓板等型別有）時：`resolved.fg` 的底層來源改成該型別粗略填充（`source＝typeCoarseScaleFill`，**無背景**；`resolved.bg＝null`），**不看材料切面圖樣**；型別沒設圖樣＝`resolved.fg＝null`。沒有這組參數的型別（族群、柱…）與 Medium／Fine 仍用材料。覆寫（元件／過濾器／類別）仍在底層來源之上（推定）。這個對應是依 Revit 介面行為的**推定**，**未實機核對**（Snowdon 兩個測試視圖 P0、L3 都不是 Coarse）。
+- `parts[].coarseScaleFill`：`{hasParameter, patternId, color, usedForResolve, note}`（`usedForResolve＝true` 才代表 resolved 用了它；不是 Coarse 時只供參考）；`layers[].resolvedFrom`：`materialCut｜typeCoarseScaleFill`；`stats.viewIsCoarse`、`stats.resolvedByCoarseFill`。
+- `warnings` 增三條說明上述推定。
+
+### 37.4 工具
+
+- `tools/check_cut_patterns.py`：**多層試配**——多層元件每條短線對「所有層」的前景圖樣逐一試配，任一個命中即命中，歸到命中的圖樣；全未中時歸到該元件命中最多的圖樣（`check` 表的圖樣欄顯示 `<id> <名稱>＋N`）。**按圖樣分組**——報告末尾列「各圖樣命中率」；結束碼看 `--gate-patterns`（預設 `Concrete`，門檻 `--min-hit`），其他圖樣只觀察；`--gate-patterns all`＝整體命中率（0.7.17 行為）。`--selftest` 增 9 項（多層試配、分組、閘門）。
+- `tools/run_*.ps1`（11 支）：`-Port` **不再預設 8973**，沒給就印警告並以結束碼 2 離開（`-DryRun` 只警告、不送任何請求）。Snowdon 驗證實例一律 `-Port 8974`；8973 是另一個 Revit 實例。`run_cut_patterns.ps1` 新增 `-GatePatterns`，版本檢查只收 0.7.18。
+
+### 37.5 0.7.17 實機結果（2026-12-09 09:58，Snowdon 8974，與離線完全一致）
+
+- P0（1350555）：被剖切 41、圖樣 3、覆寫 0；短線 5446 命中 5420（**99.52%**）通過；Concrete 13 組間距比 1.000～1.004、R＝1.000、dash 同預期。
+- L3（1350675）：被剖切 283、圖樣 6、覆寫 0；875 命中 763（**87.20%**）；Concrete 709／725（97.79%）、Sand 41／65（63.08%）、Wood - Finish 13／49（26.53%）、Crosshatch 0／36。**0.7.18 多層試配後仍是 763／875**（Rainscreen、Solar Wall 的兩個候選圖樣 Crosshatch＋Sand 都沒讓這些短線多命中）。
+- 兩視圖 `view.frame.origin` xy＝(0,0)：Drafting 圖樣「跟視圖或跟模型座標」**未能區分**。
+- **L3 Walls 缺口（未命中 84.5 ft 中 Solar Wall 57%、Core 12" 37.6%）未解釋**：0.7.17 曾推論 Solar Wall、Core 12" 同樣是圖樣短線，實機證據不支持（Solar Wall 的短線只有 6.5 ft，不是 L3 Walls 缺口主因）。
+
+### 37.6 查不到／未驗證
+
+| 項目 | 狀態 |
+|---|---|
+| 覆寫三欄位各取最高優先序來源的規則、`Is*Visible＝false` 的優先序 | 推定；兩個測試視圖沒有任何圖樣覆寫（0.7.17 讀法漏掉不可見／只改色，0.7.18 讀法尚未在有這類覆寫的視圖驗證） |
+| Coarse 視圖的型別粗略填充取代材料圖樣 | 推定，未在 Coarse 視圖驗證 |
+| 元件／過濾器／類別覆寫的 `DetailLevel` 優先序 | 推定 |
+| 連結模型元件的覆寫與詳細程度 | 不處理（只用視圖詳細程度，覆寫略） |
+| L3 Walls 缺口主因 | 未解釋 |

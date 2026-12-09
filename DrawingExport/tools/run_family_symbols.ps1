@@ -30,7 +30,7 @@ param(
     [string]$Name = "l1",
     [string]$FsSymbols = "",
     [string[]]$Categories = @(),
-    [int]$Port = 8973,
+    [int]$Port = 0,
     [double]$TolMm = 10,
     [double]$ArcTolMm = 25,
     [switch]$SolidFootprints,
@@ -65,7 +65,12 @@ $FootprintCategories = Split-NameList $FootprintCategories "FootprintCategories"
 $SolidFootprintCategories = Split-NameList $SolidFootprintCategories "SolidFootprintCategories"
 if ($FsSymbols -and -not (Test-Path -LiteralPath $FsSymbols)) { throw ("-FsSymbols file not found: " + $FsSymbols + " (a stray command-line token lands here when a quoted list argument is split by the shell)") }
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$url = "http://127.0.0.1:$Port/"
+# 0.7.18: -Port has no default any more (8973 is another Revit instance; a silent default sent commands to the wrong one).
+if ($Port -le 0) {
+    Write-Host "WARNING: -Port is required. The Snowdon verification instance is 8974 (-Port 8974); 8973 is another Revit instance - do not send commands to it."
+    if (-not $DryRun) { exit 2 }
+    Write-Host "(-DryRun: continuing, nothing is sent; url below uses port 0)"
+}$url = "http://127.0.0.1:$Port/"
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 function Send-Command([string]$cmd, $params, [string]$bodyFile) {

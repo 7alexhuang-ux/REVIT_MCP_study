@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check_cut_patterns.py（0.7.17）
+"""check_cut_patterns.py（0.7.17；0.7.18 改多層試配與按圖樣分組）
 
 網頁牆缺口主因疑似「材料切面填充圖樣（例：混凝土 Cut Pattern）」：Revit 把圖樣輸出成大量短 projection 線，網頁沒畫。
 本工具驗證 export_cut_patterns 的圖樣定義＋切面多邊形，能不能重建出 export_view_2d 裡那批短 projection 線。
@@ -23,6 +23,12 @@
   --from-export EXPORT_2D.json（搭配 --check 的第一個參數改填 -）
       沒有 export_cut_patterns 輸出時，用 export_view_2d 內的 elements[].materials[].cut＋fillPatterns 合成一份等效輸入（離線預演）。
 
+  0.7.18 多層試配：多層元件（例：Rainscreen 外牆）的每一條短線，對「所有層」的前景圖樣逐一試配，任一層的圖樣命中就算命中，
+      歸到命中的那個圖樣；全部未中時歸到該元件「命中最多（再看方向配得上最多）」的圖樣。覆寫（--from-export 的元件／類別覆寫、
+      export_cut_patterns 的 resolved）已統一時只有一個候選。resolved 標 hidden（覆寫把圖樣關掉）的層不算候選。
+  0.7.18 按圖樣分組：報告末尾列「各圖樣命中率」；結束碼改看 --gate-patterns（預設 Concrete，門檻 --min-hit），其他圖樣只列觀察
+      （Wood - Finish、Crosshatch、Sand 的短線多半不是圖樣線）；--gate-patterns all＝改看整體命中率（0.7.17 的行為）。
+
   --selftest   合成資料驗證本工具自身的判斷邏輯（含「位移錯了命中率掉下來」的失敗案例）。
 
 用法：
@@ -31,7 +37,7 @@
   python -I DrawingExport/tools/check_cut_patterns.py --check - export_plan.json --from-export
   python -I DrawingExport/tools/check_cut_patterns.py --selftest
 
-結束碼：0＝完成（--check：命中率達 --min-hit 才 0）、1＝--check 命中率不足、2＝輸入不合格。
+結束碼：0＝完成（--check：閘門圖樣命中率達 --min-hit 才 0）、1＝--check 命中率不足、2＝輸入不合格。
 """
 import argparse
 import cmath
@@ -172,20 +178,25 @@ def synth_from_export(d):
         e = els[idx]
         fg = None
         src = None
+        cands = []
         for key, nm in (("fillOverride", "elementOverride"), ("fill", "filledRegionType"), ("catFillOverride", "categoryOverride")):
             s = e.get(key)
             if s and s.get("fgPattern", -1) is not None and s.get("fgPattern", -1) >= 0:
                 fg, src = s["fgPattern"], nm
+                cands = [fg]  # 覆寫套用到所有層：只有一個候選
                 break
         if fg is None:
             for m in e.get("materials", []):
                 c = m.get("cut") or {}
-                if c.get("fgPattern", -1) is not None and c.get("fgPattern", -1) >= 0:
-                    fg, src = c["fgPattern"], "materialCut"
-                    break
+                p = c.get("fgPattern", -1)
+                if p is not None and p >= 0:
+                    if fg is None:
+                        fg, src = p, "materialCut"
+                    if p not in cands:
+                        cands.append(p)
         out.append({"id": e["id"], "index": idx, "cat": e.get("cat"), "type": e.get("type"),
                     "layers": max(1, len(e.get("materials", []))),
-                    "fg": fg, "source": src})
+                    "fg": fg, "source": src, "cands": cands})
     pats = {str(k): v for k, v in d.get("fillPatterns", {}).items()}
     return scale, out, pats
 
@@ -200,14 +211,19 @@ def from_cut_patterns(cp, d):
             continue
         fg, src = None, None
         nlayers = 0
+        cands = []
         for part in ce.get("parts", []):
             for ly in part.get("layers", []):
                 nlayers += 1
                 r = (ly.get("resolved") or {}).get("fg")
-                if r and fg is None:
-                    fg, src = r["patternId"], r["source"]
+                # 0.7.18：hidden（覆寫把圖樣關掉）或沒有 patternId 的層不算候選
+                if r and r.get("patternId") is not None and not r.get("hidden"):
+                    if fg is None:
+                        fg, src = r["patternId"], r["source"]
+                    if r["patternId"] not in cands:
+                        cands.append(r["patternId"])
         out.append({"id": ce["id"], "index": idx_by_id[ce["id"]], "cat": ce.get("cat"), "type": ce.get("type"),
-                    "layers": max(1, nlayers), "fg": fg, "source": src})
+                    "layers": max(1, nlayers), "fg": fg, "source": src, "cands": cands})
     return scale, out, cp.get("patterns", {})
 
 
@@ -351,56 +367,122 @@ def recon_dashes(poly_edges, pat, shift, min_len):
     return keys, odd
 
 
-def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, out=print):
+
+
+def _label(e, cands, pats, primary):
+    nm = (pats.get(str(primary)) or {}).get("name")
+    return "%s %s%s" % (primary, nm, ("＋%d" % (len(cands) - 1)) if len(cands) > 1 else "")
+
+
+def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, out=print, gate=None):
+    """gate：圖樣名稱清單（不分大小寫）。有給且資料中出現過，結束判定只看這些圖樣的命中率；None／空＝看整體。
+    回傳 (ok, 整體命中率, 各圖樣統計 dict)。"""
     by = element_lines(d)
     rows = []
     tot = collections.Counter()
+    groups = {}  # pid -> {"els": set, "all": n, "ok": n, "noangle": n, "perp": n, "dash": n, "name": str}
+    pat_cache = {}
+
+    def get_pat(pid):
+        if pid not in pat_cache:
+            pat_cache[pid] = Pattern(pid, pats[str(pid)], scale)
+        return pat_cache[pid]
+
     for e in els:
-        if e["fg"] is None or str(e["fg"]) not in pats or pats[str(e["fg"])].get("solid"):
+        cands_raw = e.get("cands")
+        if cands_raw is None:
+            cands_raw = [e["fg"]] if e.get("fg") is not None else []
+        cands = []
+        for c in cands_raw:
+            if str(c) in pats and not pats[str(c)].get("solid") and c not in cands:
+                cands.append(c)
+        if not cands:
             continue
-        pat = Pattern(e["fg"], pats[str(e["fg"])], scale)
         segs = []
         for p in by[e["index"]]["proj"]:
             if poly_len(p) < short_ft:
                 segs.extend(seg_list(p))
         if not segs:
             continue
+        # 每個候選圖樣對每條線的比對結果
+        res = {c: [match_segment(s, get_pat(c), shift, tol, ang_tol) for s in segs] for c in cands}
+
+        def score(c):
+            ok = sum(1 for r in res[c] if r[4] == "ok")
+            near = sum(1 for r in res[c] if r[4] != "noangle")
+            return (ok, near)
+        primary = cands[0]
+        for c in cands[1:]:
+            if score(c) > score(primary):
+                primary = c
         st = collections.Counter()
-        hit_keys = set()
-        for s in segs:
-            gi, k, key, resid, status = match_segment(s, pat, shift, tol, ang_tol)
+        hit_keys = {c: set() for c in cands}
+        for i in range(len(segs)):
+            pick = None
+            if res[primary][i][4] == "ok":
+                pick = primary
+            else:
+                for c in cands:
+                    if res[c][i][4] == "ok":
+                        pick = c
+                        break
+            if pick is None:
+                pick = primary
+            gi, k, key, resid, status = res[pick][i]
             st[status] += 1
+            g = groups.setdefault(pick, {"els": set(), "all": 0, "ok": 0, "noangle": 0, "perp": 0, "dash": 0, "name": pats[str(pick)].get("name")})
+            g["els"].add(e["id"])
+            g["all"] += 1
+            g[status] += 1
             if key is not None:
-                hit_keys.add(key)
+                hit_keys[pick].add(key)
+        pat = get_pat(primary)
         rec_txt = "n/a"
         recall = None
-        if e["layers"] <= 1:
+        if e["layers"] <= 1 and len(cands) == 1:
             edges = []
             for p in by[e["index"]]["cut"]:
                 edges.extend(seg_list(p))
             keys, odd = recon_dashes(edges, pat, shift, min_len)
             if keys and odd == 0:
-                recall = len(keys & hit_keys) / float(len(keys))
-                rec_txt = "%.1f%%（%d/%d）" % (100 * recall, len(keys & hit_keys), len(keys))
+                recall = len(keys & hit_keys[primary]) / float(len(keys))
+                rec_txt = "%.1f%%（%d/%d）" % (100 * recall, len(keys & hit_keys[primary]), len(keys))
             elif keys:
                 rec_txt = "n/a（%d 條圖樣線交點為奇數，切面邊界不封閉）" % odd
-        rows.append((e, pat, len(segs), st, recall, rec_txt))
+        rows.append((e, pat, len(segs), st, recall, rec_txt, _label(e, cands, pats, primary)))
         for k_, v in st.items():
             tot[k_] += v
         tot["all"] += len(segs)
-    out("%-9s %-34s %-18s %-6s %-6s %-7s %-7s %-6s %s" % ("元件id", "類別/型別", "圖樣", "短線", "命中", "命中%", "非圖樣方向", "perp", "重建召回"))
-    for e, pat, n, st, recall, rt in sorted(rows, key=lambda r: -r[2])[:25]:
-        out("%-9d %-34s %-18s %-6d %-6d %-7.1f %-7d %-6d %s" % (
-            e["id"], ("%s/%s" % (e["cat"], e["type"]))[:34], ("%s %s" % (pat.id, pat.name))[:18], n, st["ok"], 100.0 * st["ok"] / n, st["noangle"], st["perp"], rt))
+    out("%-9s %-34s %-22s %-6s %-6s %-7s %-7s %-6s %s" % ("元件id", "類別/型別", "圖樣", "短線", "命中", "命中%", "非圖樣方向", "perp", "重建召回"))
+    for e, pat, n, st, recall, rt, lab in sorted(rows, key=lambda r: -r[2])[:25]:
+        out("%-9d %-34s %-22s %-6d %-6d %-7.1f %-7d %-6d %s" % (
+            e["id"], ("%s/%s" % (e["cat"], e["type"]))[:34], lab[:22], n, st["ok"], 100.0 * st["ok"] / n, st["noangle"], st["perp"], rt))
     if len(rows) > 25:
         out("…（其餘 %d 個元件略）" % (len(rows) - 25))
     allh = tot["ok"] / float(tot["all"]) if tot["all"] else 0.0
     out("")
-    out("合計：有圖樣且有短 projection 線的元件 %d 個；短線 %d 條；命中 %d（%.2f%%）；方向不符 %d；垂直距離超差 %d；落在空白段 %d" % (
-        len(rows), tot["all"], tot["ok"], 100 * allh, tot["noangle"], tot["perp"], tot["dash"]))
-    ok = allh >= min_hit
-    out("結果：%s（命中率門檻 %.0f%%，位移 %s，容差 %.3f ft，方向容差 %.2f°）" % ("通過" if ok else "未通過", 100 * min_hit, shift, tol, ang_tol))
-    return ok, allh
+    out("合計：有圖樣且有短 projection 線的元件 %d 個（其中多層試配 %d 個）；短線 %d 條；命中 %d（%.2f%%）；方向不符 %d；垂直距離超差 %d；落在空白段 %d" % (
+        len(rows), sum(1 for r in rows if "＋" in r[6]), tot["all"], tot["ok"], 100 * allh, tot["noangle"], tot["perp"], tot["dash"]))
+    out("")
+    out("各圖樣命中率（短線歸到命中的圖樣；全未中時歸到該元件命中最多的圖樣）：")
+    out("  %-24s %-6s %-7s %-7s %-8s %-7s %-6s %s" % ("圖樣", "元件", "短線", "命中", "命中%", "方向不符", "perp", "空白段"))
+    gate_names = [x.strip().lower() for x in (gate or []) if x and x.strip().lower() != "all"]
+    gate_hit = []
+    for pid, g in sorted(groups.items(), key=lambda kv: -kv[1]["all"]):
+        rate = g["ok"] / float(g["all"]) if g["all"] else 0.0
+        is_gate = bool(g["name"]) and g["name"].lower() in gate_names
+        out("  %-24s %-6d %-7d %-7d %-8.2f %-7d %-6d %-6d%s" % (
+            ("%s %s" % (pid, g["name"]))[:24], len(g["els"]), g["all"], g["ok"], 100 * rate, g["noangle"], g["perp"], g["dash"], "  ← 閘門" if is_gate else ""))
+        if is_gate:
+            gate_hit.append((g["name"], g["ok"], g["all"], rate))
+    if gate_names and gate_hit:
+        ok = all(r >= min_hit for _, _, _, r in gate_hit)
+        basis = "閘門圖樣 " + "、".join("%s %d/%d＝%.2f%%" % (n, o, a, 100 * r) for n, o, a, r in gate_hit) + "；其他圖樣列觀察，不影響結果"
+    else:
+        ok = allh >= min_hit
+        basis = ("閘門圖樣 %s 未出現，改看整體命中率 %.2f%%" % ("/".join(gate_names), 100 * allh)) if gate_names else "整體命中率 %.2f%%" % (100 * allh)
+    out("結果：%s（%s；命中率門檻 %.0f%%，位移 %s，容差 %.3f ft，方向容差 %.2f°）" % ("通過" if ok else "未通過", basis, 100 * min_hit, shift, tol, ang_tol))
+    return ok, allh, groups
 
 
 # ---------------------------------------------------------------- 自測
@@ -442,10 +524,10 @@ def selftest():
     d, nk = _synth_export()
     ck("合成資料有 dash（>20）", nk > 20, "dash=%d" % nk)
     scale, els, pats = synth_from_export(d)
-    ok, rate = check(scale, els, pats, d, (0.0, 0.0), 0.02, 0.75, 1.0, 0.99, 0.001, out=lambda *_: None)
+    ok, rate, _g = check(scale, els, pats, d, (0.0, 0.0), 0.02, 0.75, 1.0, 0.99, 0.001, out=lambda *_: None)
     ck("位移正確：命中率 ≥ 99%（原樣重建的線全部命中）", ok, "rate=%.4f" % rate)
     # 位移錯半個間距（Drafting 紙面 0.006 ft×96≈0.58 ft）：命中率應掉下來
-    ok2, rate2 = check(scale, els, pats, d, (0.3, 0.4), 0.02, 0.75, 1.0, 0.99, 0.001, out=lambda *_: None)
+    ok2, rate2, _g2 = check(scale, els, pats, d, (0.3, 0.4), 0.02, 0.75, 1.0, 0.99, 0.001, out=lambda *_: None)
     ck("位移錯 (0.3,0.4)：命中率明顯下降（< 50%）", (not ok2) and rate2 < 0.5, "rate=%.4f" % rate2)
     # 方向不符的線不算命中也不算垂直錯
     d3 = json.loads(json.dumps(d))
@@ -464,6 +546,44 @@ def selftest():
     g45 = [g for g in res["1"]["grids"] if abs(g["angleDeg"] - 45.0) < 1e-6][0]
     ck("estimate：45° 組間距 1.152 ft（誤差 < 1%）", g45["estimatedSpacingFt"] is not None and abs(g45["estimatedSpacingFt"] / 1.152 - 1) < 0.01, str(g45["estimatedSpacingFt"]))
     ck("estimate：相位集中度 R > 0.9（原點與預期一致）", g45["rAtExpected"] > 0.9, str(g45["rAtExpected"]))
+    # ---- 0.7.18：多層試配與按圖樣分組
+    # 兩層元件：第一層是別的圖樣（O，90° 線），第二層才是畫出短線的圖樣（T）。0.7.17 只用第一個有圖樣的層（O）→ 全部不中。
+    d5 = json.loads(json.dumps(d))
+    d5["fillPatterns"]["2"] = {"name": "O", "target": "Drafting", "solid": False, "grids": [
+        {"angleDeg": 90.0, "origin": [0.0, 0.0], "shift": 0.0, "offset": 0.05, "segments": [0.004, 0.006]}]}
+    d5["elements"][0]["materials"] = [{"name": "a", "cut": {"fgPattern": 2}}, {"name": "b", "cut": {"fgPattern": 1}}]
+    s5, e5, p5 = synth_from_export(d5)
+    ck("synth：兩層元件有 2 個候選圖樣", e5[0]["cands"] == [2, 1], str(e5[0]["cands"]))
+    legacy = [dict(e5[0], cands=[2])]
+    okl, ratel, _gl = check(s5, legacy, p5, d5, (0.0, 0.0), 0.02, 0.75, 1.0, 0.0, 0.001, out=lambda *_: None)
+    ck("只用第一層圖樣（0.7.17 行為）：命中率 < 10%", ratel < 0.10, "rate=%.4f" % ratel)
+    st = []
+    okm, ratem, gm = check(s5, e5, p5, d5, (0.0, 0.0), 0.02, 0.75, 1.0, 0.99, 0.001, out=st.append, gate=["T"])
+    ck("多層試配：命中率 ≥ 99%", ratem >= 0.99, "rate=%.4f" % ratem)
+    ck("多層試配：命中歸到圖樣 T（1）、O（2）沒有短線", 1 in gm and gm[1]["ok"] > 20 and (2 not in gm or gm[2]["ok"] == 0), str({k: (v["ok"], v["all"]) for k, v in gm.items()}))
+    ck("按圖樣分組：報告有「各圖樣命中率」且閘門圖樣 T 通過", okm and any("各圖樣命中率" in x for x in st) and any("← 閘門" in x for x in st), [x for x in st if x.startswith("結果")][0])
+    okw, ratew, _gw = check(s5, e5, p5, d5, (0.3, 0.4), 0.02, 0.75, 1.0, 0.99, 0.001, out=lambda *_: None, gate=["T"])
+    ck("閘門圖樣位移錯：未通過", not okw, "rate=%.4f" % ratew)
+    # 閘門圖樣沒出現：退回整體
+    st = []
+    okg, rateg, _gg = check(s5, e5, p5, d5, (0.0, 0.0), 0.02, 0.75, 1.0, 0.99, 0.001, out=st.append, gate=["Concrete"])
+    ck("閘門圖樣未出現：改看整體命中率", okg and any("未出現，改看整體" in x for x in st), [x for x in st if x.startswith("結果")][0])
+    # 非閘門圖樣很差不影響結果：加一個 Crosshatch 元件（0 命中）
+    d6 = json.loads(json.dumps(d5))
+    d6["fillPatterns"]["3"] = {"name": "Concrete", "target": "Drafting", "solid": False, "grids": [d6["fillPatterns"]["1"]["grids"][0]]}
+    d6["elements"].append({"id": 2, "cat": "Walls", "type": "Junk", "materials": [{"name": "c", "cut": {"fgPattern": 2}}]})
+    d6["lines"].append({"e": 1, "cls": "cut", "p": [5.0, 5.0, 6.0, 5.0]})
+    d6["lines"].append({"e": 1, "cls": "projection", "p": [5.0, 5.0, 5.0, 5.5]})
+    s6, e6, p6 = synth_from_export(d6)
+    okj, ratej, gj = check(s6, e6, p6, d6, (0.0, 0.0), 0.02, 0.75, 1.0, 0.99, 0.001, out=lambda *_: None, gate=["T"])
+    ck("非閘門圖樣（O）全不中不影響閘門結果；整體略低", okj and ratej < 1.0 and gj[2]["ok"] == 0, "rate=%.4f" % ratej)
+    # hidden 的層不算候選（from_cut_patterns）
+    cp = {"view": {"scale": 96}, "patterns": {"1": d5["fillPatterns"]["1"]}, "cutElements": [{"id": 1, "cat": "Walls", "type": "x", "parts": [{"layers": [
+        {"resolved": {"fg": {"patternId": 1, "source": "materialCut", "hidden": True}}},
+        {"resolved": {"fg": {"patternId": None, "source": "categoryOverride", "hidden": True}}},
+        {"resolved": {"fg": {"patternId": 2, "source": "materialCut"}}}]}]}]}
+    _sc, ecp, _pp = from_cut_patterns(cp, d5)
+    ck("from_cut_patterns：hidden 或無 patternId 的層不算候選", ecp[0]["cands"] == [2] and ecp[0]["fg"] == 2, str(ecp[0]["cands"]))
     print()
     print("結果：%s" % ("全部通過" if not fails else "有 %d 項未通過" % len(fails)))
     return 0 if not fails else 1
@@ -483,6 +603,7 @@ def main(argv=None):
     ap.add_argument("--tol", type=float, default=0.02)
     ap.add_argument("--ang-tol", type=float, default=0.75)
     ap.add_argument("--min-hit", type=float, default=0.95)
+    ap.add_argument("--gate-patterns", default="Concrete", help="結束碼只看這些圖樣名稱（逗號分隔、不分大小寫）的命中率；all＝改看整體命中率")
     ap.add_argument("--min-dash-ft", type=float, default=0.05)
     ap.add_argument("--shift", default="0,0")
     ap.add_argument("--json-out")
@@ -509,7 +630,8 @@ def main(argv=None):
             scale, els, pats = synth_from_export(d)
         else:
             scale, els, pats = from_cut_patterns(load(cpp), d)
-        ok, _ = check(scale, els, pats, d, shift, a.tol, a.ang_tol, a.short_ft, a.min_hit, a.min_dash_ft)
+        gate = [x for x in a.gate_patterns.split(",") if x.strip()]
+        ok, _, _g = check(scale, els, pats, d, shift, a.tol, a.ang_tol, a.short_ft, a.min_hit, a.min_dash_ft, gate=gate)
         return 0 if ok else 1
     ap.print_help()
     return 2

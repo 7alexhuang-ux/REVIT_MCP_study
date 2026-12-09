@@ -20,11 +20,16 @@ param(
     [string]$OutDir = "C:/Temp/drawing2d/sec073",
     [double]$ShiftFt = 10,
     [double]$FarClipFt = 15,
-    [int]$Port = 8973,
+    [int]$Port = 0,
     [switch]$DryRun
 )
 $ErrorActionPreference = "Stop"
-$url = "http://127.0.0.1:$Port/"
+# 0.7.18: -Port has no default any more (8973 is another Revit instance; a silent default sent commands to the wrong one).
+if ($Port -le 0) {
+    Write-Host "WARNING: -Port is required. The Snowdon verification instance is 8974 (-Port 8974); 8973 is another Revit instance - do not send commands to it."
+    if (-not $DryRun) { exit 2 }
+    Write-Host "(-DryRun: continuing, nothing is sent; url below uses port 0)"
+}$url = "http://127.0.0.1:$Port/"
 $OutDir = $OutDir.Replace("\", "/")
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -48,7 +53,7 @@ if (-not $DryRun) {
     [System.IO.File]::WriteAllText($pingFile, '{"CommandName":"ping","Parameters":{},"RequestId":"ping"}', $utf8)
     $ping = (& curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile") | ConvertFrom-Json
     Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
-    if ($ping.Data.version -notin @("0.7.3","0.7.4","0.7.5","0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11","0.7.12","0.7.13","0.7.14","0.7.15","0.7.16","0.7.17")) { throw "service version is not 0.7.3+ (deploy failed?)" }
+    if ($ping.Data.version -notin @("0.7.3","0.7.4","0.7.5","0.7.6","0.7.7","0.7.8","0.7.9","0.7.10","0.7.11","0.7.12","0.7.13","0.7.14","0.7.15","0.7.16","0.7.17","0.7.18")) { throw "service version is not 0.7.3+ (deploy failed?)" }
 }
 
 $rows = @()

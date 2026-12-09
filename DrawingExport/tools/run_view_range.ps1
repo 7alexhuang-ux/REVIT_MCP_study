@@ -4,7 +4,7 @@
 # Needs: Revit running with add-in 0.7.16 deployed, project open (Snowdon), a PLAN view (default 1350631 = A102 L2).
 # Usage:
 #   pwsh -NoProfile -File DrawingExport\tools\run_view_range.ps1 -ViewId 1350631 -OutDir C:/Temp/drawing2d/vr0716 -Port 8974
-#   Options: -BottomOffsetFt 0  -DepthOffsetFts "-4;-8"  -CutOffsetFt <x>  -TopOffsetFt <x>  -DryRun  -Port 8973 (default)
+#   Options: -BottomOffsetFt 0  -DepthOffsetFts "-4;-8"  -CutOffsetFt <x>  -TopOffsetFt <x>  -DryRun  -Port <required; 8974 for the Snowdon instance>
 #   The Snowdon verification instance runs with REVIT_DRAWING_EXPORT_PORT=8974: pass -Port 8974. 8973 is another Revit instance - do not send commands to it.
 #   -DepthOffsetFts is a ';' (or ',') separated list; write "-4;-8" in quotes (a bare -4 after a parameter name is fine, a list is not).
 # What it does (each case = one export_view_2d call; output JSON per case in OutDir):
@@ -21,11 +21,16 @@ param(
     [string]$DepthOffsetFts = "-4;-8",
     [Nullable[double]]$CutOffsetFt = $null,
     [Nullable[double]]$TopOffsetFt = $null,
-    [int]$Port = 8973,
+    [int]$Port = 0,
     [switch]$DryRun
 )
 $ErrorActionPreference = "Stop"
-$url = "http://127.0.0.1:$Port/"
+# 0.7.18: -Port has no default any more (8973 is another Revit instance; a silent default sent commands to the wrong one).
+if ($Port -le 0) {
+    Write-Host "WARNING: -Port is required. The Snowdon verification instance is 8974 (-Port 8974); 8973 is another Revit instance - do not send commands to it."
+    if (-not $DryRun) { exit 2 }
+    Write-Host "(-DryRun: continuing, nothing is sent; url below uses port 0)"
+}$url = "http://127.0.0.1:$Port/"
 $OutDir = $OutDir.Replace("\", "/")
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -57,7 +62,7 @@ if (-not $DryRun) {
     & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile" -o $pingResp
     $ping = Read-Utf8Json $pingResp
     Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
-    if ($ping.Data.version -notin @("0.7.16","0.7.17")) { throw "service version is not 0.7.16 (deploy failed?)" }
+    if ($ping.Data.version -notin @("0.7.16","0.7.17","0.7.18")) { throw "service version is not 0.7.16 (deploy failed?)" }
 }
 
 $depths = @($DepthOffsetFts -split "[;,]" | ForEach-Object { $_.Trim() } | Where-Object { $_ } | ForEach-Object { [double]$_ })

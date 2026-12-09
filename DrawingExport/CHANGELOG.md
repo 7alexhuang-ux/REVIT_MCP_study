@@ -2,9 +2,21 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
-## 0.7.17（2026-12-09，未部署、未實機驗證）
+## 0.7.18（2026-12-09，未部署、未實機驗證）
 
-網頁第二十、二十一輪審查：停車層 P0 的 Walls 少 17.1%，未命中線 96.8% 是 < 1 ft 的兩點 projection 線（Foundation 24" 86%、Core Concrete 約 10%）；L3 的 Solar Wall、Core 12" 同樣。離線證據顯示這批短線就是**材料切面填充圖樣（Concrete，FillPatternElement 21874）的虛線段**，網頁沒有圖樣定義所以畫不出來。規格 `docs/schema.md` §36，步驟 `docs/verify_0.7.17.md`。
+0.7.17 實機（09:58，8974：P0 99.52%、L3 Concrete 97.79%）與審查的小修。規格 `docs/schema.md` §37，步驟 `docs/verify_0.7.18.md`。
+
+- **覆寫只改色／不可見（`CutPatternExporter.SlotOf`）**：0.7.17 只在覆寫有 `patternId` 時記錄，漏掉「切面圖樣設成不可見（`Is*PatternVisible＝false`）」與「只改顏色」。現在這兩種也記錄（`patternId＝null`），`resolved` 三個欄位（圖樣、顏色、可見性）各取優先序最高、有說話的來源：不可見→`resolved.hidden＝true`；只改色→沿用材料圖樣、顏色用覆寫（新欄位 `colorSource`）。純函式 `CutPatternMath.ResolveSlot` 改寫（`CutSlot.Hidden／ColorSource／HasInfo`）。0.7.17 兩視圖 `withOverride＝0` 因此不能證明沒有這兩類覆寫。
+- **過濾器**：先查 `GetIsFilterEnabled`（停用的不算，與 `export_styles` 一致），再看 `GetFilterVisibility`；新增 `view.filters[]`（`id／name／enabled／visibility／overridesCounted`）與 `stats.viewFilters／disabledFiltersIgnored／hiddenFiltersIgnored`。
+- **詳細程度與 Coarse Scale Fill**：輸出 `view.detailLevel`、`cutElements[].detailLevel／detailLevelSource`（元件覆寫＞過濾器＞類別＞視圖，推定）；有效詳細程度為 Coarse 且型別有 `Coarse Scale Fill Pattern／Color` 參數時，`resolved.fg` 改用該型別粗略填充（`resolvedFrom＝typeCoarseScaleFill`，無背景），不看材料圖樣；新增 `parts[].coarseScaleFill`、`stats.viewIsCoarse／resolvedByCoarseFill`。**推定，未在 Coarse 視圖驗證**（P0、L3 都不是 Coarse）。
+- **`check_cut_patterns.py`**：多層元件的每條短線對所有層的前景圖樣試配、任一命中算命中（歸到命中的圖樣）；報告新增「各圖樣命中率」；結束碼看 `--gate-patterns`（預設 `Concrete`，≥ `--min-hit`），其他圖樣只觀察，`all`＝整體。`hidden` 的層不當候選。`--selftest` 7→16 項。**離線用 `C:/Temp/drawing2d/cp0717/` 實機輸出重跑：P0 Concrete 5420／5438（99.67%）通過；L3 Concrete 709／725（97.79%）通過、Sand 41／65（63.08%）、Wood - Finish 13／49（26.53%）、Crosshatch 0／36；L3 整體仍 763／875（87.20%）——多層試配沒有讓 Rainscreen、Solar Wall 多命中任何一條。**
+- **`run_*.ps1`（11 支）`-Port` 不再預設 8973**：沒給就警告並以結束碼 2 離開（`-DryRun` 只警告）；版本檢查接受 0.7.18；`run_cut_patterns.ps1` 預設輸出 `cp0718`、新增 `-GatePatterns`，只收 0.7.18。
+- **文件**：`verify_0.7.17.md` 實測欄照抄主線 log（P0 5420／5446＝99.52% 通過；L3 763／875＝87.20%，Concrete 97.8%／Sand 83.1%／Wood Finish 26.5%／Crosshatch 13.9% 為 `--estimate` 的「方向配得上」比例，`--check` 逐線命中率見上）；E 項改按圖樣分組判斷（Concrete 門檻 95%，其他觀察）；刪「L3 的 Solar Wall、Core 12" 同樣」的推論，改「未解釋（Solar Wall 短線只 6.5 ft，不是 L3 Walls 缺口主因）」。G 項未能判定：兩視圖 `view.frame.origin` xy 都是 (0,0)。
+- 版本 0.7.18；單元測試 167 項（新增 `Release0718Tests` 9 項）；R24 建置 0 錯誤。
+
+## 0.7.17（2026-12-09，09:58 已在 Snowdon 8974 實機驗證，見 verify_0.7.17.md；覆寫只改色／不可見、過濾器停用、Coarse 在 0.7.18 修）
+
+網頁第二十、二十一輪審查：停車層 P0 的 Walls 少 17.1%，未命中線 96.8% 是 < 1 ft 的兩點 projection 線（Foundation 24" 86%、Core Concrete 約 10%）。L3 Walls 缺口（Solar Wall、Core 12"）**未解釋**（Solar Wall 短線只 6.5 ft，不是 L3 Walls 缺口主因；0.7.17 曾推論「同樣」，實機不支持）。P0 離線證據顯示這批短線就是**材料切面填充圖樣（Concrete，FillPatternElement 21874）的虛線段**，網頁沒有圖樣定義所以畫不出來。規格 `docs/schema.md` §36，步驟 `docs/verify_0.7.17.md`。
 
 - **新指令 `export_cut_patterns`（唯讀）**：對指定視圖列出被剖切元件（`export_view_2d` 中有 `cls＝cut` 線的元件）逐層的材料與材料切面前景／背景圖樣、元件／過濾器／類別覆寫（含 `visible` 旗標）、解析後的圖樣來源（元件覆寫＞過濾器＞類別＞材料，推定）、堆疊牆成員；被引用的 FillPattern 線族定義（angle、origin、shift、offset、segments，`target＝Drafting|Model`）另附**已換成模型英呎**的 `spacingModelFt／shiftModelFt／segmentsModelFt` 與 `alignment`（Drafting 跟視圖、Model 跟模型座標）。查不到的值寫 `null`（Drafting 圖樣原點在視圖 uv 的位置、Move Pattern 位移）。可選 `elementIds`、`maxElements`、`outPath`。
 - **離線推估（P0／L3 `export_plan.json`，1:96）**：Concrete 13 組 FillGrid 的角度全部對得上短線方向（P0 5420／5438＝99.7%）；實測垂直間距／預期（|offset|×96）＝1.000～1.004（例 50° 組 1.8896／1.8874 ft）；dash 長與 segments 第一段×96 逐組相同；相位集中度 R＝1.000、偏差 ≤ 0.002 ft（Drafting 圖樣原點＝視圖 uv 原點，所有元件共用）。重建後逐線核對：P0 5420／5446（99.52%）、L3 763／875（87.20%；Concrete 709／725＝97.79%，其餘圖樣的短線多半不是圖樣線）。

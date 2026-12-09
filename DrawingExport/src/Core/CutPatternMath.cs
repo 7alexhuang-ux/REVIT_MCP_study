@@ -15,23 +15,83 @@ namespace RevitDrawingExport.Core
         public string Color;
         /// <summary>OverrideGraphicSettings.IsCutForeground／BackgroundPatternVisible；null＝來源沒有這個旗標（材料、型別）。</summary>
         public bool? Visible;
-        /// <summary>來源：elementOverride／filterOverride／categoryOverride／materialCut。</summary>
+        /// <summary>來源：elementOverride／filterOverride／categoryOverride／materialCut／typeCoarseScaleFill。</summary>
         public string Source;
+        /// <summary>0.7.18：顏色的來源（可能與圖樣來源不同：覆寫只改色、圖樣沿用材料）。</summary>
+        public string ColorSource;
+        /// <summary>0.7.18：解析結果被覆寫設成「切面圖樣不可見」（Is*PatternVisible＝false）。</summary>
+        public bool Hidden;
 
         public bool IsSet { get { return Pattern >= 0; } }
+        /// <summary>0.7.18：這個來源有說任何事（指定圖樣、設不可見、或只改顏色）。</summary>
+        public bool HasInfo { get { return Pattern >= 0 || Visible == false || Color != null; } }
     }
 
     public static class CutPatternMath
     {
-        /// <summary>Revit 切面圖樣的優先序（推定，官方文件沒有逐層說明）：元件覆寫＞過濾器覆寫（依視圖過濾器順序，先出現者勝）＞類別覆寫＞材料。回傳 null＝沒有任何來源指定圖樣。</summary>
+        /// <summary>
+        /// Revit 切面圖樣的優先序（推定，官方文件沒有逐層說明）：元件覆寫＞過濾器覆寫（依視圖過濾器順序，先出現者勝）＞類別覆寫＞材料（或 Coarse 時的型別粗略填充）。
+        /// 0.7.18 起三個欄位各自取第一個有說話的來源：圖樣（IsSet）、顏色（Color≠null，沒有就退回材料顏色）、可見性（Visible＝false＝不顯示）。
+        /// 因此「覆寫只改顏色」＝沿用材料圖樣＋覆寫顏色；「覆寫設不可見」＝回傳 Hidden＝true（圖樣 id 仍保留供參考）。
+        /// 回傳 null＝沒有任何來源指定圖樣、也沒有被設成不可見。
+        /// </summary>
         public static CutSlot ResolveSlot(CutSlot element, IList<CutSlot> filters, CutSlot category, CutSlot material)
         {
-            if (element != null && element.IsSet) return element;
+            var chain = new List<CutSlot>();
+            if (element != null) chain.Add(element);
+            if (filters != null) foreach (var f in filters) if (f != null) chain.Add(f);
+            if (category != null) chain.Add(category);
+
+            CutSlot patSrc = null;
+            foreach (var s in chain) if (s.IsSet) { patSrc = s; break; }
+            if (patSrc == null && material != null && material.IsSet) patSrc = material;
+
+            CutSlot hidSrc = null;
+            foreach (var s in chain) if (s.Visible == false) { hidSrc = s; break; }
+
+            if (patSrc == null && hidSrc == null) return null;
+
+            var r = new CutSlot();
+            if (patSrc != null) { r.Pattern = patSrc.Pattern; r.Source = patSrc.Source; }
+            else r.Source = hidSrc.Source;
+            CutSlot colSrc = null;
+            foreach (var s in chain) if (s.Color != null) { colSrc = s; break; }
+            if (colSrc == null && material != null && material.Color != null) colSrc = material;
+            if (colSrc != null) { r.Color = colSrc.Color; r.ColorSource = colSrc.Source; }
+            if (hidSrc != null) { r.Hidden = true; r.Visible = false; }
+            return r;
+        }
+
+        /// <summary>
+        /// 0.7.18：有效詳細程度（推定）：元件覆寫＞過濾器覆寫（先出現者勝）＞類別覆寫＞視圖。各來源給 OverrideGraphicSettings.DetailLevel 的字串，
+        /// "Undefined"／null／空字串＝沒指定。回傳 (level, source)。
+        /// </summary>
+        public static string EffectiveDetailLevel(string element, IList<string> filters, string category, string view, out string source)
+        {
+            if (Specified(element)) { source = "elementOverride"; return element; }
             if (filters != null)
-                foreach (var f in filters) if (f != null && f.IsSet) return f;
-            if (category != null && category.IsSet) return category;
-            if (material != null && material.IsSet) return material;
-            return null;
+                foreach (var f in filters) if (Specified(f)) { source = "filterOverride"; return f; }
+            if (Specified(category)) { source = "categoryOverride"; return category; }
+            source = "view";
+            return view;
+        }
+
+        private static bool Specified(string s)
+        {
+            return !string.IsNullOrEmpty(s) && !string.Equals(s, "Undefined", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Coarse 時牆／樓板等型別用「Coarse Scale Fill Pattern」取代材料切面圖樣（推定）。</summary>
+        public static bool IsCoarse(string level)
+        {
+            return string.Equals(level, "Coarse", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Revit 型別參數的顏色整數（R＋G×256＋B×65536）→ "#rrggbb"；負值或超出 24 位元回 null。</summary>
+        public static string ColorFromRevitInt(int v)
+        {
+            if (v < 0 || v > 0xFFFFFF) return null;
+            return "#" + (v & 0xFF).ToString("x2") + ((v >> 8) & 0xFF).ToString("x2") + ((v >> 16) & 0xFF).ToString("x2");
         }
 
         /// <summary>圖樣目標：Drafting 的長度單位是「紙面英呎」，換成模型英呎要乘視圖比例；Model 已是模型英呎。比例無效（≤0）當 1。</summary>
