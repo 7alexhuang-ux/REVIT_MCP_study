@@ -22,7 +22,8 @@ namespace DrawingExport.Tests
             Assert.IsNotNull(r);
             Assert.IsTrue(r.Hidden);
             Assert.AreEqual(21874, r.Pattern, "圖樣 id 保留材料的，供參考");
-            Assert.AreEqual("materialCut", r.Source);
+            Assert.AreEqual("elementOverride", r.Source, "0.7.20：hidden 時 Source＝關掉圖樣的覆寫");
+            Assert.AreEqual("materialCut", r.PatternSource, "0.7.20：保留的圖樣 id 的來源");
             Assert.AreEqual(false, r.Visible);
         }
 

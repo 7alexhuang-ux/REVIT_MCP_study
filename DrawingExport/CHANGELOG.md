@@ -2,7 +2,19 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
-## 0.7.19（2026-12-09，未部署、未實機驗證）
+## 0.7.20（2026-12-09，未部署、未實機驗證）
+
+0.7.19 實機（10:44，8974）剖面／立面／詳圖命中率低（A301 35.84%、A201 59.93%、詳圖 1460399 51.84%），圖樣 748／1121「None」全 0%。離線分析（`docs/research_cut_patterns_sections.md`）：**不是圖樣定義或對齊錯**，是外掛查不到連結圖樣、檢查腳本只試第一組同角度 FillGrid、以及短 projection 線裡有不是切面圖樣的線。規格 `docs/schema.md` §39，步驟 `docs/verify_0.7.20.md`。
+
+- **連結文件的圖樣（`CutPatternExporter`）**：748（Concrete）、1121（Steel）是連結模型 `Snowdon Towers Sample Structural` 的圖樣 id，0.7.19 用主文件查 `FillPatternElement` 找不到（`name＝null`、無 `grids`），該圖樣的短線全判成方向不符。改成逐圖樣記錄來源文件、從連結文件讀；連結圖樣的 `patterns` key＝`L<連結實例id>:<圖樣id>`，`resolved`／`materialCut`／`coarseScaleFill` 帶 `patternKey`（`CutPatternMath.PatternKey`）。主文件元件輸出不變。**Revit API 層未驗證。**
+- **`check_cut_patterns.py`**：①同角度多組 FillGrid（Earth 0°×3／90°×3、Steel 45°×2）逐一試，不再只試第一組；②舊 `cut.json` 的連結圖樣用 `export_view_2d` 的 `fillPatterns` 補定義、新輸出用 `patternKey`；③**沒命中、且（不在元件切面範圍內或線寬異於命中線）的短線單獨計數、不進命中率**（`--no-region-filter` 還原 0.7.19 算法；命中的線不論位置都算命中）；④groups 空時只有立面／`cutElements＝0` 才「不適用」，其他視圖未通過（0.7.19 審查建議）。
+- **A301 Concrete 方向不符 1095 條（619623 一個元件佔 1,079）**：牆與視線夾 7.5°（切口寬 2.0172 ft／牆厚 2.0 ft），線角度 94.3°／85.7°／0° 與 Sand（材料表面圖樣）0°／60°／120° 經斜面壓縮（tanθ／sin7.5°）的預測完全吻合＝**斜視牆面上的表面圖樣，不是切面填充**。
+- **A201 Sand／Earth**：Toposolid Grassland 的 Earth（0°×3、90°×3）同角度多組格；另 63 條 2.2°、線寬 0.0004167 ft（圖樣線 0.00025 ft）是地形層交界輪廓，14 條 90°×0.115 ft 是切邊延伸碎線（殘餘）。
+- **離線重跑（`cp0719`）**：P0 5420／5420＝100.00%（0.7.19：99.76%）、L3 722／746＝96.78%（93.64%）、A301 926／937＝98.83%（35.84%）、A201 1124／1138＝98.77%（59.93%）、詳圖 1460399 504／504＝100.00%（51.84%）、詳圖 2354138 197／198＝99.49%（99.49%）。`--no-region-filter`（只修圖樣補定義＋多組 FillGrid）：A301 45.77%、A201 93.43%、1460399 97.49%；`cp0718` 平面加 `--no-region-filter` 與 0.7.18／0.7.19 逐位相同（P0 99.76%、L3 93.64%）。排除條數（A301 1,086、A201 65、L3 25、P0 13、1460399 13）一律列在報表。
+- **0.7.19 審查小修**：`ResolveSlot` 在「只設不可見」時 `source`＝關掉圖樣的覆寫（0.7.19 給了圖樣的來源，與 `warnings` 說明相反），圖樣 id 的來源另放 `patternSource`；`verify_0.7.19.md` 實測欄照抄 10:44 實機 log。
+- 版本 0.7.20；單元測試 177→184 項（新增 `Release0720Tests` 7 項；改 3 個既有斷言的 `Source`）；`check_cut_patterns.py --selftest` 24→34 項；R24 建置 0 錯誤；`run_cut_patterns.ps1` 只收 0.7.20、預設輸出 `cp0720`；未部署、未呼叫外掛、未操作 Revit。
+
+## 0.7.19（2026-12-09，10:44 已在 Snowdon 8974 實機驗證，見 verify_0.7.19.md：平面不變 P0 99.76%／L3 93.64%；A301 35.84%、A201 59.93%、詳圖 1460399 51.84%／2354138 99.49%，缺口原因在 0.7.20 查明）
 
 要求平面、剖面、立面、詳圖的切面填充都與 Revit 圖紙一致；0.7.18 只在平面（P0、L3）實機驗過。規格 `docs/schema.md` §38，步驟 `docs/verify_0.7.19.md`。
 

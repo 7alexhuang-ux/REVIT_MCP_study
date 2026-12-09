@@ -1,9 +1,9 @@
-# run_cut_patterns.ps1 - 0.7.19 export_cut_patterns runner against the RevitDrawingExport service.
+# run_cut_patterns.ps1 - 0.7.20 export_cut_patterns runner against the RevitDrawingExport service.
 # ASCII only on purpose (Windows PowerShell 5.1 and pwsh 7). Paths inside JSON bodies use forward slashes.
 #
-# Needs: Revit running with add-in 0.7.19 deployed, Snowdon project open.
+# Needs: Revit running with add-in 0.7.20 deployed, Snowdon project open.
 # Usage:
-#   pwsh -NoProfile -File DrawingExport\tools\run_cut_patterns.ps1 -Views "1350555;1350675" -OutDir C:/Temp/drawing2d/cp0719 -Port 8974
+#   pwsh -NoProfile -File DrawingExport\tools\run_cut_patterns.ps1 -Views "1350555;1350675" -OutDir C:/Temp/drawing2d/cp0720 -Port 8974
 #   -Views is a ';' or ',' separated list of view ids (default: 1350555 = P0 Parking, 1350675 = L3).  -DryRun prints the request bodies only.
 #   The Snowdon verification instance runs with REVIT_DRAWING_EXPORT_PORT=8974: pass -Port 8974. 8973 is another Revit instance - do not send commands to it.
 # What it does, per view <v> (output files in OutDir):
@@ -14,7 +14,7 @@
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [string]$Views = "1350555;1350675",
-    [string]$OutDir = "C:/Temp/drawing2d/cp0719",
+    [string]$OutDir = "C:/Temp/drawing2d/cp0720",
     [int]$Port = 0,
     [double]$MinHit = 0.95,
     [Alias("GatePatterns")][string]$GatePattern = "Concrete",
@@ -56,7 +56,7 @@ if (-not $DryRun) {
     & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile" -o $pingResp
     $ping = Read-Utf8Json $pingResp
     Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
-    if ($ping.Data.version -notin @("0.7.19")) { throw "service version is not 0.7.19 (deploy failed?)" }
+    if ($ping.Data.version -notin @("0.7.20")) { throw "service version is not 0.7.20 (deploy failed?)" }
 }
 
 $ids = @($Views -split "[;,]" | ForEach-Object { $_.Trim() } | Where-Object { $_ } | ForEach-Object { [long]$_ })

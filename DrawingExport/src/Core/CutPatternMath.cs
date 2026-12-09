@@ -21,6 +21,8 @@ namespace RevitDrawingExport.Core
         public string ColorSource;
         /// <summary>0.7.18：解析結果被覆寫設成「切面圖樣不可見」（Is*PatternVisible＝false）。</summary>
         public bool Hidden;
+        /// <summary>0.7.20：Hidden 時 Source 是「關掉它的覆寫」，圖樣 id 另有來源（材料／型別粗略填充／較低優先序覆寫）記在這裡；沒有 Hidden 或沒有圖樣時為 null。</summary>
+        public string PatternSource;
 
         public bool IsSet { get { return Pattern >= 0; } }
         /// <summary>0.7.18：這個來源有說任何事（指定圖樣、設不可見、或只改顏色）。</summary>
@@ -63,12 +65,30 @@ namespace RevitDrawingExport.Core
             var r = new CutSlot();
             if (patSrc != null) { r.Pattern = patSrc.Pattern; r.Source = patSrc.Source; }
             else r.Source = top.Source;
+            // 0.7.20（0.7.19 審查小修）：只設不可見（沒指定圖樣）的覆寫關掉圖樣時，Source 要是「關掉它的覆寫」（與輸出 warnings 的說明一致），
+            // 被保留的圖樣 id 的來源另放 PatternSource；0.7.19 在這種情況下 Source 給了圖樣來源（材料），與說明相反。
+            if (hidden && top != null)
+            {
+                r.PatternSource = patSrc != null ? patSrc.Source : null;
+                r.Source = top.Source;
+            }
             CutSlot colSrc = null;
             foreach (var s in chain) if (s.Color != null) { colSrc = s; break; }
             if (colSrc == null && material != null && material.Color != null) colSrc = material;
             if (colSrc != null) { r.Color = colSrc.Color; r.ColorSource = colSrc.Source; }
             if (hidden) { r.Hidden = true; r.Visible = false; }
             return r;
+        }
+
+        /// <summary>
+        /// 0.7.20：patterns 字典的 key。主文件的圖樣＝圖樣 id；連結文件的圖樣 id 屬於連結文件、可能與主文件同號，
+        /// 用「L&lt;連結實例id&gt;:&lt;圖樣id&gt;」區分。linkInstanceId ＜ 0 表示主文件。
+        /// </summary>
+        public static string PatternKey(long patternId, long linkInstanceId)
+        {
+            return linkInstanceId < 0
+                ? patternId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : "L" + linkInstanceId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + patternId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         /// <summary>

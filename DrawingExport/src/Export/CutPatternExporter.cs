@@ -82,7 +82,7 @@ namespace RevitDrawingExport.Export
             bool viewCoarse = CutPatternMath.IsCoarse(viewDetail);
             int coarseResolved = 0;
             var catCache = new Dictionary<long, CatOv>();
-            var patternIds = new HashSet<long>();
+            var patternIds = new Dictionary<string, PatRef>();
             var matCache = new Dictionary<long, JObject>();
 
             var linkDocs = new Dictionary<long, Document>();
@@ -183,7 +183,7 @@ namespace RevitDrawingExport.Export
 
                 // ---- 複合結構逐層 ----
                 var parts = new JArray();
-                try { BuildParts(edoc, e, parts, coarse, elFg, elBg, flFg, flBg, catFg, catBg, patternIds, matCache, warnings); }
+                try { BuildParts(edoc, host ? -1L : er.LinkInstanceId, e, parts, coarse, elFg, elBg, flFg, flBg, catFg, catBg, patternIds, matCache, warnings); }
                 catch (Exception ex) { warnings.Add("逐層讀取失敗 " + er.Id + "：" + ex.GetType().Name + " " + ex.Message); }
                 o["parts"] = parts;
                 if (coarse && parts.Any(pt => (bool?)pt["coarseScaleFill"]?["usedForResolve"] == true)) coarseResolved++;
@@ -204,14 +204,19 @@ namespace RevitDrawingExport.Export
             }
 
             // ---- 被引用的圖樣定義 ----
+            // 0.7.20：連結模型元件的圖樣 id 屬於「連結文件」，用主文件的 id 查會找不到（0.7.19 實機：Structural 連結的 748／1121 全是 name＝null、沒有 grids，
+            // 該圖樣的短線全判成方向不符）；改成逐圖樣記錄來源文件，連結的用「L<連結實例id>:<圖樣id>」當 key（不與主文件同 id 的圖樣混用），並寫 linkInstanceId／patternId
             var pats = new JObject();
-            foreach (long pid in patternIds.OrderBy(x => x))
+            foreach (var pr in patternIds.Values.OrderBy(x => x.LinkId).ThenBy(x => x.Pid))
             {
+                string pkey = PatKey(pr.Pid, pr.LinkId);
+                long pid = pr.Pid;
                 var po = new JObject { ["id"] = pid };
+                if (pr.LinkId >= 0) { po["linkInstanceId"] = pr.LinkId; po["key"] = pkey; po["docTitle"] = pr.Doc != null ? pr.Doc.Title : null; }
                 try
                 {
-                    var fpe = doc.GetElement(new ElementId(pid)) as FillPatternElement;
-                    if (fpe == null) { po["name"] = null; po["error"] = "找不到 FillPatternElement"; pats[pid.ToString(CultureInfo.InvariantCulture)] = po; continue; }
+                    var fpe = pr.Doc != null ? pr.Doc.GetElement(new ElementId(pid)) as FillPatternElement : null;
+                    if (fpe == null) { po["name"] = null; po["error"] = "找不到 FillPatternElement" + (pr.LinkId >= 0 ? "（連結文件）" : ""); pats[pkey] = po; continue; }
                     var fp = fpe.GetFillPattern();
                     string tgt = fp.Target.ToString();
                     po["name"] = fp.Name; po["target"] = tgt; po["solid"] = fp.IsSolidFill;
@@ -254,8 +259,8 @@ namespace RevitDrawingExport.Export
                         }
                     po["grids"] = grids;
                 }
-                catch (Exception ex) { po["error"] = ex.GetType().Name + " " + ex.Message; warnings.Add("圖樣 " + pid + " 讀取失敗：" + ex.Message); }
-                pats[pid.ToString(CultureInfo.InvariantCulture)] = po;
+                catch (Exception ex) { po["error"] = ex.GetType().Name + " " + ex.Message; warnings.Add("圖樣 " + pkey + " 讀取失敗：" + ex.Message); }
+                pats[pkey] = po;
             }
 
             warnings.AddRange(data.Stats.Warnings.Where(w => w.StartsWith("uid") || w.StartsWith("export", StringComparison.OrdinalIgnoreCase)));
@@ -263,6 +268,7 @@ namespace RevitDrawingExport.Export
             warnings.Add("複合結構：元件／類別／過濾器的切面圖樣覆寫套用到整個元件（所有層），resolved 對每一層都先看覆寫；這一點同樣是推定。");
             warnings.Add("0.7.18：覆寫沒有 patternId 但 IsCutForeground／BackgroundPatternVisible＝false 時，該覆寫記成 patternId＝null、visible＝false；resolved 標 hidden＝true（來源 source 為關掉它的覆寫，圖樣 id 仍保留材料的）。只改顏色的覆寫＝沿用材料圖樣、color 用覆寫（colorSource 標明來源）。三個欄位（圖樣、顏色、可見性）各取優先序最高、有說話的來源，屬推定。");
             warnings.Add("0.7.18：過濾器覆寫只算 GetIsFilterEnabled＝true 且 GetFilterVisibility＝true 的過濾器（view.filters 列出全部與判斷）。");
+            warnings.Add("0.7.20：連結模型元件的圖樣（resolved.fg／bg 帶 patternKey）從「連結文件」讀定義，patterns 的 key 是 L<連結實例id>:<圖樣id>；主文件元件的 key 仍是圖樣 id。連結元件的覆寫未處理（見 overridesNote），圖樣只可能來自材料或型別粗略填充。");
             warnings.Add("0.7.18：詳細程度（元件覆寫＞過濾器＞類別＞視圖，推定）為 Coarse 時，有 Coarse Scale Fill Pattern 參數的型別改用該型別參數（前景，無背景）當底層來源，不看材料切面圖樣；參數沒設圖樣＝resolved.fg 為 null；沒有這組參數的型別（族群、柱…）仍用材料。Medium／Fine 一律用材料。此對應為推定，待實機以 Coarse 視圖核對。");
 
             var vf = data.View;
@@ -302,9 +308,9 @@ namespace RevitDrawingExport.Export
 
         // ---------------- 逐層 ----------------
 
-        private static void BuildParts(Document edoc, Element e, JArray parts, bool coarse,
+        private static void BuildParts(Document edoc, long linkId, Element e, JArray parts, bool coarse,
             CutSlot elFg, CutSlot elBg, List<CutSlot> flFg, List<CutSlot> flBg, CutSlot catFg, CutSlot catBg,
-            HashSet<long> patternIds, Dictionary<long, JObject> matCache, List<string> warnings)
+            Dictionary<string, PatRef> patternIds, Dictionary<long, JObject> matCache, List<string> warnings)
         {
             var wall = e as Wall;
             if (wall != null)
@@ -317,17 +323,17 @@ namespace RevitDrawingExport.Export
                     {
                         var mw = edoc.GetElement(mid) as Wall;
                         if (mw == null) continue;
-                        parts.Add(PartOf(edoc, mw, "stackedMember", coarse, elFg, elBg, flFg, flBg, catFg, catBg, patternIds, matCache, warnings));
+                        parts.Add(PartOf(edoc, linkId, mw, "stackedMember", coarse, elFg, elBg, flFg, flBg, catFg, catBg, patternIds, matCache, warnings));
                     }
                     if (parts.Count > 0) return;
                 }
             }
-            parts.Add(PartOf(edoc, e, "self", coarse, elFg, elBg, flFg, flBg, catFg, catBg, patternIds, matCache, warnings));
+            parts.Add(PartOf(edoc, linkId, e, "self", coarse, elFg, elBg, flFg, flBg, catFg, catBg, patternIds, matCache, warnings));
         }
 
-        private static JObject PartOf(Document edoc, Element e, string role, bool coarse,
+        private static JObject PartOf(Document edoc, long linkId, Element e, string role, bool coarse,
             CutSlot elFg, CutSlot elBg, List<CutSlot> flFg, List<CutSlot> flBg, CutSlot catFg, CutSlot catBg,
-            HashSet<long> patternIds, Dictionary<long, JObject> matCache, List<string> warnings)
+            Dictionary<string, PatRef> patternIds, Dictionary<long, JObject> matCache, List<string> warnings)
         {
             var part = new JObject { ["role"] = role, ["id"] = e.Id.Value };
             var type = edoc.GetElement(e.GetTypeId()) as ElementType;
@@ -343,7 +349,7 @@ namespace RevitDrawingExport.Export
                     coarseUsed = coarse;
                     part["coarseScaleFill"] = new JObject
                     {
-                        ["hasParameter"] = true, ["patternId"] = coarseSlot != null ? (JToken)coarseSlot.Pattern : JValue.CreateNull(), ["color"] = cinfo.Color,
+                        ["hasParameter"] = true, ["patternId"] = coarseSlot != null ? (JToken)coarseSlot.Pattern : JValue.CreateNull(), ["patternKey"] = coarseSlot != null && linkId >= 0 ? (JToken)CutPatternMath.PatternKey(coarseSlot.Pattern, linkId) : JValue.CreateNull(), ["color"] = cinfo.Color,
                         ["usedForResolve"] = coarse,
                         ["note"] = coarse ? "元件有效詳細程度＝Coarse：resolved 的前景改用此型別粗略填充，背景無（推定）" : "元件詳細程度不是 Coarse，resolved 仍用材料切面圖樣；此欄只供參考",
                     };
@@ -360,7 +366,7 @@ namespace RevitDrawingExport.Export
                 int i = 0;
                 foreach (var ly in cs.GetLayers())
                 {
-                    layers.Add(LayerJson(edoc, i++, ly.Function.ToString(), ly.Width, ly.MaterialId, coarseSlot, coarseUsed, elFg, elBg, flFg, flBg, catFg, catBg, patternIds, matCache));
+                    layers.Add(LayerJson(edoc, linkId, i++, ly.Function.ToString(), ly.Width, ly.MaterialId, coarseSlot, coarseUsed, elFg, elBg, flFg, flBg, catFg, catBg, patternIds, matCache));
                 }
             }
             else
@@ -373,7 +379,7 @@ namespace RevitDrawingExport.Export
                     foreach (var mid in e.GetMaterialIds(false))
                     {
                         if (i >= 12) break;
-                        layers.Add(LayerJson(edoc, i++, null, double.NaN, mid, coarseSlot, coarseUsed, elFg, elBg, flFg, flBg, catFg, catBg, patternIds, matCache));
+                        layers.Add(LayerJson(edoc, linkId, i++, null, double.NaN, mid, coarseSlot, coarseUsed, elFg, elBg, flFg, flBg, catFg, catBg, patternIds, matCache));
                     }
                 }
                 catch (Exception ex) { warnings.Add("材料清單讀取失敗 " + e.Id.Value + "：" + ex.Message); }
@@ -382,9 +388,9 @@ namespace RevitDrawingExport.Export
             return part;
         }
 
-        private static JObject LayerJson(Document edoc, int index, string function, double widthFt, ElementId matId, CutSlot coarseSlot, bool coarseUsed,
+        private static JObject LayerJson(Document edoc, long linkId, int index, string function, double widthFt, ElementId matId, CutSlot coarseSlot, bool coarseUsed,
             CutSlot elFg, CutSlot elBg, List<CutSlot> flFg, List<CutSlot> flBg, CutSlot catFg, CutSlot catBg,
-            HashSet<long> patternIds, Dictionary<long, JObject> matCache)
+            Dictionary<string, PatRef> patternIds, Dictionary<long, JObject> matCache)
         {
             var o = new JObject { ["index"] = index, ["function"] = function };
             if (!double.IsNaN(widthFt)) { o["widthFt"] = Math.Round(widthFt, 6); o["widthMm"] = Math.Round(widthFt * 304.8, 2); }
@@ -401,24 +407,38 @@ namespace RevitDrawingExport.Export
                     o["materialName"] = mat.Name;
                     mFg = MatSlot(mat.CutForegroundPatternId, mat.CutForegroundPatternColor);
                     mBg = MatSlot(mat.CutBackgroundPatternId, mat.CutBackgroundPatternColor);
-                    o["materialCut"] = new JObject { ["fg"] = SlotJson(mFg), ["bg"] = SlotJson(mBg), ["materialColor"] = Hex(mat.Color) };
+                    o["materialCut"] = new JObject { ["fg"] = SlotJson(mFg, linkId), ["bg"] = SlotJson(mBg, linkId), ["materialColor"] = Hex(mat.Color) };
                 }
             }
             if (coarseUsed) { rFg = coarseSlot; rBg = null; o["resolvedFrom"] = "typeCoarseScaleFill"; }
             else { rFg = mFg; rBg = mBg; o["resolvedFrom"] = "materialCut"; }
             var rf = CutPatternMath.ResolveSlot(elFg, flFg, catFg, rFg);
             var rb = CutPatternMath.ResolveSlot(elBg, flBg, catBg, rBg);
-            o["resolved"] = new JObject { ["fg"] = SlotJson(rf), ["bg"] = SlotJson(rb) };
-            if (rf != null && rf.IsSet) patternIds.Add(rf.Pattern);
-            if (rb != null && rb.IsSet) patternIds.Add(rb.Pattern);
-            if (mFg != null) patternIds.Add(mFg.Pattern);
-            if (mBg != null) patternIds.Add(mBg.Pattern);
+            o["resolved"] = new JObject { ["fg"] = SlotJson(rf, linkId), ["bg"] = SlotJson(rb, linkId) };
+            if (rf != null && rf.IsSet) AddPat(patternIds, rf.Pattern, edoc, linkId);
+            if (rb != null && rb.IsSet) AddPat(patternIds, rb.Pattern, edoc, linkId);
+            if (mFg != null && mFg.IsSet) AddPat(patternIds, mFg.Pattern, edoc, linkId);
+            if (mBg != null && mBg.IsSet) AddPat(patternIds, mBg.Pattern, edoc, linkId);
             return o;
         }
 
         // ---------------- 小工具 ----------------
 
         private sealed class CatOv { public CutSlot Fg, Bg; public string Det; }
+
+        /// <summary>被引用的圖樣：來源文件（主文件或連結文件）與圖樣 id。LinkId＜0＝主文件。</summary>
+        private sealed class PatRef { public Document Doc; public long Pid; public long LinkId; }
+
+        private static string PatKey(long pid, long linkId)
+        {
+            return CutPatternMath.PatternKey(pid, linkId);
+        }
+
+        private static void AddPat(Dictionary<string, PatRef> d, long pid, Document doc, long linkId)
+        {
+            string k = PatKey(pid, linkId);
+            if (!d.ContainsKey(k)) d[k] = new PatRef { Doc = doc, Pid = pid, LinkId = linkId };
+        }
 
         private sealed class CoarseRec { public CutSlot Slot; public string Color; }
 
@@ -470,10 +490,13 @@ namespace RevitDrawingExport.Export
             return s;
         }
 
-        private static JObject SlotJson(CutSlot s)
+        private static JObject SlotJson(CutSlot s, long linkId)
         {
             if (s == null) return null;
             var o = new JObject { ["patternId"] = s.IsSet ? (JToken)s.Pattern : JValue.CreateNull(), ["color"] = s.Color, ["source"] = s.Source };
+            // 0.7.20：連結文件的圖樣另給 patternKey（patterns 的 key）；主文件元件沒有此欄，key 就是 patternId
+            if (s.IsSet && linkId >= 0) o["patternKey"] = PatKey(s.Pattern, linkId);
+            if (s.PatternSource != null) o["patternSource"] = s.PatternSource;
             if (s.ColorSource != null) o["colorSource"] = s.ColorSource;
             if (s.Visible.HasValue) o["visible"] = s.Visible.Value;
             if (s.Hidden) o["hidden"] = true;
@@ -482,7 +505,7 @@ namespace RevitDrawingExport.Export
 
         private static JObject OvJson(CutSlot fg, CutSlot bg)
         {
-            return new JObject { ["fg"] = SlotJson(fg), ["bg"] = SlotJson(bg) };
+            return new JObject { ["fg"] = SlotJson(fg, -1L), ["bg"] = SlotJson(bg, -1L) };
         }
 
         private static string Hex(Color c)

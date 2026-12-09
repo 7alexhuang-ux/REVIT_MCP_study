@@ -1458,3 +1458,39 @@ Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurv
 | Model 圖樣在剖面視圖的相位基準＝專案原點在視圖 uv 的投影 | 推定，未驗證 |
 | 剖面視圖內圖樣線的角度基準（u 軸＝`frame.right`） | 推定，未驗證 |
 | `resolved` 優先序（元件＞過濾器＞類別＞材料） | 推定（0.7.18 起），兩個平面視圖沒有覆寫可驗 |
+
+## 39. 0.7.20：連結文件圖樣、`resolved` 的 `patternSource`、`check_cut_patterns.py` 判讀修正（2026-12-09）
+
+起因：0.7.19 實機剖面／立面／詳圖命中率只有 36%～60%，名為「None」的圖樣 748／1121 全部 0%。離線分析（`docs/research_cut_patterns_sections.md`）：缺口主因是連結文件圖樣在主文件查不到（外掛）、同角度多組 FillGrid 只試第一組（檢查腳本）、以及短 projection 線裡有表面圖樣／輪廓細線（不是切面圖樣）。
+
+### 39.1 連結文件的圖樣（`export_cut_patterns`）
+
+- 連結模型元件（`cutElements[].host＝false`）的圖樣 id 屬於**連結文件**；0.7.19 以前一律用主文件查 `FillPatternElement`，找不到（`patterns[id].error＝找不到 FillPatternElement`、`name＝null`、無 `grids`）。0.7.20 逐圖樣記錄來源文件，從連結文件讀定義。
+- `patterns` 的 key：主文件的圖樣＝圖樣 id（不變）；連結文件的圖樣＝`L<連結實例id>:<圖樣id>`。連結圖樣的 `patterns[key]` 多 `linkInstanceId`、`key`、`docTitle`，`id` 仍是圖樣 id。
+- `cutElements[].parts[].layers[].resolved.fg／bg`、`materialCut.fg／bg` 若來自連結元件，除 `patternId`（數字，連結文件內的 id）外多 `patternKey`（＝`patterns` 的 key）；`parts[].coarseScaleFill` 同（`patternKey`，沒有連結或沒有圖樣為 `null`）。主文件元件**沒有** `patternKey`（key 就是 `patternId`）。
+- 連結元件的覆寫仍不處理（`overridesNote`），其圖樣只可能來自材料或型別粗略填充。
+- 新增 `warnings` 一條說明。
+
+### 39.2 `resolved` 的 `source`／`patternSource`（0.7.19 審查小修）
+
+`hidden＝true`（高優先序明示把切面圖樣設為不可見）時：`source`＝**關掉圖樣的覆寫**（0.7.19 給的是圖樣 id 的來源，與 `warnings`「來源 source 為關掉它的覆寫」的說明相反）；`patternSource`＝保留的圖樣 id 的來源（材料／型別粗略填充／較低優先序覆寫），沒有圖樣為省略。沒有 hidden 時 `patternSource` 不輸出。同一來源既指定圖樣又設不可見：兩者相同。
+
+### 39.3 `check_cut_patterns.py`（0.7.20）
+
+- **同角度多組 FillGrid**：`match_segment` 對所有角度符合的格逐一試（0.7.19 只試角度最接近的第一組；Earth 0°×3／90°×3、Steel 45°×2 的線被判垂直超差）。
+- **連結圖樣補定義**：讀 0.7.19 以前的 `cut.json`，`error`／無 `grids` 的圖樣用同視圖 `export_view_2d` 的 `fillPatterns` 補（標 `fromExport2d`）；新輸出用 `patternKey` 當候選圖樣鍵。
+- **非圖樣短線單獨計數**（預設；`--no-region-filter` 還原 0.7.19 算法）：短 projection 線若**沒命中**，且（不在元件 `cls＝cut` 線的外框／奇偶規則範圍內，或線寬與該元件命中線的眾數線寬差 >5%）→ 不進命中率，單獨列在「範圍外」欄與總計行。命中的線不論位置都算命中（接合牆的切面邊界常歸給相鄰元件，範圍判斷不可靠到能剔除命中）。
+- **`groups` 空時**：只有立面（`view.viewType＝Elevation`）或沒有被剖切元件（`cutElements＝0`）才回「不適用」（結束碼 0）；其他視圖有被剖切元件卻沒有可比對者＝「未通過」（結束碼 1），避免漏判 cut 時靜默通過（0.7.19 審查建議）。
+- `--selftest` 24 → 34 項。
+- 離線（`cp0719`／`cp0718`）：`--no-region-filter` 在平面逐位重現 0.7.19（P0 99.76%、L3 93.64%）；預設算法 P0 100.00%、L3 96.78%、A301 98.83%、A201 98.77%、詳圖 1460399 100.00%、2354138 99.49%（細節與排除條數見 `research_cut_patterns_sections.md` §5）。
+
+### 39.4 查不到／未驗證
+
+| 項目 | 狀態 |
+|---|---|
+| 外掛從連結文件讀圖樣、`patternKey`、`patterns[L…:…]`（Revit API 層） | 未驗證（`verify_0.7.20.md`，主線部署後；離線只驗了 `PatternKey` 與檢查腳本的補定義邏輯） |
+| 表面圖樣（斜視牆面上的 Sand）的輸出與對齊 | 不在 `export_cut_patterns` 範圍；角度用幾何推導驗證（85.7°／94.3°），相位未驗證 |
+| 剖面視圖的 Model 圖樣 | 本批 6 個視圖用到的圖樣全是 Drafting，未驗證 |
+| 多層元件各層的範圍 | 未輸出，只能「任一層命中算命中」 |
+| `export_view_2d` `fillPatterns` 以圖樣 id 當 key，主文件與連結文件同 id 異定義時先寫入者勝 | 未遇到（Snowdon 主文件沒有 748／1121）；未修 |
+| 輪廓細線（Slab 邊緣、Toposolid 切邊延伸）被當短 projection 線 | 殘餘約 1%（A201 14 條、A301 約 10 條），需要線型欄才能區分 |

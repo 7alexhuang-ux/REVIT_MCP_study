@@ -44,7 +44,8 @@ namespace DrawingExport.Tests
             var r = CutPatternMath.ResolveSlot(null, new List<CutSlot> { f1, f2 }, null, Mat(5));
             Assert.IsTrue(r.Hidden);
             Assert.AreEqual(7, r.Pattern, "圖樣 id 往更低優先序找，僅供參考");
-            Assert.AreEqual("filterOverride:b", r.Source);
+            Assert.AreEqual("filterOverride:a", r.Source, "0.7.20：hidden 時 Source＝關掉圖樣的覆寫");
+            Assert.AreEqual("filterOverride:b", r.PatternSource);
         }
 
         [Test]
@@ -54,7 +55,8 @@ namespace DrawingExport.Tests
             var r = CutPatternMath.ResolveSlot(null, null, cat, Mat(5));
             Assert.IsTrue(r.Hidden);
             Assert.AreEqual(5, r.Pattern);
-            Assert.AreEqual("materialCut", r.Source);
+            Assert.AreEqual("categoryOverride", r.Source, "0.7.20：hidden 時 Source＝關掉圖樣的覆寫");
+            Assert.AreEqual("materialCut", r.PatternSource);
         }
 
         [Test]
