@@ -2,6 +2,17 @@
 
 版本字串：`src/Server/Commands.cs` 的 `CommandRouter.Version`（`ping` 回傳）。根目錄 `CHANGELOG.md` 另有彙整條目。規格見 `docs/schema.md`。
 
+## 0.7.17（2026-12-09，未部署、未實機驗證）
+
+網頁第二十、二十一輪審查：停車層 P0 的 Walls 少 17.1%，未命中線 96.8% 是 < 1 ft 的兩點 projection 線（Foundation 24" 86%、Core Concrete 約 10%）；L3 的 Solar Wall、Core 12" 同樣。離線證據顯示這批短線就是**材料切面填充圖樣（Concrete，FillPatternElement 21874）的虛線段**，網頁沒有圖樣定義所以畫不出來。規格 `docs/schema.md` §36，步驟 `docs/verify_0.7.17.md`。
+
+- **新指令 `export_cut_patterns`（唯讀）**：對指定視圖列出被剖切元件（`export_view_2d` 中有 `cls＝cut` 線的元件）逐層的材料與材料切面前景／背景圖樣、元件／過濾器／類別覆寫（含 `visible` 旗標）、解析後的圖樣來源（元件覆寫＞過濾器＞類別＞材料，推定）、堆疊牆成員；被引用的 FillPattern 線族定義（angle、origin、shift、offset、segments，`target＝Drafting|Model`）另附**已換成模型英呎**的 `spacingModelFt／shiftModelFt／segmentsModelFt` 與 `alignment`（Drafting 跟視圖、Model 跟模型座標）。查不到的值寫 `null`（Drafting 圖樣原點在視圖 uv 的位置、Move Pattern 位移）。可選 `elementIds`、`maxElements`、`outPath`。
+- **離線推估（P0／L3 `export_plan.json`，1:96）**：Concrete 13 組 FillGrid 的角度全部對得上短線方向（P0 5420／5438＝99.7%）；實測垂直間距／預期（|offset|×96）＝1.000～1.004（例 50° 組 1.8896／1.8874 ft）；dash 長與 segments 第一段×96 逐組相同；相位集中度 R＝1.000、偏差 ≤ 0.002 ft（Drafting 圖樣原點＝視圖 uv 原點，所有元件共用）。重建後逐線核對：P0 5420／5446（99.52%）、L3 763／875（87.20%；Concrete 709／725＝97.79%，其餘圖樣的短線多半不是圖樣線）。
+- **新工具**：`tools/check_cut_patterns.py`（`--estimate` 離線推估間距／相位／dash 長、`--check <cut.json> <2d.json>` 以圖樣定義＋切面多邊形重建並逐線比對、`--check - <2d.json> --from-export` 離線預演、`--selftest` 7 項）；`tools/run_cut_patterns.ps1`（`-Views "1350555;1350675" -Port 8974`，每視圖：export_view_2d → export_cut_patterns → check → estimate；`-DryRun`）。
+- **0.7.16 審查小修**（`ViewExporter.ExportWithViewRangeOverride`）：`t.Commit()` 檢查 `TransactionStatus.Committed`、提交後讀回 View Range 與要求值核對通過才設 `Applied`；第一次 `ApplyViewRangeOffsets` 丟例外也走「脫離視圖樣板重套」。這兩處是 Revit API 層，單元測試蓋不到、L2 實機沒走到，**未實機驗證**。
+- **0.7.16 實機結果寫入** `verify_0.7.16.md`（08:40 L2：dm4 元件 +566／線 +495、dm8 +874／+1297，A～F 全 OK，RollBack 後等於 baseline）；並記下回應的 `viewRangeOverride` 是 PascalCase＋陣列（與 schema §35.1 不同，未改）。
+- 版本 0.7.17；`run_*.ps1` 版本檢查接受 0.7.17；單元測試 158 項（新增 `Release0717Tests` 7 項）；R24 建置 0 錯誤；`check_cut_patterns.py --selftest`、`run_cut_patterns.ps1 -DryRun` 通過。
+
 ## 0.7.16（2026-12-09，未部署、未實機驗證）
 
 網頁端要驗證「4 呎帶從 Bottom 量起」需要 Bottom ≠ View Depth 的平面（Snowdon 候選平面 Bottom 全都＝View Depth，07:59），外加 0.7.15 實機（07:36 P0）與審查的小項。規格 `docs/schema.md` §35，步驟 `docs/verify_0.7.16.md`（只有 `viewRangeOverride` 要實機）。

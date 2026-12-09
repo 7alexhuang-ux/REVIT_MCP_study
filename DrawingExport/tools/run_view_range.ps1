@@ -57,7 +57,7 @@ if (-not $DryRun) {
     & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile" -o $pingResp
     $ping = Read-Utf8Json $pingResp
     Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
-    if ($ping.Data.version -notin @("0.7.16")) { throw "service version is not 0.7.16 (deploy failed?)" }
+    if ($ping.Data.version -notin @("0.7.16","0.7.17")) { throw "service version is not 0.7.16 (deploy failed?)" }
 }
 
 $depths = @($DepthOffsetFts -split "[;,]" | ForEach-Object { $_.Trim() } | Where-Object { $_ } | ForEach-Object { [double]$_ })

@@ -1,0 +1,519 @@
+#!/usr/bin/env python3
+"""check_cut_patterns.py（0.7.17）
+
+網頁牆缺口主因疑似「材料切面填充圖樣（例：混凝土 Cut Pattern）」：Revit 把圖樣輸出成大量短 projection 線，網頁沒畫。
+本工具驗證 export_cut_patterns 的圖樣定義＋切面多邊形，能不能重建出 export_view_2d 裡那批短 projection 線。
+
+模式（都不碰 Revit）：
+
+  --estimate EXPORT_2D.json
+      離線推估（只要 export_view_2d 輸出）：對「被剖切元件的材料切面前景圖樣」，取該元件的短 projection 線
+      （長度 < --short-ft，預設 1 英呎），依方向配到圖樣的 FillGrid，再估計：
+        每組線的實際垂直間距（Rayleigh 峰值，取最大且 ≥ 0.9×峰值的候選）、對照預期 |offset|×比例（Drafting）；
+        線族相位（圖樣原點落在哪）與集中度 R（R 接近 1＝所有元件共用同一個圖樣原點，Drafting 圖樣跟視圖對齊）；
+        虛線段長（短線長度的 95 百分位對照預期 dash 長）。
+      供實機後與 export_cut_patterns 的 spacingModelFt／alignment 對照。
+
+  --check CUT_PATTERNS.json EXPORT_2D.json
+      export_cut_patterns 的輸出＋同視圖的 export_view_2d：對每個被剖切元件，用「解析後的前景圖樣」逐條檢查短 projection 線：
+        命中＝方向對得上某個 FillGrid（±--ang-tol 度）、垂直距離離最近的圖樣線 ≤ --tol 英呎、線段落在該線的虛線段（dash）內。
+      單層、切面邊界封閉的元件另算重建召回：切面多邊形（cls＝cut 的線，奇偶規則）內的圖樣 dash 有幾成在匯出圖面找得到。
+      --shift du,dv：假設圖樣原點相對視圖 uv 原點位移（英呎，模型單位），預設 0,0。
+
+  --from-export EXPORT_2D.json（搭配 --check 的第一個參數改填 -）
+      沒有 export_cut_patterns 輸出時，用 export_view_2d 內的 elements[].materials[].cut＋fillPatterns 合成一份等效輸入（離線預演）。
+
+  --selftest   合成資料驗證本工具自身的判斷邏輯（含「位移錯了命中率掉下來」的失敗案例）。
+
+用法：
+  python -I DrawingExport/tools/check_cut_patterns.py --estimate C:/Temp/drawing2d/p0/export_plan.json
+  python -I DrawingExport/tools/check_cut_patterns.py --check cut_patterns.json export_plan.json
+  python -I DrawingExport/tools/check_cut_patterns.py --check - export_plan.json --from-export
+  python -I DrawingExport/tools/check_cut_patterns.py --selftest
+
+結束碼：0＝完成（--check：命中率達 --min-hit 才 0）、1＝--check 命中率不足、2＝輸入不合格。
+"""
+import argparse
+import cmath
+import collections
+import json
+import math
+import sys
+
+
+def load(p):
+    with open(p, encoding="utf-8") as f:
+        return json.load(f)
+
+
+# ---------------------------------------------------------------- 圖樣幾何
+class Grid:
+    """FillGrid，已換成模型英呎（Drafting 乘比例）。n＝法向（d 逆時針轉 90°）。"""
+
+    def __init__(self, g, mul):
+        self.angle = float(g["angleDeg"])
+        th = math.radians(self.angle)
+        self.d = (math.cos(th), math.sin(th))
+        self.n = (-math.sin(th), math.cos(th))
+        o = g.get("origin")
+        if o is None:
+            o = [g.get("originU", 0.0), g.get("originV", 0.0)]
+        self.ox, self.oy = float(o[0]) * mul, float(o[1]) * mul
+        self.shift = float(g.get("shift", g.get("shiftFt", 0.0))) * mul
+        self.offset = float(g.get("offset", g.get("offsetFt", 0.0))) * mul
+        seg = g.get("segments", g.get("segmentsFt", [])) or []
+        self.seg = [abs(float(x)) * mul for x in seg]
+        self.period = sum(self.seg)
+        # 虛線段：偶數索引＝線段（dash）、奇數＝空白
+        self.dashes = []
+        c = 0.0
+        for i, s in enumerate(self.seg):
+            if i % 2 == 0:
+                self.dashes.append((c, c + s))
+            c += s
+        self.angle_line = self.angle % 180.0
+
+    def line_point(self, k, shift):
+        """第 k 條線的起點（含圖樣原點位移 shift＝(du,dv)）。"""
+        bx = self.ox + shift[0] + k * (self.shift * self.d[0] + self.offset * self.n[0])
+        by = self.oy + shift[1] + k * (self.shift * self.d[1] + self.offset * self.n[1])
+        return bx, by
+
+
+class Pattern:
+    def __init__(self, pid, rec, scale):
+        self.id = pid
+        self.name = rec.get("name")
+        self.target = rec.get("target")
+        self.solid = bool(rec.get("solid"))
+        mul = scale if self.target == "Drafting" else 1.0
+        self.mul = mul
+        self.grids = [] if self.solid else [Grid(g, mul) for g in rec.get("grids", [])]
+
+
+def angdiff(a, b):
+    d = abs(a - b) % 180.0
+    return min(d, 180.0 - d)
+
+
+def seg_list(p):
+    """折線 → 線段 [(x0,y0,x1,y1)]。"""
+    return [(p[i], p[i + 1], p[i + 2], p[i + 3]) for i in range(0, len(p) - 3, 2)]
+
+
+def match_segment(seg, pat, shift, tol, ang_tol):
+    """回傳 (gi, k, dash_key, resid, status)；status: ok／noangle／perp／dash。"""
+    x0, y0, x1, y1 = seg
+    ln = math.hypot(x1 - x0, y1 - y0)
+    if ln < 1e-9:
+        return None, None, None, None, "noangle"
+    a = math.degrees(math.atan2(y1 - y0, x1 - x0)) % 180.0
+    best = None
+    for gi, g in enumerate(pat.grids):
+        da = angdiff(a, g.angle_line)
+        if da <= ang_tol and (best is None or da < best[0]):
+            best = (da, gi)
+    if best is None:
+        return None, None, None, None, "noangle"
+    gi = best[1]
+    g = pat.grids[gi]
+    mx, my = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    bx, by = g.line_point(0, shift)
+    nm = (mx - bx) * g.n[0] + (my - by) * g.n[1]
+    if abs(g.offset) < 1e-9:
+        return gi, None, None, None, "perp"
+    k = int(round(nm / g.offset))
+    resid = nm - k * g.offset
+    if abs(resid) > tol:
+        return gi, k, None, resid, "perp"
+    px, py = g.line_point(k, shift)
+    ta = (x0 - px) * g.d[0] + (y0 - py) * g.d[1]
+    tb = (x1 - px) * g.d[0] + (y1 - py) * g.d[1]
+    lo, hi = min(ta, tb), max(ta, tb)
+    if not g.dashes or g.period <= 0:
+        return gi, k, (gi, k, 0, 0), resid, "ok"
+    m0 = math.floor(lo / g.period)
+    # 起點可能剛好在週期邊界（浮點誤差讓 floor 落到前一週期）：依序試 m0、m0+1、m0-1
+    for m in (m0, m0 + 1, m0 - 1):
+        u = lo - m * g.period
+        for ci, (c0, c1) in enumerate(g.dashes):
+            if c0 - tol <= u and u + (hi - lo) <= c1 + tol:
+                return gi, k, (gi, k, m, ci), resid, "ok"
+    return gi, k, None, resid, "dash"
+
+
+# ---------------------------------------------------------------- 取資料
+def element_lines(d):
+    by = collections.defaultdict(lambda: {"cut": [], "proj": []})
+    for l in d.get("lines", []):
+        e = l.get("e", -1)
+        if e < 0:
+            continue
+        if l.get("cls") == "cut":
+            by[e]["cut"].append(l["p"])
+        elif l.get("cls") == "projection":
+            by[e]["proj"].append(l["p"])
+    return by
+
+
+def poly_len(p):
+    return sum(math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) for i in range(0, len(p) - 3, 2))
+
+
+def synth_from_export(d):
+    """從 export_view_2d 的 elements[].materials[].cut＋覆寫＋fillPatterns 合成 export_cut_patterns 的等效輸入。"""
+    scale = d["view"]["scale"]
+    els = d["elements"]
+    by = element_lines(d)
+    out = []
+    for idx, ln in by.items():
+        if not ln["cut"]:
+            continue
+        e = els[idx]
+        fg = None
+        src = None
+        for key, nm in (("fillOverride", "elementOverride"), ("fill", "filledRegionType"), ("catFillOverride", "categoryOverride")):
+            s = e.get(key)
+            if s and s.get("fgPattern", -1) is not None and s.get("fgPattern", -1) >= 0:
+                fg, src = s["fgPattern"], nm
+                break
+        if fg is None:
+            for m in e.get("materials", []):
+                c = m.get("cut") or {}
+                if c.get("fgPattern", -1) is not None and c.get("fgPattern", -1) >= 0:
+                    fg, src = c["fgPattern"], "materialCut"
+                    break
+        out.append({"id": e["id"], "index": idx, "cat": e.get("cat"), "type": e.get("type"),
+                    "layers": max(1, len(e.get("materials", []))),
+                    "fg": fg, "source": src})
+    pats = {str(k): v for k, v in d.get("fillPatterns", {}).items()}
+    return scale, out, pats
+
+
+def from_cut_patterns(cp, d):
+    """export_cut_patterns 輸出 → 同上格式；用元件 id 對回 export_view_2d 的 elements 索引。"""
+    scale = cp["view"]["scale"]
+    idx_by_id = {e["id"]: e["i"] if "i" in e else i for i, e in enumerate(d["elements"])}
+    out = []
+    for ce in cp.get("cutElements", []):
+        if ce.get("error") or ce["id"] not in idx_by_id:
+            continue
+        fg, src = None, None
+        nlayers = 0
+        for part in ce.get("parts", []):
+            for ly in part.get("layers", []):
+                nlayers += 1
+                r = (ly.get("resolved") or {}).get("fg")
+                if r and fg is None:
+                    fg, src = r["patternId"], r["source"]
+        out.append({"id": ce["id"], "index": idx_by_id[ce["id"]], "cat": ce.get("cat"), "type": ce.get("type"),
+                    "layers": max(1, nlayers), "fg": fg, "source": src})
+    return scale, out, cp.get("patterns", {})
+
+
+# ---------------------------------------------------------------- 推估
+def rayleigh(ns, s):
+    z = sum(cmath.exp(2j * math.pi * n / s) for n in ns) / len(ns)
+    return abs(z), cmath.phase(z)
+
+
+def estimate_spacing(ns, expect):
+    """回傳 (spacing, R, 可信度說明)。"""
+    if len(ns) < 8:
+        return None, 0.0, "樣本太少（%d）" % len(ns)
+    rng = max(ns) - min(ns)
+    if rng < 2.5 * expect:
+        return None, 0.0, "n 範圍 %.2f ft 不到 2.5 個預期間距，無法分辨間距" % rng
+    sub = ns if len(ns) <= 300 else ns[:: len(ns) // 300]
+    cands = [0.3 + i * 0.005 for i in range(int((6.0 - 0.3) / 0.005) + 1)]
+    rs = [(s, rayleigh(sub, s)[0]) for s in cands]
+    rmax = max(r for _, r in rs)
+    best_s = max(s for s, r in rs if r >= 0.9 * rmax)
+    fine = [best_s + i * 0.0002 for i in range(-50, 51) if best_s + i * 0.0002 > 0.1]
+    fr = [(s, rayleigh(ns, s)[0]) for s in fine]
+    fmax = max(r for _, r in fr)
+    s_fin = max(s for s, r in fr if r >= 0.98 * fmax)
+    return s_fin, rayleigh(ns, s_fin)[0], ""
+
+
+def estimate(d, short_ft, ang_tol, out=print):
+    scale, els, pats = synth_from_export(d)
+    by = element_lines(d)
+    byp = collections.defaultdict(list)
+    for e in els:
+        if e["fg"] is not None and str(e["fg"]) in pats and not pats[str(e["fg"])].get("solid"):
+            byp[e["fg"]].append(e)
+    out("視圖 %s 比例 1:%d；被剖切元件 %d 個、有非實心切面前景圖樣者 %d 個" % (d["view"].get("name"), scale, len(els), sum(len(v) for v in byp.values())))
+    result = {}
+    for pid, elist in byp.items():
+        pat = Pattern(pid, pats[str(pid)], scale)
+        shortsegs = []
+        for e in elist:
+            for p in by[e["index"]]["proj"]:
+                if poly_len(p) < short_ft:
+                    shortsegs.extend((e["index"], s) for s in seg_list(p))
+        out("")
+        out("圖樣 %s「%s」target=%s grids=%d（%s）；來源元件 %d 個（%s）；短 projection 線段 %d 條" % (
+            pid, pat.name, pat.target, len(pat.grids), "紙面英呎×%d" % scale if pat.target == "Drafting" else "模型英呎",
+            len(elist), ", ".join(sorted({"%s/%s" % (e["cat"], e["type"]) for e in elist}))[:120], len(shortsegs)))
+        groups = collections.defaultdict(list)
+        unassigned = 0
+        for ei, s in shortsegs:
+            a = math.degrees(math.atan2(s[3] - s[1], s[2] - s[0])) % 180.0
+            best = None
+            for gi, g in enumerate(pat.grids):
+                da = angdiff(a, g.angle_line)
+                if da <= ang_tol and (best is None or da < best[0]):
+                    best = (da, gi)
+            if best is None:
+                unassigned += 1
+            else:
+                groups[best[1]].append(s)
+        out("  方向配得上 FillGrid 的線段 %d 條（%.1f%%）；配不上 %d 條" % (len(shortsegs) - unassigned, 100.0 * (len(shortsegs) - unassigned) / max(1, len(shortsegs)), unassigned))
+        out("  %-3s %-9s %-7s %-12s %-12s %-6s %-7s %-14s %s" % ("格", "角度", "線段", "預期間距ft", "實測間距ft", "比值", "R", "相位(實/預期)", "dash長p95/預期"))
+        rec = []
+        for gi, g in enumerate(pat.grids):
+            segs = groups.get(gi, [])
+            if not segs:
+                out("  %-3d %-9.3f %-7d (無線段)" % (gi, g.angle, 0))
+                continue
+            ns = sorted(((s[0] + s[2]) / 2.0 * g.n[0] + (s[1] + s[3]) / 2.0 * g.n[1]) for s in segs)
+            exp_sp = abs(g.offset)
+            est, r, note = estimate_spacing(ns, exp_sp) if exp_sp > 1e-9 else (None, 0.0, "offset=0")
+            # 相位：以預期間距量
+            n0 = g.ox * g.n[0] + g.oy * g.n[1]
+            rr, ph = rayleigh([n - n0 for n in ns], exp_sp) if exp_sp > 1e-9 else (0.0, 0.0)
+            phase_ft = (ph / (2 * math.pi)) * exp_sp
+            lens = sorted(math.hypot(s[2] - s[0], s[3] - s[1]) for s in segs)
+            p95 = lens[int(0.95 * (len(lens) - 1))]
+            exp_dash = max((b - a for a, b in g.dashes), default=0.0)
+            out("  %-3d %-9.3f %-7d %-12.4f %-12s %-6s %-7.3f %-14s %.3f/%.3f" % (
+                gi, g.angle, len(segs), exp_sp, ("%.4f" % est) if est else ("—（%s）" % note),
+                ("%.3f" % (est / exp_sp)) if est and exp_sp else "—", rr, "%.3f" % phase_ft, p95, exp_dash))
+            rec.append({"grid": gi, "angleDeg": g.angle, "segments": len(segs), "expectedSpacingFt": exp_sp,
+                        "estimatedSpacingFt": est, "rAtExpected": round(rr, 4), "phaseFt": round(phase_ft, 4),
+                        "dashP95Ft": round(p95, 4), "expectedDashFt": round(exp_dash, 4)})
+        result[str(pid)] = {"name": pat.name, "target": pat.target, "scale": scale, "grids": rec, "segments": len(shortsegs), "unassigned": unassigned}
+    return result
+
+
+# ---------------------------------------------------------------- 檢查
+def crossings(poly_edges, g, k, shift):
+    """第 k 條圖樣線與多邊形邊的交點參數 t（沿 d）；半開規則避免頂點重複計數。回傳 sorted list。"""
+    px, py = g.line_point(k, shift)
+    ts = []
+    for x0, y0, x1, y1 in poly_edges:
+        s0 = (x0 - px) * g.n[0] + (y0 - py) * g.n[1]
+        s1 = (x1 - px) * g.n[0] + (y1 - py) * g.n[1]
+        if (s0 < 0 <= s1) or (s1 < 0 <= s0):
+            f = s0 / (s0 - s1)
+            x = x0 + f * (x1 - x0)
+            y = y0 + f * (y1 - y0)
+            ts.append((x - px) * g.d[0] + (y - py) * g.d[1])
+    ts.sort()
+    return ts
+
+
+def recon_dashes(poly_edges, pat, shift, min_len):
+    """切面多邊形（奇偶規則）內的圖樣 dash：回傳 (keys, odd_lines)。keys＝{(gi,k,m,ci)}；odd_lines＝交點數為奇數的線數。"""
+    keys = set()
+    odd = 0
+    xs = [v for e in poly_edges for v in (e[0], e[2])]
+    ys = [v for e in poly_edges for v in (e[1], e[3])]
+    if not xs:
+        return keys, 0
+    for gi, g in enumerate(pat.grids):
+        if abs(g.offset) < 1e-9:
+            continue
+        nvals = [x * g.n[0] + y * g.n[1] for x in (min(xs), max(xs)) for y in (min(ys), max(ys))]
+        n0 = g.ox * g.n[0] + g.oy * g.n[1]
+        ks = sorted(((v - n0) / g.offset) for v in (min(nvals), max(nvals)))
+        for k in range(int(math.floor(ks[0])) - 1, int(math.ceil(ks[1])) + 2):
+            ts = crossings(poly_edges, g, k, shift)
+            if len(ts) % 2:
+                odd += 1
+                continue
+            px, py = g.line_point(k, shift)
+            # g.line_point 已含 shift 項：參數 t 從 line_point 起算，與 match_segment 一致
+            for i in range(0, len(ts), 2):
+                a, b = ts[i], ts[i + 1]
+                if not g.dashes or g.period <= 0:
+                    if b - a >= min_len:
+                        keys.add((gi, k, 0, 0))
+                    continue
+                m0 = int(math.floor(a / g.period))
+                m1 = int(math.floor(b / g.period))
+                for m in range(m0, m1 + 1):
+                    for ci, (c0, c1) in enumerate(g.dashes):
+                        lo, hi = max(a, m * g.period + c0), min(b, m * g.period + c1)
+                        if hi - lo >= min_len:
+                            keys.add((gi, k, m, ci))
+    return keys, odd
+
+
+def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, out=print):
+    by = element_lines(d)
+    rows = []
+    tot = collections.Counter()
+    for e in els:
+        if e["fg"] is None or str(e["fg"]) not in pats or pats[str(e["fg"])].get("solid"):
+            continue
+        pat = Pattern(e["fg"], pats[str(e["fg"])], scale)
+        segs = []
+        for p in by[e["index"]]["proj"]:
+            if poly_len(p) < short_ft:
+                segs.extend(seg_list(p))
+        if not segs:
+            continue
+        st = collections.Counter()
+        hit_keys = set()
+        for s in segs:
+            gi, k, key, resid, status = match_segment(s, pat, shift, tol, ang_tol)
+            st[status] += 1
+            if key is not None:
+                hit_keys.add(key)
+        rec_txt = "n/a"
+        recall = None
+        if e["layers"] <= 1:
+            edges = []
+            for p in by[e["index"]]["cut"]:
+                edges.extend(seg_list(p))
+            keys, odd = recon_dashes(edges, pat, shift, min_len)
+            if keys and odd == 0:
+                recall = len(keys & hit_keys) / float(len(keys))
+                rec_txt = "%.1f%%（%d/%d）" % (100 * recall, len(keys & hit_keys), len(keys))
+            elif keys:
+                rec_txt = "n/a（%d 條圖樣線交點為奇數，切面邊界不封閉）" % odd
+        rows.append((e, pat, len(segs), st, recall, rec_txt))
+        for k_, v in st.items():
+            tot[k_] += v
+        tot["all"] += len(segs)
+    out("%-9s %-34s %-18s %-6s %-6s %-7s %-7s %-6s %s" % ("元件id", "類別/型別", "圖樣", "短線", "命中", "命中%", "非圖樣方向", "perp", "重建召回"))
+    for e, pat, n, st, recall, rt in sorted(rows, key=lambda r: -r[2])[:25]:
+        out("%-9d %-34s %-18s %-6d %-6d %-7.1f %-7d %-6d %s" % (
+            e["id"], ("%s/%s" % (e["cat"], e["type"]))[:34], ("%s %s" % (pat.id, pat.name))[:18], n, st["ok"], 100.0 * st["ok"] / n, st["noangle"], st["perp"], rt))
+    if len(rows) > 25:
+        out("…（其餘 %d 個元件略）" % (len(rows) - 25))
+    allh = tot["ok"] / float(tot["all"]) if tot["all"] else 0.0
+    out("")
+    out("合計：有圖樣且有短 projection 線的元件 %d 個；短線 %d 條；命中 %d（%.2f%%）；方向不符 %d；垂直距離超差 %d；落在空白段 %d" % (
+        len(rows), tot["all"], tot["ok"], 100 * allh, tot["noangle"], tot["perp"], tot["dash"]))
+    ok = allh >= min_hit
+    out("結果：%s（命中率門檻 %.0f%%，位移 %s，容差 %.3f ft，方向容差 %.2f°）" % ("通過" if ok else "未通過", 100 * min_hit, shift, tol, ang_tol))
+    return ok, allh
+
+
+# ---------------------------------------------------------------- 自測
+def _synth_export(shift=(0.0, 0.0), scale=96):
+    """合成：1 個矩形元件 40×2 ft，Drafting 圖樣 2 組（45° 實線 spacing 0.01 紙面 ft、0° 虛線）；短 projection 線由本工具的生成器產生。"""
+    pat = {"name": "T", "target": "Drafting", "solid": False, "grids": [
+        {"angleDeg": 45.0, "origin": [0.0, 0.0], "shift": 0.0, "offset": 0.012, "segments": [0.004, 0.006]},
+        {"angleDeg": 0.0, "origin": [0.001, 0.002], "shift": 0.003, "offset": 0.02, "segments": [0.005, 0.005]},
+    ]}
+    poly = [(0.0, 0.0, 40.0, 0.0), (40.0, 0.0, 40.0, 2.0), (40.0, 2.0, 0.0, 2.0), (0.0, 2.0, 0.0, 0.0)]
+    P = Pattern(1, pat, scale)
+    lines = [{"e": 0, "cls": "cut", "p": [e[0], e[1], e[2], e[3]]} for e in poly]
+    keys, odd = recon_dashes(poly, P, shift, 0.001)
+    assert odd == 0
+    for gi, k, m, ci in sorted(keys):
+        g = P.grids[gi]
+        px, py = g.line_point(k, shift)
+        c0, c1 = g.dashes[ci]
+        t0, t1 = m * g.period + c0, m * g.period + c1
+        # 與多邊形求交：只保留在 0<=x<=40,0<=y<=2 的部分（簡單裁剪）
+        pts = []
+        for t in (t0, t1):
+            pts.append((px + t * g.d[0], py + t * g.d[1]))
+        lines.append({"e": 0, "cls": "projection", "p": [pts[0][0], pts[0][1], pts[1][0], pts[1][1]]})
+    d = {"view": {"scale": scale, "name": "synthetic"},
+         "elements": [{"id": 1, "cat": "Walls", "type": "Synthetic 40x2", "materials": [{"name": "m", "cut": {"fgPattern": 1}}]}],
+         "lines": lines, "fillPatterns": {"1": pat}}
+    return d, len(keys)
+
+
+def selftest():
+    fails = []
+
+    def ck(name, cond, extra=""):
+        print(("PASS  " if cond else "FAIL  ") + name + (("  " + extra) if extra else ""))
+        if not cond:
+            fails.append(name)
+
+    d, nk = _synth_export()
+    ck("合成資料有 dash（>20）", nk > 20, "dash=%d" % nk)
+    scale, els, pats = synth_from_export(d)
+    ok, rate = check(scale, els, pats, d, (0.0, 0.0), 0.02, 0.75, 1.0, 0.99, 0.001, out=lambda *_: None)
+    ck("位移正確：命中率 ≥ 99%（原樣重建的線全部命中）", ok, "rate=%.4f" % rate)
+    # 位移錯半個間距（Drafting 紙面 0.006 ft×96≈0.58 ft）：命中率應掉下來
+    ok2, rate2 = check(scale, els, pats, d, (0.3, 0.4), 0.02, 0.75, 1.0, 0.99, 0.001, out=lambda *_: None)
+    ck("位移錯 (0.3,0.4)：命中率明顯下降（< 50%）", (not ok2) and rate2 < 0.5, "rate=%.4f" % rate2)
+    # 方向不符的線不算命中也不算垂直錯
+    d3 = json.loads(json.dumps(d))
+    d3["lines"].append({"e": 0, "cls": "projection", "p": [1.0, 1.0, 1.4, 1.0 + 0.4 * math.tan(math.radians(20))]})
+    s3, e3, p3 = synth_from_export(d3)
+    st = []
+    check(s3, e3, p3, d3, (0.0, 0.0), 0.02, 0.75, 1.0, 0.0, 0.001, out=st.append)
+    ck("20° 的線算『方向不符』", any("方向不符 1" in x for x in st), [x for x in st if x.startswith("合計")][0])
+    # 單層元件的重建召回應為 100%
+    st = []
+    check(scale, els, pats, d, (0.0, 0.0), 0.02, 0.75, 1.0, 0.0, 0.001, out=st.append)
+    ck("單層元件重建召回 100%", any("100.0%" in x for x in st), "\n".join(st[1:2]))
+    # 推估：Drafting 紙面 offset 0.012×96＝1.152 ft（45°）；0.02×96＝1.92 ft（0°）。合成元件只有 2 ft 寬，n 範圍不足以推 0° 組間距，45° 組可
+    d4, _ = _synth_export()
+    res = estimate(d4, 1.0, 0.75, out=lambda *_: None)
+    g45 = [g for g in res["1"]["grids"] if abs(g["angleDeg"] - 45.0) < 1e-6][0]
+    ck("estimate：45° 組間距 1.152 ft（誤差 < 1%）", g45["estimatedSpacingFt"] is not None and abs(g45["estimatedSpacingFt"] / 1.152 - 1) < 0.01, str(g45["estimatedSpacingFt"]))
+    ck("estimate：相位集中度 R > 0.9（原點與預期一致）", g45["rAtExpected"] > 0.9, str(g45["rAtExpected"]))
+    print()
+    print("結果：%s" % ("全部通過" if not fails else "有 %d 項未通過" % len(fails)))
+    return 0 if not fails else 1
+
+
+def main(argv=None):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+    ap = argparse.ArgumentParser(description="export_cut_patterns 驗證／離線推估", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    ap.add_argument("--estimate", metavar="EXPORT_2D")
+    ap.add_argument("--check", nargs=2, metavar=("CUT_PATTERNS", "EXPORT_2D"))
+    ap.add_argument("--from-export", action="store_true", help="--check 的第一個參數填 -，改用 export_view_2d 內的材料切面圖樣合成")
+    ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--short-ft", type=float, default=1.0)
+    ap.add_argument("--tol", type=float, default=0.02)
+    ap.add_argument("--ang-tol", type=float, default=0.75)
+    ap.add_argument("--min-hit", type=float, default=0.95)
+    ap.add_argument("--min-dash-ft", type=float, default=0.05)
+    ap.add_argument("--shift", default="0,0")
+    ap.add_argument("--json-out")
+    a = ap.parse_args(argv)
+    if a.selftest:
+        return selftest()
+    try:
+        shift = tuple(float(x) for x in a.shift.split(","))
+        assert len(shift) == 2
+    except Exception:
+        print("--shift 格式：du,dv（英呎）")
+        return 2
+    if a.estimate:
+        d = load(a.estimate)
+        res = estimate(d, a.short_ft, a.ang_tol)
+        if a.json_out:
+            with open(a.json_out, "w", encoding="utf-8") as f:
+                json.dump(res, f, ensure_ascii=False, indent=1)
+        return 0
+    if a.check:
+        cpp, ep = a.check
+        d = load(ep)
+        if a.from_export or cpp == "-":
+            scale, els, pats = synth_from_export(d)
+        else:
+            scale, els, pats = from_cut_patterns(load(cpp), d)
+        ok, _ = check(scale, els, pats, d, shift, a.tol, a.ang_tol, a.short_ft, a.min_hit, a.min_dash_ft)
+        return 0 if ok else 1
+    ap.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

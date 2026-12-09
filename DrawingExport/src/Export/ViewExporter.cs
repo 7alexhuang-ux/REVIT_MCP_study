@@ -180,22 +180,36 @@ namespace RevitDrawingExport.Export
                     using (var t = new Transaction(doc, "RevitDrawingExport 暫改 View Range（匯出後 RollBack）"))
                     {
                         t.Start();
-                        ViewOverrides.ApplyViewRangeOffsets(vp, req);
-                        doc.Regenerate();
-                        var mism = ViewRangeOverrideMath.Mismatches(ViewOverrides.ReadViewRange(doc, view), req);
-                        if (mism.Count > 0 && view.ViewTemplateId != null && view.ViewTemplateId.Value > 0)
+                        // 0.7.17：第一次套用若丟例外（例如視圖樣板鎖住 View Range）也走「脫離樣板重套」補救，不只是讀回不符
+                        string firstErr = null;
+                        List<string> mism = null;
+                        try
+                        {
+                            ViewOverrides.ApplyViewRangeOffsets(vp, req);
+                            doc.Regenerate();
+                            mism = ViewRangeOverrideMath.Mismatches(ViewOverrides.ReadViewRange(doc, view), req);
+                        }
+                        catch (Exception ex) { firstErr = ex.GetType().Name + "：" + ex.Message; }
+                        bool hasTemplate = view.ViewTemplateId != null && view.ViewTemplateId.Value > 0;
+                        if ((firstErr != null || mism.Count > 0) && hasTemplate)
                         {
                             // 視圖樣板可能鎖住 View Range：暫時脫離樣板（脫離時視圖保留樣板當下的設定；整個 TransactionGroup RollBack 會還原）後重套
-                            log.Add("改完讀回與要求不符（" + string.Join("；", mism) + "），視圖有樣板（id " + view.ViewTemplateId.Value + "）→ 暫時脫離樣板後重套");
+                            log.Add((firstErr != null ? "第一次套用丟例外（" + firstErr + "）" : "改完讀回與要求不符（" + string.Join("；", mism) + "）") + "，視圖有樣板（id " + view.ViewTemplateId.Value + "）→ 暫時脫離樣板後重套");
                             view.ViewTemplateId = ElementId.InvalidElementId;
                             rec.TemplateDetached = true;
                             ViewOverrides.ApplyViewRangeOffsets(vp, req);
                             doc.Regenerate();
                             mism = ViewRangeOverrideMath.Mismatches(ViewOverrides.ReadViewRange(doc, view), req);
+                            firstErr = null;
                         }
+                        if (firstErr != null) throw new InvalidOperationException("暫改 View Range 失敗：" + firstErr);
                         if (mism.Count > 0) throw new InvalidOperationException("暫改 View Range 後讀回與要求不符：" + string.Join("；", mism));
-                        t.Commit();
+                        var cst = t.Commit();
+                        if (cst != TransactionStatus.Committed) throw new InvalidOperationException("暫改 View Range 的交易沒有提交（TransactionStatus＝" + cst + "）");
                     }
+                    // 0.7.17：提交後再讀一次確認，才算 applied
+                    var mism2 = ViewRangeOverrideMath.Mismatches(ViewOverrides.ReadViewRange(doc, view), req);
+                    if (mism2.Count > 0) throw new InvalidOperationException("暫改 View Range 提交後讀回與要求不符：" + string.Join("；", mism2));
                     rec.Applied = true;
                     long b0;
                     result = ExportCore(doc, view, view, opt, null, log, out b0, beforeWrite);

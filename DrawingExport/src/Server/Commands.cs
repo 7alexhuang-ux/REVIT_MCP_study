@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.7.16";
+        public const string Version = "0.7.17";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -75,6 +75,7 @@ namespace RevitDrawingExport.Server
                             break;
                         }
                     case "export_styles": resp.Data = ExportStyles(app, p); break;
+                    case "export_cut_patterns": resp.Data = ExportCutPatterns(app, p); break;
                     case "export_grids": resp.Data = ExportGrids(app, p); break;
                     case "export_tags": resp.Data = ExportTags(app, p); break;
                     case "export_dimensions": resp.Data = ExportDimensions(app, p); break;
@@ -102,7 +103,7 @@ namespace RevitDrawingExport.Server
                         resp.Error = "export_sheet_2d 尚未實作（D4）。請用 list_sheets 取視埠，逐一 export_view_2d。";
                         return resp;
                     default:
-                        resp.Error = "未知指令：" + req.CommandName + "（可用：ping, list_sheets, export_view_2d, export_styles, export_grids, export_tags, export_dimensions, export_view_markers, probe_line_weights, inspect_elements, export_family_symbols, probe_plan_regions）";
+                        resp.Error = "未知指令：" + req.CommandName + "（可用：ping, list_sheets, export_view_2d, export_styles, export_cut_patterns, export_grids, export_tags, export_dimensions, export_view_markers, probe_line_weights, inspect_elements, export_family_symbols, probe_plan_regions）";
                         return resp;
                 }
                 resp.Success = true;
@@ -409,6 +410,38 @@ namespace RevitDrawingExport.Server
                 ["warnings"] = result["warnings"], ["elapsedMs"] = result["elapsedMs"],
             };
             return summary;
+        }
+
+        /// <summary>
+        /// 0.7.17 唯讀：視圖內被剖切元件的切面填充圖樣（逐層材料、覆寫、解析結果、FillPattern 線族定義與對齊基準）。必填 viewId（或 viewUniqueId）；
+        /// 選用 elementIds（只輸出這些元件 id）、maxElements（預設 5000）、outPath（絕對路徑 .json，有給就寫檔並回傳摘要）。
+        /// 內部會跑一次與 export_view_2d 相同的匯出（不寫檔、不改文件）找出 cls＝cut 的元件。
+        /// </summary>
+        private static object ExportCutPatterns(UIApplication app, JObject p)
+        {
+            var doc = RequireDoc(app);
+            var view = ResolveView(doc, p);
+            var opt = new CutPatternOptions();
+            JToken t;
+            if (p.TryGetValue("elementIds", out t) && t.Type == JTokenType.Array)
+                opt.OnlyElementIds = new HashSet<long>(t.Select(x => x.Value<long>()));
+            if (p.TryGetValue("maxElements", out t) && t.Type != JTokenType.Null) opt.MaxElements = Math.Max(0, t.Value<int>());
+            var sw = Stopwatch.StartNew();
+            var result = CutPatternExporter.Export(doc, view, new ExportOptionsEx(), opt);
+            sw.Stop();
+            result["elapsedMs"] = sw.ElapsedMilliseconds;
+            string outPath = (string)p["outPath"];
+            if (string.IsNullOrWhiteSpace(outPath)) return result;
+            if (!Path.IsPathRooted(outPath) || !outPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("outPath 必須是絕對路徑且副檔名 .json");
+            var dir = Path.GetDirectoryName(outPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(outPath, result.ToString(Newtonsoft.Json.Formatting.Indented), new System.Text.UTF8Encoding(false));
+            return new JObject
+            {
+                ["outPath"] = outPath, ["bytes"] = new FileInfo(outPath).Length,
+                ["view"] = result["view"], ["stats"] = result["stats"], ["warnings"] = result["warnings"], ["elapsedMs"] = result["elapsedMs"],
+            };
         }
 
         /// <summary>

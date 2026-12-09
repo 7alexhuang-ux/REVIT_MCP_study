@@ -1306,3 +1306,62 @@ Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurv
 ### 35.4 版本與工具（0.7.16）
 
 版本 0.7.16：`ping.version`、`exporter`（`RevitDrawingExport 0.7.16`）；新純函式 `Core/ViewRangeOverrideMath`（`Parse／CurrentRelative／Validate／Mismatches／Same`），單元測試 `Release0716Tests` 19 項（共 151 項，全過）；R24 建置 0 錯誤。新工具 `run_view_range.ps1`、`check_view_range.py`；`check_detail_lines.py` 改 B 項。步驟 `docs/verify_0.7.16.md`。
+
+## 36. 0.7.17：`export_cut_patterns`（切面填充圖樣）、0.7.16 審查小修（2026-12-09）
+
+### 36.1 動機與離線證據
+
+網頁第二十、二十一輪審查：停車層 P0 的 Walls 少 17.1%，未命中 449.7 ft 中 96.8% 是 < 1 ft 的兩點 projection 線，86% 在 Foundation 24"、約 10% 在 Core Concrete 12"／18"；L3 Walls 未命中 84.5 ft 中 Solar Wall 57%、Core 12" 37.6%。**這批短線就是材料切面填充圖樣（Concrete，FillPatternElement 21874）的虛線段**：Revit 的 `Export2DGeometricObjectsIncludingPatternLines`（外掛預設開）把圖樣線輸出成短 `projection` 線，網頁沒有圖樣定義就畫不出來。
+
+離線推估（`check_cut_patterns.py --estimate`，輸入 `p0/export_plan.json`、`l3/export_plan.json`，比例 1:96）：
+
+- P0 的 Concrete（21874，`target＝Drafting`，13 組 FillGrid）：5420／5438 條短線（99.7%）的方向配得上某一組 FillGrid（13 個角度 7.5°、21°、37.5°、46.18°、50°、71.45°、96.64°、100.45°、137.5°、146°、147.5°、171.18°、175°）；**垂直間距＝|offset|×比例（紙面英呎×96）**：實測／預期 1.000～1.004（例：50° 組預期 1.8874 ft、實測 1.8896 ft；37.5° 組 0.8215／0.8218 ft）；dash 長（短線長度 95 百分位）＝segments 第一段×96（0.240、0.192、0.204、0.360、0.306、0.288、0.106 ft），與預期逐組相同。
+- **相位**：以圖樣 origin×96 當線族起點，13 組的相位偏差都 ≤ 0.002 ft、集中度 R＝1.000＝**Drafting 圖樣的原點就是視圖 uv 原點（0,0，單位模型英呎＝紙面英呎×比例）**，所有元件共用同一個原點（不隨元件移動）。P0 視圖原點 xy＝(0,0)，所以此視圖分不出「跟視圖」或「跟模型座標」；L3 同樣 R＝1.000（見 `verify_0.7.17.md` 待實機區分）。
+- 以此假設重建並逐線核對（`--check - … --from-export`）：P0 **5420／5446 條（99.52%）命中**（方向不符 24、垂直超差 2、落在空白段 0）；L3 763／875（87.20%）——**Concrete 709／725（97.79%）**，拉低整體的是別的圖樣：Wood - Finish 13／49（26.5%）、Crosshatch 0／36、Sand 41／65（63.1%）；這三種圖樣所屬元件的短 projection 線有一大部分不是圖樣線（元件是帷幕牆豎框、Rainscreen 外牆、柱等；Crosshatch 是連續線，不會產生 < 1 ft 的圖樣短線），**原因未逐一查證**。Diagonal Crosshatch（CMU 牆）是連續線，沒有 < 1 ft 的短線可估（`--short-ft` 要調大才看得到，會混入真實幾何）。
+- 結論：**網頁只要拿到 FillGrid 定義與解析後的圖樣 ID，就能自己重建這批短線**（`check_cut_patterns.py` 的 `recon_dashes` 即參考實作：每組 FillGrid 的第 k 條線通過 `origin＋k×(shift·d＋offset·n)`，依 `segments` 交替「線段、空白」；多邊形用切面線的奇偶規則裁剪）。以上都是離線推估，**export_cut_patterns 的輸出與實機對照要等部署後**（見 `verify_0.7.17.md`）。
+
+### 36.2 指令 `export_cut_patterns`（唯讀）
+
+```json
+{"CommandName":"export_cut_patterns","Parameters":{"viewId":1350555,"outPath":"C:/Temp/drawing2d/cp/v1350555_cut.json","elementIds":[679356],"maxElements":5000}}
+```
+
+| 參數 | 意義 |
+|---|---|
+| `viewId`／`viewUniqueId` | 必填 |
+| `outPath` | 絕對路徑 `.json`；有給就寫檔，回應只回摘要（`view`、`stats`、`warnings`、`elapsedMs`） |
+| `elementIds` | 只輸出這些元件 id（省略＝全部被剖切元件） |
+| `maxElements` | 輸出元件上限（預設 5000），超過只計入 `stats.skippedByMax` |
+
+做法：內部以與 `export_view_2d` 相同的 `CustomExporter` 匯出一次（不寫檔、不改文件、不開交易）找出「有任何 `cls＝cut` 線的元件」，再逐元件讀 Revit API。**被剖切元件的定義與 `export_view_2d` 完全一致**（`cut` 類別線是推定值，信心中，見 §3）。
+
+輸出（schema `revit-cut-patterns` v1，單位英呎）：
+
+- `view`：`id／uniqueId／name／viewType／scale／templateId／frame{origin,right,up,viewDir}`（模型座標，供網頁把 Model 圖樣換到視圖 uv）。
+- `cutElements[]`：`id／uid／cat／family／type／host／docTitle／bbox3d／levelName`、`cutLines／projectionLines／shortProjectionLines`（`shortProjectionLines`＝長度 < 1 ft 的 projection 線，疑似圖樣虛線段）、`overrides{element?, category?, filters[]}`（每項 `{fg, bg}`＝`{patternId, color, source, visible}`；**只有主模型元件**，連結元件見 `overridesNote`）、`hasOverride`、`parts[]`、`summary`（第一個有圖樣的層，核心層 `Structure` 優先）。
+  - `parts[]`：一般元件 1 個（`role＝self`）；**堆疊牆**每個成員牆各 1 個（`role＝stackedMember`）。`source＝compoundStructure`（牆／樓板／屋頂／天花板類型的複合結構，逐層：`index／function／widthFt／widthMm／materialId／materialName／materialCut{fg,bg,materialColor}／resolved{fg,bg}`）或 `materialIds`（沒有複合結構的元件，列 `GetMaterialIds(false)`，最多 12 個）。
+  - `resolved.fg／bg`：`{patternId, color, source, visible?}`；沒有任何來源指定圖樣＝`null`。**優先序（推定）：元件覆寫＞過濾器覆寫（依視圖過濾器順序，先出現者勝）＞類別覆寫＞材料切面圖樣**（`CutPatternMath.ResolveSlot`，單元測試蓋）。複合結構時元件／類別／過濾器覆寫對**所有層**生效（推定）。
+  - `visible`：`OverrideGraphicSettings.IsCutForegroundPatternVisible／IsCutBackgroundPatternVisible`；`false`＝覆寫把該圖樣設成不顯示，`resolved` 照實輸出不排除，網頁自行判斷。材料與型別沒有這個旗標（欄位不出現）。
+- `patterns{<id>}`：只含被引用的圖樣。`name／target（Drafting|Model）／solid／basis（view|model）／alignment／grids[]`。`grids[]`：`angleDeg／originU／originV／shiftFt／offsetFt／segmentsFt`（API 原值，Drafting＝紙面英呎）與 **`spacingModelFt`（|offset|，Drafting ×比例）／`shiftModelFt`／`segmentsModelFt`**（已換成模型英呎，網頁直接用）。`segments` 交替「線段、空白」且第一段是線段；空陣列＝連續線。
+  - `alignment`：`Drafting`＝跟視圖（紙面），`originViewUvFt＝null`（API 讀不到，**未測量**；離線推估＝uv 原點，見 §36.1）、`scaleToModel＝視圖比例`；`Model`＝跟模型座標（專案內部原點）、`originModelFt＝[0,0]`（推定，待實機核對；個別面上用 Move Pattern 位移過的圖樣 API 讀不到，未測量）。
+- `stats`、`warnings`（含優先序與複合結構覆寫的推定聲明）。
+
+### 36.3 查不到／未驗證（`null`＋說明，不填猜測值）
+
+| 項目 | 狀態 |
+|---|---|
+| Drafting 圖樣原點在視圖 uv 的位置 | API 沒有；`alignment.originViewUvFt＝null`。離線推估＝(0,0)，實機要在原點不是 (0,0) 的視圖驗證 |
+| Model 圖樣在平面剖切面上的實際方位 | 推定＝模型 XY；Move Pattern 位移 API 讀不到 |
+| 覆寫優先序、複合結構覆寫是否整元件生效 | 推定，無官方文件 |
+| 連結模型元件的元件／類別／過濾器覆寫 | 不處理（連結覆寫走 `GetLinkOverrides`），只輸出材料層 |
+| 圖樣在每個切面多邊形上的實際線段 | 不輸出（網頁用 §36.1 方法重建）；`export_view_2d` 的短 projection 線仍是答案 |
+
+### 36.4 0.7.16 審查小修（`ViewExporter.ExportWithViewRangeOverride`）
+
+- `t.Commit()` 檢查 `TransactionStatus.Committed`（否則丟錯）；**提交後再讀回 View Range 與要求值比對，通過才設 `rec.Applied＝true`**。
+- 第一次 `ApplyViewRangeOffsets` 丟例外（例如樣板鎖定）也走「脫離視圖樣板再重套」補救（`overrideLog` 記「第一次套用丟例外（…）」）；沒有樣板或重套仍失敗則報錯並 RollBack。
+- 這兩處是 Revit API 層，單元測試蓋不到，需要實機遇到樣板鎖 View Range 的視圖才會走到（0.7.16 實機 L2 沒遇到）。
+
+### 36.5 版本與工具（0.7.17）
+
+版本 0.7.17：`ping.version`、`exporter`（`RevitDrawingExport 0.7.17`）；新純函式 `Core/CutPatternMath`（`ResolveSlot／ToModelFt／SpacingModelFt／SegmentsModelFt／Basis／LineAngleDeg／CutElementIndexes`），單元測試 `Release0717Tests` 7 項；`Export/CutPatternExporter`；工具 `tools/check_cut_patterns.py`（`--estimate`／`--check`／`--selftest`）、`tools/run_cut_patterns.ps1`（`-Views "1350555;1350675" -Port 8974`）；`run_*.ps1` 的版本檢查接受 0.7.17。
