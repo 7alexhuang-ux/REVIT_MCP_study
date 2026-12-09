@@ -36,6 +36,41 @@ namespace RevitDrawingExport.Core
         }
 
         /// <summary>
+        /// 0.7.21：3D 版——CropBox 局部座標 (lx,ly,0) → 世界座標：origin＋bx×lx＋by×ly（origin、bx、by 各 3 個分量）。
+        /// export_view_markers 的 host 視圖是剖面／立面時，標記的 CropBox 在垂直平面上，只算世界 XY 會把 Z 丟掉（0.7.20 以前的 derived 只有 XY）。
+        /// </summary>
+        public static double[] Point3d(double[] origin, double[] bx, double[] by, double lx, double ly)
+        {
+            return new[]
+            {
+                origin[0] + bx[0] * lx + by[0] * ly,
+                origin[1] + bx[1] * lx + by[1] * ly,
+                origin[2] + bx[2] * lx + by[2] * ly,
+            };
+        }
+
+        /// <summary>0.7.21：CropBox 四角的世界 3D 座標（左下、右下、右上、左上），回傳 12 個數 [x0,y0,z0,…]。</summary>
+        public static double[] RectCorners3d(double[] origin, double[] bx, double[] by, double minX, double minY, double maxX, double maxY)
+        {
+            double[,] c = { { minX, minY }, { maxX, minY }, { maxX, maxY }, { minX, maxY } };
+            var r = new double[12];
+            for (int i = 0; i < 4; i++)
+            {
+                var p = Point3d(origin, bx, by, c[i, 0], c[i, 1]);
+                r[3 * i] = p[0]; r[3 * i + 1] = p[1]; r[3 * i + 2] = p[2];
+            }
+            return r;
+        }
+
+        /// <summary>0.7.21：剖面／詳圖「由 CropBox 左右範圍推出的線」的 3D 兩端點（局部 y＝0），回傳 [x0,y0,z0,x1,y1,z1]。</summary>
+        public static double[] SectionLine3d(double[] origin, double[] bx, double[] by, double minX, double maxX)
+        {
+            var a = Point3d(origin, bx, by, minX, 0.0);
+            var b = Point3d(origin, bx, by, maxX, 0.0);
+            return new[] { a[0], a[1], a[2], b[0], b[1], b[2] };
+        }
+
+        /// <summary>
         /// 立面視圖「從標記往哪看」的平面方向：Revit 的 View.ViewDirection 指向「觀看者」（與看的方向相反），所以看的方向＝ −ViewDirection。
         /// 回傳單位向量 [dx,dy]（XY 投影後正規化）；XY 分量為 0（垂直視圖）回 null。
         /// </summary>

@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Export
         private const double FtToM = 0.3048;
         private const double FtToMm = 304.8;
 
-        private sealed class HeadInfo
+        internal sealed class HeadInfo
         {
             public long TypeId;
             public string TypeName;
@@ -225,7 +225,7 @@ namespace RevitDrawingExport.Export
         private static string SafeUid(Element e) { try { return e.UniqueId; } catch { return null; } }
         private static double Round(double d, int n = 6) { return Math.Round(d, n); }
 
-        private static double? Mode(IEnumerable<double?> xs)
+        internal static double? Mode(IEnumerable<double?> xs)
         {
             var l = xs.Where(x => x.HasValue).Select(x => Math.Round(x.Value, 6)).ToList();
             if (l.Count == 0) return null;
@@ -286,7 +286,7 @@ namespace RevitDrawingExport.Export
         private static JArray Xy(XYZ p) { return new JArray(Round(p.X * FtToM), Round(p.Y * FtToM)); }
 
         // ---------- 類型參數 ----------
-        private static Dictionary<string, Parameter> ParamMap(Element e)
+        internal static Dictionary<string, Parameter> ParamMap(Element e)
         {
             var d = new Dictionary<string, Parameter>(StringComparer.OrdinalIgnoreCase);
             try
@@ -300,9 +300,9 @@ namespace RevitDrawingExport.Export
             return d;
         }
 
-        private static Parameter Get(Dictionary<string, Parameter> m, string name) { Parameter p; return m.TryGetValue(name, out p) ? p : null; }
+        internal static Parameter Get(Dictionary<string, Parameter> m, string name) { Parameter p; return m.TryGetValue(name, out p) ? p : null; }
 
-        private static JObject DumpParams(Dictionary<string, Parameter> m)
+        internal static JObject DumpParams(Dictionary<string, Parameter> m)
         {
             var o = new JObject();
             foreach (var kv in m.OrderBy(x => x.Key, StringComparer.Ordinal))
@@ -344,7 +344,7 @@ namespace RevitDrawingExport.Export
             return o;
         }
 
-        private static void ReadSegment(Document doc, Dictionary<string, Parameter> m, string prefix, JObject o)
+        internal static void ReadSegment(Document doc, Dictionary<string, Parameter> m, string prefix, JObject o)
         {
             var w = Get(m, prefix + " Weight");
             if (w != null && w.StorageType == StorageType.Integer) o["pen"] = w.AsInteger();
@@ -365,7 +365,7 @@ namespace RevitDrawingExport.Export
         }
 
         // ---------- 軸號圓（Grid Head 族群） ----------
-        private static HeadInfo ReadHead(Document doc, ElementType gridType, Dictionary<string, Parameter> pmap)
+        internal static HeadInfo ReadHead(Document doc, ElementType gridType, Dictionary<string, Parameter> pmap, BuiltInCategory headCategory = BuiltInCategory.OST_GridHeads)
         {
             var h = new HeadInfo { TypeId = gridType.Id.Value, TypeName = SafeName(gridType) };
             FamilySymbol sym = null;
@@ -375,7 +375,7 @@ namespace RevitDrawingExport.Export
                 {
                     if (p.StorageType != StorageType.ElementId) continue;
                     var s = doc.GetElement(p.AsElementId()) as FamilySymbol;
-                    if (s != null && s.Category != null && s.Category.BuiltInCategory == BuiltInCategory.OST_GridHeads) { sym = s; break; }
+                    if (s != null && s.Category != null && s.Category.BuiltInCategory == headCategory) { sym = s; break; }
                 }
                 catch { }
             }
@@ -419,7 +419,7 @@ namespace RevitDrawingExport.Export
             return h;
         }
 
-        private static JObject HeadJson(HeadInfo h)
+        internal static JObject HeadJson(HeadInfo h)
         {
             var o = new JObject();
             if (h.SymbolId > 0) { o["symbolId"] = h.SymbolId; o["symbolFamily"] = h.SymbolFamily; o["symbolType"] = h.SymbolType; }

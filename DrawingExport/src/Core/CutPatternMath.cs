@@ -143,6 +143,17 @@ namespace RevitDrawingExport.Core
             return string.Equals(level, "Coarse", StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>
+        /// 0.7.21：Coarse 時是否改用型別的「Coarse Scale Fill Pattern」。只有 HostObject（牆、樓板、屋頂、天花板；型別是 HostObjAttributes）用它；
+        /// 族群實例（柱、結構柱、家具…）即使型別碰巧有這組參數也退回材料切面圖樣。
+        /// 0.7.20 只看「型別有沒有這個參數」（hasParameter），L3 柱 1275855／1275998／1363785／1440827 因此被判成「Coarse 型別沒設圖樣＝無圖樣」，
+        /// 但答案線有與材料 Gypsum Wall Board（Sand）重合的短線。
+        /// </summary>
+        public static bool UseTypeCoarseFill(bool hasCoarseParameter, bool typeIsHostObjAttributes)
+        {
+            return hasCoarseParameter && typeIsHostObjAttributes;
+        }
+
         /// <summary>Revit 型別參數的顏色整數（R＋G×256＋B×65536）→ "#rrggbb"；負值或超出 24 位元回 null。</summary>
         public static string ColorFromRevitInt(int v)
         {

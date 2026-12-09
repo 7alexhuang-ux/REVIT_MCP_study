@@ -216,6 +216,7 @@ API 查證（Revit 2024，`Nice3point.Revit.Api.RevitAPI 2024.0.0` 的 `RevitAPI
 | `probe_plan_regions` | **0.7.0** 臨時修改後一定 RollBack：`viewId`（平面視圖）；選用 `outPath`（.json）、`stepFt`、`fineStepFt`、`zMinFt`、`zMaxFt`、`coarseOnly`、`regionIds`；**0.7.1** 選用 `probeKind`（`auto`｜`directshape`｜`wall`，預設 auto）、`maxSeconds`（預設 300）、`maxProbes`（預設 1000）、`batchPerSite`（預設 12），見 §21 | 見 §20.4、§21：`{controlMatch, control, regions{regionId→viewRangeProbed}, apiTrial, modelElementCount{before,after,unchanged}, rolledBack, probesCreated, probeKind, batches, timedOut, unmeasuredProbes, failures, log, warnings, …}` |
 | `export_styles` | **0.7.6** 唯讀：選用 `viewId`／`viewUniqueId`、`outPath`、`includeElementOverrides`、`maxElementOverrides`、`includeAllMaterials` | 見 §26.2：物件樣式、線型、填充圖樣、材料、視圖類別／過濾器／元件層級覆寫；有 `outPath` 時回 `{outPath, bytes, stats, view, elementOverrides摘要, lineWeightTable, warnings}` |
 | `export_grids` | **0.7.7** 唯讀：`viewId` 或 `viewUniqueId`；選用 `outPath`（絕對路徑 .json）、`includeHidden`（預設 false）、`includeTypeParams`（預設 true） | 見 §27：網頁端 `GridsFile`（`schema=drawing2d-grids`、公尺）；有 `outPath` 時回 `{outPath, bytes, stats, head, view, notes, warnings, elapsedMs}` |
+| `export_levels` | **0.7.21** 唯讀：`viewId` 或 `viewUniqueId`；選用 `outPath`（絕對路徑 .json）、`includeHidden`（預設 false）、`includeTypeParams`（預設 true）。剖面／立面／詳圖視圖的 Level 線、標頭符號、文字、樣式（見 §40.3） | 沒給 `outPath` 回完整 JSON（schema `drawing2d-levels`）；有給就寫檔並回摘要 `{outPath, bytes, stats, head, view, notes, warnings, elapsedMs}` |
 | `probe_line_weights` | **0.7.6** 臨時修改後一定 RollBack：選用 `viewId`、`scales`、`pens`、`kind`（auto｜drafting｜plan）、`outPath` | 見 §26.3：`{ok, rolledBack, modelElementCount, kind, tableMm{筆號→{比例→毫米}}, analysis, samples, log, warnings}` |
 | `export_sheet_2d` | （D4 預留） | 目前回錯誤，要求改用 `list_sheets` ＋ 逐視埠 `export_view_2d` |
 
@@ -1494,3 +1495,56 @@ Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurv
 | 多層元件各層的範圍 | 未輸出，只能「任一層命中算命中」 |
 | `export_view_2d` `fillPatterns` 以圖樣 id 當 key，主文件與連結文件同 id 異定義時先寫入者勝 | 未遇到（Snowdon 主文件沒有 748／1121）；未修 |
 | 輪廓細線（Slab 邊緣、Toposolid 切邊延伸）被當短 projection 線 | 殘餘約 1%（A201 14 條、A301 約 10 條），需要線型欄才能區分 |
+
+## 40. 0.7.21：柱的填充來源、`viewRangeOverride.planRegions`、`export_levels`、垂直視圖的視圖標記、0.7.20 審查小修（2026-12-09）
+
+起因：0.7.20 實機（11:40，8974）六視圖全過，審查提出待辦：L3 柱的 Coarse 判讀、`viewRangeOverride` 沒有碰 Plan Region 所以「帶 vs depth」仍未決、剖面／立面的 Level 線與視圖標記（網頁缺口前幾名：Levels 65.0k、Views 26.7k）、`check` 只印預設分母、`fillPatterns` 以 id 當 key。
+
+### 40.1 Coarse：只有 HostObject 用型別粗略填充（`export_cut_patterns`）
+
+- 有效詳細程度 Coarse 時，**只有 HostObject**（牆、樓板、屋頂、天花板；元件型別是 `HostObjAttributes`）改用型別的 `Coarse Scale Fill Pattern／Color`。族群實例（柱、結構柱、Slab Edge、Structural Foundations…）即使型別有這組參數，也一律用**材料切面圖樣**（`resolvedFrom＝materialCut`）。0.7.20 只看型別有沒有這個參數（`hasParameter`）。
+- `parts[].coarseScaleFill` 新增 `hostObject`（型別是否 `HostObjAttributes`）；`usedForResolve＝（有效詳細程度 Coarse）且 hostObject 且有參數`；`note` 說明非 HostObject 的退回。`stats.resolvedByCoarseFill` 只計 `usedForResolve＝true` 的元件。
+- 依據：L3 柱 1275855、1275998、1363785、1440827（Rectangular Column；型別有參數但沒設圖樣）答案短線與材料 Gypsum Wall Board 的 `materialCut` Sand（21875）重合。離線預演（`tools/recompute_coarse_0721.py`，以 `parts[].source＝compoundStructure` 當 HostObject 的代理）：L3 這 4 柱 25 條短線全命中、Sand 0→41／41；A301 3 個元件改回材料（Slab Edge 1、Structural Foundations 2）。
+- **未驗證**：①外掛 `type is HostObjAttributes` 的實際判定（與離線代理的差異：HostObjAttributes 但沒有複合結構，如帷幕牆型別）；②Slab Edge 的答案是否用型別粗略填充（離線代理把它也改回材料）。
+
+### 40.2 `viewRangeOverride.planRegions`（`export_view_2d`）
+
+```json
+"viewRangeOverride": { "depthOffsetFt": -1, "bottomOffsetFt": 0, "planRegions": "follow" }
+```
+- `planRegions`：`"ignore"`（預設）｜`"follow"`（不分大小寫）；其他值、非字串＝錯誤（`ArgumentException`）。放在 `viewRangeOverride` 物件裡，不算偏移鍵；`follow` 可以沒有偏移鍵（只移除區域），`ignore` 單獨給仍要有偏移鍵。
+- **為什麼 `follow` 不是「區域同樣位移」**：Revit 2024 API 讀不到也寫不了 Plan Region 的 View Range（`BuiltInParameter.PLAN_REGION_VIEW_RANGE` 的 `StorageType＝None`；`RevitAPI.xml` 沒有 `PlanViewRegion`，`PlanViewRange` 只能取自 `ViewPlan.GetViewRange`）。所以 `follow`＝在同一個 TransactionGroup 內**暫時刪除視圖擁有的 Plan Region（相依視圖加上主視圖擁有的）**，整張視圖套視圖自己（已位移）的範圍，匯出，RollBack。匯出內容的 `planRegions[]` 因此為空；被移除的 id 在 `viewRangeOverride.planRegions.removedIds`。
+- **還原核對**：RollBack 後重新收集區域 id 與移除前逐一比對（`ViewRangeOverrideMath.SameIdSet`）；`viewRangeOverride.planRegions.restored`、回應 `planRegionsRestored`。區域沒全回來＝`rolledBack:false`、指令 `Success＝false`（同 View Range 沒還原）。例外路徑也 RollBack。
+- 輸出（有用 `viewRangeOverride` 時才有）：`viewRangeOverride.planRegions{mode, removedIds[], removedCount, restored}`；回應 `planRegionsMode`、`planRegionsRemoved`、`planRegionsRestored`；`notes` 說明做法。
+- **未驗證（風險最高）**：`Document.Delete` 刪 Plan Region 是否成功、RollBack 後 id 是否一致、相依視圖主視圖的區域處理。步驟見 `verify_0.7.21.md` §2。
+
+### 40.3 `export_levels`（新指令，schema `drawing2d-levels` v1，units＝m）
+
+- 輸出：`view`（含 `kind`）、`head`（全視圖共通的標頭符號半徑／文字高度，查不到為 null）、`headTypes[]`（每個 Level 類型的 `typeParams`／`head`）、`levels[]`、`stats`、`notes`、`warnings`。
+- `levels[]`：`id`、`uniqueId`、`name`、`elevationFt`／`elevationM`、`text{name, elevationDisplay}`（標頭文字：名稱＋專案單位的高度字串）、`isStructural`、`visibleInView`、`typeId`／`typeName`、`style{pen, c, pat, patName}`（類型參數 `Line Weight`／`Color`／`Line Pattern`；V/G 對 Levels 類別的覆寫未套用）、`head`（`symbolId`＝類別 OST_LevelHeads 的族群類型、`radiusPaperMm`、`textHeightFt`、來源）。
+- 視圖內（`CanBeVisibleInView`）才有：`extentEnd0／1`、`is2dEnd0／1`、`viewSpecificPath3dM`／`modelInViewPath3dM`（`GetCurvesInView`，世界 XYZ，公尺）、`viewPath3dM`＋`viewPathUv`（視圖 uv，公尺；優先 ViewSpecific，同 `export_grids` 0.7.8）、`viewPathKind`、`horizontalInView`、`expectedVFt`／`vFt`（視圖 up＝+Z 時，v 應等於 Level 高度－視圖原點高度）、`bubbleApiEnd0／1`／`bubbleEnd0／1`（旗標且類型有標頭符號）、`hasBubbleEnd0／1`、`leaderEnd0／1`（含 `xyz`／`uv`）。
+- 平面視圖不畫 Level 線（`notes` 說明）；連結模型內的 Level 不輸出。`tools/check_levels.py` 對同視圖 `export_view_2d` 核對（Level 線水平、v 一致、標頭名稱在 Levels 元件的文字裡）。
+- **未驗證**：全部（Revit API 層）；類型參數名稱用英文介面名（`Line Weight`／`Color`／`Line Pattern`），非英文介面可能讀不到（`style` 為空）。
+
+### 40.4 `export_view_markers` 對剖面／立面 host
+
+- 標記收集（`FilteredElementCollector(doc, view.Id)`）、Viewer→視圖對照、2D 匯出的線與文字本來就不限平面；0.7.21 確認並補：`view.kind`、垂直 host 的 `notes`（`markers＝[]` 是正常結果）、`derived.sectionLine3d`（剖面／詳圖）／`derived.cropPolygon3d`（callout）＝世界 XYZ（公尺）與以**真實 Z** 投影的 `uv`。0.7.20 以前 `derived.sectionLine／cropPolygon` 的 `uv` 以 host 原點高度投影（`LineObj`），host 是垂直視圖時不可信；`bbox`／`center` 的 `uv` 一直用真實 Z。純函式 `ViewMarkerMath.Point3d／RectCorners3d／SectionLine3d`。
+- **未驗證**：Revit 在 A301／A201 實際會畫哪些標記（目標 677684、855058）；`derived.*3d` 與 2D 匯出畫出的線是否一致。
+
+### 40.5 0.7.20 審查小修
+
+- **`check_cut_patterns.py` 兩個分母**：嚴格＝所有短 projection 線；預設＝排除「沒命中、且線寬異於該元件命中線眾數線寬（差 >5%）」的線。0.7.20 還會因「只在切面範圍外」排除，0.7.21 起不再（`--exclude-outside` 還原）：範圍判斷對帷幕框、相鄰元件的切面線不可靠（L3 有 5 條帷幕框短線只因範圍外被移出）。報告的合計、各圖樣表（`命中%預設`／`命中%嚴格`／`異線寬排除`）、結果行都印兩個；閘門 `--gate-basis strict（預設）｜default｜both`。`--no-region-filter`＝不排除任何線（兩個分母相同）。離線（cp0720，預設分母／嚴格分母）：P0 100.00／99.76、L3 95.25／93.64、A301 46.12／45.77（`--exclude-outside`：98.83／45.77）、A201 98.77／93.43、1460399 100.00／97.49、2354138 99.49／99.49。
+- **`export_view_2d` 的 `fillPatterns` key＝patternKey**：主文件＝圖樣 id 字串（同前）；連結文件＝`L<連結實例id>:<圖樣id>`，值多 `linkInstanceId`、`patternId`。元件／填充區的前景背景圖樣：`fgPattern`／`bgPattern` 欄位不變（連結文件內的 id），連結元件另給 `fgPatternKey`／`bgPatternKey`（`elements[].fill／fillOverride／catFillOverride／materials[].cut／surface` 與 `fills[]`）；主文件元件沒有 `*PatternKey`。0.7.20 以前 key 是圖樣 id，主檔與連結同 id 不同定義時先寫入者勝（Snowdon 沒遇到）。
+- L3 `Wood - Finish` 13／37（0.7.20 log；0.7.21 預設分母 13／49）、方向不符 24（36）：**仍未說明**（圖樣 28915 只有 1 組 FillGrid；Curtain Wall Mullions 的短線多半不是圖樣線）。
+- `verify_0.7.20.md` 實測欄照抄 11:40 實機 log。
+
+### 40.6 查不到／未驗證
+
+| 項目 | 狀態 |
+|---|---|
+| 外掛 `type is HostObjAttributes`、柱退回材料圖樣（Revit API 層） | 未驗證（`verify_0.7.21.md` §1；離線以 `compoundStructure` 代理預演） |
+| `planRegions:"follow"` 刪除／還原 Plan Region | 未驗證（`verify_0.7.21.md` §2；第一次在實機刪除元件再 RollBack） |
+| 帶 vs depth（L2 host Plan Region 1350641 內外） | 仍未決（`follow` 做出沒有區域的對照後才能判斷） |
+| `export_levels`、`export_view_markers` 的垂直 host | 未驗證（`verify_0.7.21.md` §3） |
+| Slab Edge Coarse 用型別填充或材料 | 未查證 |
+| L3 Wood - Finish 36 條方向不符 | 未說明 |

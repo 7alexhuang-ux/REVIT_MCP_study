@@ -20,16 +20,52 @@ namespace RevitDrawingExport.Core
         /// <summary>改完讀回與要求值、RollBack 後讀回與原值的比對容差（英呎）。</summary>
         public const double Tol = 1e-6;
 
-        /// <summary>解析要求物件。未知鍵、非數字、NaN／無限大、超過 ±1000 ft、一個鍵都沒有都丟 ArgumentException（直接報錯，不默默略過）。</summary>
+        /// <summary>0.7.21：viewRangeOverride 內的選項鍵：planRegions＝"ignore"（預設，區域不動）｜"follow"（見 <see cref="ParsePlanRegions"/>）。</summary>
+        public const string PlanRegionsKey = "planRegions";
+        public const string PlanRegionsIgnore = "ignore";
+        public const string PlanRegionsFollow = "follow";
+
+        /// <summary>
+        /// 0.7.21：解析 viewRangeOverride.planRegions。省略／null＝ignore；"ignore"／"follow"（不分大小寫）；其他值丟 ArgumentException。
+        /// follow 的實作：Revit 2024 API 沒有讀寫 Plan Region View Range 的途徑（RevitAPI.xml：PLAN_REGION_VIEW_RANGE 參數 StorageType 為 None），
+        /// 所以不能「讓區域範圍同樣位移」；改成在同一個 TransactionGroup 內「暫時移除視圖擁有的 Plan Region」，整張視圖就套視圖自己（已位移）的範圍，匯出後隨 RollBack 還原。
+        /// </summary>
+        public static string ParsePlanRegions(JObject o)
+        {
+            JToken t;
+            if (o == null || !o.TryGetValue(PlanRegionsKey, out t) || t.Type == JTokenType.Null) return PlanRegionsIgnore;
+            if (t.Type != JTokenType.String)
+                throw new ArgumentException("viewRangeOverride.planRegions 必須是字串 \"ignore\" 或 \"follow\"，收到 " + t.Type);
+            string s = t.Value<string>().Trim().ToLowerInvariant();
+            if (s == PlanRegionsIgnore || s == PlanRegionsFollow) return s;
+            throw new ArgumentException("viewRangeOverride.planRegions＝「" + t.Value<string>() + "」不認得（可用：ignore、follow）");
+        }
+
+        /// <summary>兩份元件 id 集合是否相同（RollBack 後 Plan Region 是否全部回來）；diff 回傳缺少／多出的 id。</summary>
+        public static bool SameIdSet(IEnumerable<long> before, IEnumerable<long> after, out string diff)
+        {
+            var b = new HashSet<long>(before ?? new long[0]);
+            var a = new HashSet<long>(after ?? new long[0]);
+            var missing = b.Where(x => !a.Contains(x)).OrderBy(x => x).ToList();
+            var extra = a.Where(x => !b.Contains(x)).OrderBy(x => x).ToList();
+            diff = null;
+            if (missing.Count == 0 && extra.Count == 0) return true;
+            diff = (missing.Count > 0 ? "缺少 " + string.Join(",", missing) : "") + (missing.Count > 0 && extra.Count > 0 ? "；" : "") + (extra.Count > 0 ? "多出 " + string.Join(",", extra) : "");
+            return false;
+        }
+
+        /// <summary>解析要求物件。未知鍵、非數字、NaN／無限大、超過 ±1000 ft、一個偏移鍵都沒有（planRegions＝follow 時可以沒有，只做「移除區域」）都丟 ArgumentException（直接報錯，不默默略過）。</summary>
         public static double?[] Parse(JObject o)
         {
             if (o == null) throw new ArgumentException("viewRangeOverride 必須是物件，例：{\"cutOffsetFt\":4,\"bottomOffsetFt\":0,\"depthOffsetFt\":-4}");
             var req = new double?[4];
+            string regions = ParsePlanRegions(o);
             foreach (var kv in o)
             {
+                if (kv.Key == PlanRegionsKey) continue;
                 int i = Array.IndexOf(RequestKeys, kv.Key);
                 if (i < 0)
-                    throw new ArgumentException("viewRangeOverride 不認得的鍵「" + kv.Key + "」（可用：" + string.Join("、", RequestKeys) + "）");
+                    throw new ArgumentException("viewRangeOverride 不認得的鍵「" + kv.Key + "」（可用：" + string.Join("、", RequestKeys) + "、" + PlanRegionsKey + "）");
                 var t = kv.Value;
                 if (t.Type == JTokenType.Null) continue;     // null＝不改（與省略相同）
                 if (t.Type != JTokenType.Integer && t.Type != JTokenType.Float)
@@ -39,7 +75,7 @@ namespace RevitDrawingExport.Core
                     throw new ArgumentException("viewRangeOverride." + kv.Key + "＝" + v.ToString(CultureInfo.InvariantCulture) + " 不合理（需為有限數字，絕對值 ≤ " + MaxAbsOffsetFt + " ft）");
                 req[i] = v;
             }
-            if (!req.Any(x => x.HasValue))
+            if (!req.Any(x => x.HasValue) && regions != PlanRegionsFollow)
                 throw new ArgumentException("viewRangeOverride 至少要有一個鍵（" + string.Join("、", RequestKeys) + "）");
             return req;
         }

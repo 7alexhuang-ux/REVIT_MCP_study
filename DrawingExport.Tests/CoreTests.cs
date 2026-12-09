@@ -335,7 +335,7 @@ namespace DrawingExport.Tests
             d.Patterns[77] = new PatternRec { Id = 77, Name = "Dash", Dash = new[] { 0.01, 0.005 } };
             d.Elements[0].Fill = new FillStyleRec { FgPattern = 5, FgColor = "#123456", Source = "filledRegionType" };
             d.Elements[0].Materials.Add(new MaterialFillRec { Id = 3, Name = "Brick", Cut = new FillStyleRec { FgPattern = 5, FgColor = "#654321", Source = "materialCut" } });
-            d.FillPatterns[5] = new FillPatternRec { Id = 5, Name = "Diagonal crosshatch", Target = "Drafting", Grids = { new FillGridRec { AngleDeg = 45, OriginU = 0, OriginV = 0, Shift = 0, Offset = 0.01, Segments = new[] { 0.0 } } } };
+            d.FillPatterns["5"] = new FillPatternRec { Id = 5, Name = "Diagonal crosshatch", Target = "Drafting", Grids = { new FillGridRec { AngleDeg = 45, OriginU = 0, OriginV = 0, Shift = 0, Offset = 0.01, Segments = new[] { 0.0 } } } };
             d.Fills.Add(new FillRec { Elem = 0, Pts = new[] { 0.0, 0, 1, 0, 1, 1 } });
             LineClassifier.Run(d); FillResolver.Apply(d);
             var j = JObject.Parse(DrawingJsonWriter.ToJson(d));

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check_cut_patterns.py（0.7.17；0.7.18 改多層試配與按圖樣分組；0.7.19 剖面座標與閘門報錯；0.7.20 連結圖樣補定義、同角度多組 FillGrid、非圖樣短線單獨計數）
+"""check_cut_patterns.py（0.7.17；0.7.18 改多層試配與按圖樣分組；0.7.19 剖面座標與閘門報錯；0.7.20 連結圖樣補定義、同角度多組 FillGrid、非圖樣短線單獨計數；0.7.21 嚴格／預設兩個分母）
 
 網頁牆缺口主因疑似「材料切面填充圖樣（例：混凝土 Cut Pattern）」：Revit 把圖樣輸出成大量短 projection 線，網頁沒畫。
 本工具驗證 export_cut_patterns 的圖樣定義＋切面多邊形，能不能重建出 export_view_2d 裡那批短 projection 線。
@@ -37,6 +37,11 @@
       ③沒命中、且（不在元件切面範圍＝cls＝cut 線外框＋奇偶規則內，或線寬異於該元件命中線的眾數線寬）的短線單獨計數、不進命中率
         （多為斜視牆面上的表面圖樣、輪廓／邊界細線；命中的線照算命中；--no-region-filter 還原 0.7.19 算法；排除條數一律列在報表）；
       ④沒有可比對元件時：只有立面或 cutElements＝0 才「不適用」（結束碼 0），其他視圖＝未通過（結束碼 1）。
+
+  0.7.21 兩個分母（0.7.20 審查：L3 預設 96.78％過、嚴格 93.64％不過，只印預設會掩蓋）：
+      嚴格＝所有短 projection 線；預設＝排除「沒命中、且線寬異於該元件命中線眾數線寬」的線（輪廓／邊界細線）。
+      只因「在切面範圍外」不再移出分母（0.7.20 會；L3 有 5 條帷幕框短線因此被移出）——範圍外但線寬正常的沒命中線算失敗，另列條數。
+      報告（合計、各圖樣、結果行）兩個命中率都印；閘門 --gate-basis strict（預設，以嚴格為準）｜default｜both。
 
   --selftest   合成資料驗證本工具自身的判斷邏輯（含「位移錯了命中率掉下來」的失敗案例）。
 
@@ -202,7 +207,7 @@ def synth_from_export(d):
         for key, nm in (("fillOverride", "elementOverride"), ("fill", "filledRegionType"), ("catFillOverride", "categoryOverride")):
             s = e.get(key)
             if s and s.get("fgPattern", -1) is not None and s.get("fgPattern", -1) >= 0:
-                fg, src = s["fgPattern"], nm
+                fg, src = s.get("fgPatternKey", s["fgPattern"]), nm   # 0.7.21：連結文件的圖樣另給 fgPatternKey（fillPatterns 的 key）
                 cands = [fg]  # 覆寫套用到所有層：只有一個候選
                 break
         if fg is None:
@@ -210,6 +215,7 @@ def synth_from_export(d):
                 c = m.get("cut") or {}
                 p = c.get("fgPattern", -1)
                 if p is not None and p >= 0:
+                    p = c.get("fgPatternKey", p)   # 0.7.21：連結文件的圖樣用 patternKey
                     if fg is None:
                         fg, src = p, "materialCut"
                     if p not in cands:
@@ -472,11 +478,17 @@ class GateError(Exception):
     pass
 
 
-def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, out=print, gate=None, model_uv=(0.0, 0.0), region_filter=True):
+def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, out=print, gate=None, model_uv=(0.0, 0.0), region_filter=True, gate_basis="strict", stats_out=None, exclude_outside=False):
     """gate：圖樣名稱清單（不分大小寫）。有給（且不是 all）時結束判定只看這些圖樣的命中率；**0.7.19：閘門圖樣在本視圖沒出現就丟 GateError**
     （不再默默退回整體命中率；例外：整個視圖沒有可比對的元件＝不適用，回傳 ok＝True）。None／空／all＝看整體。
     model_uv：Model 圖樣額外位移（模型原點在視圖 uv 的落點，見 model_origin_uv）；Drafting 圖樣不加。
-    回傳 (ok, 整體命中率, 各圖樣統計 dict)。"""
+    0.7.21：命中率有兩個分母——
+      嚴格＝所有短 projection 線（含被排除的）；預設＝排除「沒命中、且線寬異於該元件命中線眾數線寬」的線（輪廓／邊界細線，不是圖樣線）。
+      0.7.20 還會因「只在切面範圍外」排除沒命中的線，0.7.21 起範圍外但線寬正常的線留在分母（算失敗，另列條數）。
+    gate_basis：strict（預設，閘門以嚴格分母為準）｜default｜both（兩個都要達標）。兩個命中率報告一律都印。
+    exclude_outside：True＝另把「沒命中、只因在切面範圍外」的線也從預設分母排除（0.7.20 的算法；A301 的 619623 斜視牆面 Sand 表面圖樣 1,072 條靠它排除）。預設 False。
+    stats_out：dict，會寫入 {"default": 整體預設命中率, "strict": 整體嚴格命中率, "excluded": 被排除條數, "shorts": 嚴格分母}。
+    回傳 (ok, 整體命中率（預設分母）, 各圖樣統計 dict)。"""
     by = element_lines(d)
     rows = []
     tot = collections.Counter()
@@ -550,12 +562,14 @@ def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, 
                 pick = primary
             gi, k, key, resid, status = res[pick][i]
             diffw = modal_w is not None and ws[i] is not None and abs(ws[i] - modal_w) > 0.05 * modal_w
-            if status != "ok" and (outs[i] or diffw):
-                # 0.7.20：切面範圍外、又沒命中圖樣的線＝不是切面圖樣（多為斜視牆面上的表面圖樣、投影細線），單獨計數、不進命中率。
-                # 範圍外但命中的線照算命中（元件的切面線常歸給相鄰元件，範圍判斷不可靠到能剔除命中）。
+            if status != "ok" and (diffw or (exclude_outside and outs[i])):
+                # 沒命中、且線寬異於該元件命中線的眾數線寬＝輪廓／邊界細線，不是圖樣線：單獨計數、不進「預設」分母（「嚴格」分母仍含）。
+                # 命中的線照算命中。0.7.21：只因「在切面範圍外」不再移出分母（0.7.20 會；範圍判斷對帷幕框、相鄰元件的切面線不可靠），改只記條數 kept_out。
                 st["outside"] += 1
                 n_outmiss += 1
                 continue
+            if status != "ok" and outs[i]:
+                tot["kept_out"] += 1   # 範圍外、線寬正常、沒命中：留在分母（算失敗），另列條數（--exclude-outside 時不會走到這裡）
             st[status] += 1
             g = groups.setdefault(pick, {"els": set(), "all": 0, "ok": 0, "noangle": 0, "perp": 0, "dash": 0, "outside": 0, "name": pats[str(pick)].get("name")})
             g["els"].add(e["id"])
@@ -596,23 +610,29 @@ def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, 
     if len(rows) > 25:
         out("…（其餘 %d 個元件略）" % (len(rows) - 25))
     allh = tot["ok"] / float(tot["all"]) if tot["all"] else 0.0
+    strict_all = tot["all"] + tot["outside"]
+    stricth = tot["ok"] / float(strict_all) if strict_all else 0.0
+    if stats_out is not None:
+        stats_out.update({"default": allh, "strict": stricth, "excluded": tot["outside"], "shorts": strict_all, "keptOutOfRange": tot["kept_out"]})
     out("")
-    out("合計：有圖樣且有短 projection 線的元件 %d 個（其中多層試配 %d 個）；短線 %d 條；命中 %d（%.2f%%）；方向不符 %d；垂直距離超差 %d；落在空白段 %d" % (
-        len(rows), sum(1 for r in rows if "＋" in r[6]), tot["all"], tot["ok"], 100 * allh, tot["noangle"], tot["perp"], tot["dash"]))
+    out("合計：有圖樣且有短 projection 線的元件 %d 個（其中多層試配 %d 個）；短線 %d 條；命中 %d（預設分母 %.2f%%；嚴格分母 %d 條 %.2f%%）；方向不符 %d；垂直距離超差 %d；落在空白段 %d" % (
+        len(rows), sum(1 for r in rows if "＋" in r[6]), tot["all"], tot["ok"], 100 * allh, strict_all, 100 * stricth, tot["noangle"], tot["perp"], tot["dash"]))
     if region_filter:
-        out("沒命中、且不在切面範圍內或線寬異於圖樣線的短 projection 線 %d 條（不計入上列；不是切面圖樣，多為斜視牆面上的表面圖樣、輪廓／邊界細線；範圍外或線寬不同但命中的線照算命中）" % tot["outside"])
+        out("預設分母排除：沒命中、且線寬異於該元件命中線眾數線寬的短 projection 線 %d 條（輪廓／邊界細線，不是圖樣線；嚴格分母仍含）；只因在切面範圍外、線寬正常而沒命中的 %d 條 0.7.21 起留在分母（算失敗）" % (tot["outside"], tot["kept_out"]))
     out("")
-    out("各圖樣命中率（短線歸到命中的圖樣；全未中時歸到該元件命中最多的圖樣）：")
-    out("  %-24s %-6s %-7s %-7s %-8s %-7s %-6s %-6s %s" % ("圖樣", "元件", "短線", "命中", "命中%", "方向不符", "perp", "空白段", "範圍外"))
+    out("各圖樣命中率（短線歸到命中的圖樣；全未中時歸到該元件命中最多的圖樣；預設＝排除異線寬未命中線，嚴格＝全部短線）：")
+    out("  %-24s %-6s %-7s %-7s %-9s %-9s %-7s %-6s %-6s %s" % ("圖樣", "元件", "短線", "命中", "命中%預設", "命中%嚴格", "方向不符", "perp", "空白段", "異線寬排除"))
     gate_names = [x.strip().lower() for x in (gate or []) if x and x.strip().lower() != "all"]
     gate_hit = []
     for pid, g in sorted(groups.items(), key=lambda kv: -kv[1]["all"]):
         rate = g["ok"] / float(g["all"]) if g["all"] else 0.0
+        g_strict_n = g["all"] + g["outside"]
+        srate = g["ok"] / float(g_strict_n) if g_strict_n else 0.0
         is_gate = bool(g["name"]) and g["name"].lower() in gate_names
-        out("  %-24s %-6d %-7d %-7d %-8.2f %-7d %-6d %-6d %-6d%s" % (
-            ("%s %s" % (pid, g["name"]))[:24], len(g["els"]), g["all"], g["ok"], 100 * rate, g["noangle"], g["perp"], g["dash"], g["outside"], "  ← 閘門" if is_gate else ""))
+        out("  %-24s %-6d %-7d %-7d %-9.2f %-9.2f %-7d %-6d %-6d %-6d%s" % (
+            ("%s %s" % (pid, g["name"]))[:24], len(g["els"]), g["all"], g["ok"], 100 * rate, 100 * srate, g["noangle"], g["perp"], g["dash"], g["outside"], "  ← 閘門" if is_gate else ""))
         if is_gate:
-            gate_hit.append((g["name"], g["ok"], g["all"], rate))
+            gate_hit.append((g["name"], g["ok"], g["all"], rate, g_strict_n, srate))
     if not groups:
         # 0.7.20（0.7.19 審查建議）：只有「立面」或「沒有被剖切元件（cutElements＝0）」才是不適用；其他視圖沒有可比對的元件
         # 多半是漏判 cut、圖樣全是實心、或短線全被排除，靜默通過會掩蓋問題 → 失敗（結束碼 1）
@@ -622,18 +642,27 @@ def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, 
             return True, 0.0, groups
         out("結果：未通過（本視圖有 %d 個被剖切元件，但沒有任何「有非實心圖樣、且有短 projection 線」的可比對元件；視圖類型 %s。可能漏判 cut、圖樣全是實心，或短線全被排除；確定是這種視圖請用 --gate-pattern all 並自行判讀）" % (len(els), vtype))
         return False, 0.0, groups
+
+    def _pass(r_default, r_strict):
+        if gate_basis == "default":
+            return r_default >= min_hit
+        if gate_basis == "both":
+            return r_default >= min_hit and r_strict >= min_hit
+        return r_strict >= min_hit
+
     if gate_names:
         present = set(g["name"].lower() for g in groups.values() if g["name"])
         missing = [n for n in gate_names if n not in present]
         if missing:
             raise GateError("閘門圖樣 %s 在本視圖沒有出現（出現的圖樣：%s）；請用 --gate-pattern 指定本視圖有的圖樣名稱，或 --gate-pattern all 改看整體命中率" % (
                 "、".join(x.strip() for x in gate if x.strip().lower() in missing),"、".join(sorted(set(g["name"] for g in groups.values() if g["name"]))) or "無"))
-        ok = all(r >= min_hit for _, _, _, r in gate_hit)
-        basis = "閘門圖樣 " + "、".join("%s %d/%d＝%.2f%%" % (n, o, a, 100 * r) for n, o, a, r in gate_hit) + "；其他圖樣列觀察，不影響結果"
+        ok = all(_pass(rd, rs) for _, _, _, rd, _, rs in gate_hit)
+        basis = "閘門圖樣 " + "、".join("%s 預設 %d/%d＝%.2f%%、嚴格 %d/%d＝%.2f%%" % (n, o, a, 100 * rd, o, sn, 100 * rs) for n, o, a, rd, sn, rs in gate_hit) + "；其他圖樣列觀察，不影響結果"
     else:
-        ok = allh >= min_hit
-        basis = "整體命中率 %.2f%%" % (100 * allh)
-    out("結果：%s（%s；命中率門檻 %.0f%%，位移 %s，Model 圖樣專案原點落點 %s，容差 %.3f ft，方向容差 %.2f°）" % ("通過" if ok else "未通過", basis, 100 * min_hit, shift, (round(model_uv[0], 4), round(model_uv[1], 4)), tol, ang_tol))
+        ok = _pass(allh, stricth)
+        basis = "整體命中率 預設 %.2f%%、嚴格 %.2f%%" % (100 * allh, 100 * stricth)
+    out("結果：%s（%s；閘門以%s分母為準；命中率門檻 %.0f%%，位移 %s，Model 圖樣專案原點落點 %s，容差 %.3f ft，方向容差 %.2f°）" % (
+        "通過" if ok else "未通過", basis, {"strict": "嚴格", "default": "預設", "both": "兩個"}.get(gate_basis, gate_basis), 100 * min_hit, shift, (round(model_uv[0], 4), round(model_uv[1], 4)), tol, ang_tol))
     return ok, allh, groups
 
 
@@ -783,16 +812,35 @@ def selftest():
     d8["lines"].append({"e": 0, "cls": "projection", "p": [10.0, 1.0, 10.0, 1.4], "w": 0.001})            # 範圍內、90° 沒命中、線寬不同
     d8["lines"].append({"e": 0, "cls": "projection", "p": [20.0, 1.0, 20.0, 1.4], "w": 0.00025})          # 範圍內、90° 沒命中、線寬相同
     st8 = []
-    ok8, rate8, g8 = check(s8, e8, p8, d8, (0.0, 0.0), 0.02, 0.75, 1.0, 0.0, 0.001, out=st8.append)
-    ck("範圍外沒命中、線寬不同沒命中的線單獨計數（outside＝2）、線寬相同的範圍內沒命中仍算失敗（方向不符 1）",
-       g8[1]["outside"] == 2 and g8[1]["noangle"] == 1, str({k: g8[1][k] for k in ("all", "ok", "noangle", "outside")}))
+    st8d = {}
+    ok8, rate8, g8 = check(s8, e8, p8, d8, (0.0, 0.0), 0.02, 0.75, 1.0, 0.0, 0.001, out=st8.append, stats_out=st8d)
+    ck("0.7.21：線寬不同沒命中的線單獨排除（outside＝1）；範圍外但線寬相同的沒命中線留在分母（perp 1）、範圍內線寬相同的也算失敗（方向不符 1）",
+       g8[1]["outside"] == 1 and g8[1]["noangle"] == 1 and g8[1]["perp"] == 1, str({k: g8[1][k] for k in ("all", "ok", "noangle", "perp", "outside")}))
+    ck("0.7.21：嚴格分母 ＝ 預設分母 ＋ 被排除的線", abs(st8d["strict"] - g8[1]["ok"] / float(g8[1]["all"] + g8[1]["outside"])) < 1e-9 and st8d["strict"] < st8d["default"], str(st8d))
+    ck("0.7.21：報告同時印預設與嚴格命中率", any("嚴格分母" in x and "預設分母" in x for x in st8) and any("命中%嚴格" in x for x in st8))
     st9 = []
     ok9, rate9, g9 = check(s8, e8, p8, d8, (0.0, 0.0), 0.02, 0.75, 1.0, 0.0, 0.001, out=st9.append, region_filter=False)
-    ck("--no-region-filter 重現舊算法：3 條都算失敗、命中率較低", g9[1]["outside"] == 0 and rate9 < rate8, "%.4f < %.4f" % (rate9, rate8))
-    ck("報告有『沒命中、且不在切面範圍內』說明", any("不在切面範圍內或線寬異於圖樣線" in x for x in st8))
+    ck("--no-region-filter 重現舊算法：3 條都算失敗（沒有任何排除）、命中率較低", g9[1]["outside"] == 0 and rate9 < rate8, "%.4f < %.4f" % (rate9, rate8))
+    ck("報告有『預設分母排除』說明", any("預設分母排除" in x for x in st8))
+    st8x = {}
+    ok8x, rate8x, g8x = check(s8, e8, p8, d8, (0.0, 0.0), 0.02, 0.75, 1.0, 0.0, 0.001, out=lambda *_: None, stats_out=st8x, exclude_outside=True)
+    ck("--exclude-outside（0.7.20 算法）：範圍外沒命中的線也排除（outside＝2），預設分母命中率較高", g8x[1]["outside"] == 2 and st8x["default"] > st8d["default"] and abs(st8x["strict"] - st8d["strict"]) < 1e-12, str(st8x))
     # 範圍外但「命中」的線照算命中：把一條完整重建的 dash 平移到範圍外不可能命中，改以範圍判斷的 inside 直接驗
     reg = CutRegion([[0.0, 0.0, 4.0, 0.0], [4.0, 0.0, 4.0, 2.0], [4.0, 2.0, 0.0, 2.0], [0.0, 2.0, 0.0, 0.0]])
     ck("CutRegion：方塊內／邊界上算區內、外面算區外", reg.inside(2.0, 1.0) and reg.inside(4.02, 1.0) and not reg.inside(4.5, 1.0) and not reg.inside(2.0, 3.0))
+    # ---- 0.7.21：閘門分母。構造：閘門圖樣預設 100%（全部命中）但嚴格 < 門檻（加幾條線寬異常的失敗線 → 預設排除、嚴格含）
+    d10 = json.loads(json.dumps(d))
+    for l in d10["lines"]:
+        if l["cls"] == "projection":
+            l["w"] = 0.00025
+    for i in range(10):
+        d10["lines"].append({"e": 0, "cls": "projection", "p": [5.0 + i, 1.0, 5.0 + i, 1.4], "w": 0.001})   # 90° 沒命中、線寬異於眾數
+    s10, e10, p10 = synth_from_export(d10)
+    sd10 = {}
+    okS, _r, _g = check(s10, e10, p10, d10, (0.0, 0.0), 0.02, 0.75, 1.0, 0.99, 0.001, out=lambda *_: None, gate=["T"], gate_basis="strict", stats_out=sd10)
+    okD, _r, _g = check(s10, e10, p10, d10, (0.0, 0.0), 0.02, 0.75, 1.0, 0.99, 0.001, out=lambda *_: None, gate=["T"], gate_basis="default")
+    okB, _r, _g = check(s10, e10, p10, d10, (0.0, 0.0), 0.02, 0.75, 1.0, 0.99, 0.001, out=lambda *_: None, gate=["T"], gate_basis="both")
+    ck("閘門基準：default 通過、strict 與 both 未通過（排除了 10 條異線寬線）", okD and (not okS) and (not okB) and sd10["excluded"] == 10 and sd10["default"] >= 0.99 > sd10["strict"], str(sd10))
     # ---- 0.7.20：groups 空時只有立面／cutElements＝0 才算不適用，其他視圖有被剖切元件卻沒有可比對的＝失敗
     dsec = json.loads(json.dumps(d)); dsec["view"]["viewType"] = "Section"
     dsec["lines"] = [l for l in dsec["lines"] if l["cls"] != "projection"]
@@ -803,6 +851,12 @@ def selftest():
     delev = json.loads(json.dumps(dsec)); delev["view"]["viewType"] = "Elevation"
     okel, _re, _ge = check(ss, es, ps, delev, (0.0, 0.0), 0.02, 0.75, 1.0, 0.95, 0.001, out=lambda *_: None)
     ck("立面沒有可比對的元件：不適用、通過", okel)
+    # ---- 0.7.21：export_view_2d 的 fillPatterns 用 patternKey；連結元件的 fgPatternKey 優先於 fgPattern（同 id 不同定義不互蓋）
+    d11 = json.loads(json.dumps(d))
+    d11["fillPatterns"] = {"1": d["fillPatterns"]["1"], "L9:1": {"name": "LinkedOther", "target": "Drafting", "solid": False, "grids": d["fillPatterns"]["1"]["grids"]}}
+    d11["elements"][0]["materials"] = [{"name": "m", "cut": {"fgPattern": 1, "fgPatternKey": "L9:1"}}]
+    _s11, e11, _p11 = synth_from_export(d11)
+    ck("export_view_2d fgPatternKey 優先於 fgPattern（連結元件用 L9:1，不撞主文件的 1）", e11[0]["cands"] == ["L9:1"] and e11[0]["fg"] == "L9:1", str(e11[0]["cands"]))
     # ---- 0.7.20：連結模型圖樣（舊輸出主文件找不到）用同視圖 export_view_2d 的 fillPatterns 補；新輸出用 patternKey
     cpx = {"view": {"scale": 96}, "patterns": {"748": {"id": 748, "name": None, "error": "找不到 FillPatternElement"}},
            "cutElements": [{"id": 1, "cat": "Walls", "type": "x", "host": False, "parts": [{"layers": [
@@ -835,8 +889,10 @@ def main(argv=None):
     ap.add_argument("--ang-tol", type=float, default=0.75)
     ap.add_argument("--min-hit", type=float, default=0.95)
     ap.add_argument("--gate-pattern", "--gate-patterns", dest="gate_patterns", default="Concrete", help="結束碼只看這些圖樣名稱（逗號分隔、不分大小寫，預設 Concrete）的命中率；本視圖沒出現就報錯（結束碼 2）；all＝改看整體命中率")
+    ap.add_argument("--gate-basis", choices=["strict", "default", "both"], default="strict", help="0.7.21：閘門用哪個分母——strict（預設）＝所有短 projection 線；default＝排除沒命中且線寬異常的線；both＝兩個都要達標。報告一律印兩個命中率")
+    ap.add_argument("--exclude-outside", action="store_true", help="0.7.20 算法：預設分母也排除「沒命中、只因在切面範圍外」的短線（A301 斜視牆面的表面圖樣靠它排除；範圍判斷對帷幕框、相鄰元件的切面線不可靠，所以 0.7.21 預設不排）")
     ap.add_argument("--no-model-origin", action="store_true", help="不替 Model 圖樣加上「模型原點在視圖 uv 的落點」位移（0.7.19 預設加；平面視圖本來就是 0,0）")
-    ap.add_argument("--no-region-filter", action="store_true", help="不排除切面範圍外的短 projection 線（0.7.20 預設排除；加此旗標重現 0.7.19 的算法）")
+    ap.add_argument("--no-region-filter", action="store_true", help="不排除任何短 projection 線（預設分母會排除沒命中且線寬異常的線；加此旗標＝預設分母等於嚴格分母，重現 0.7.19 的算法）")
     ap.add_argument("--min-dash-ft", type=float, default=0.05)
     ap.add_argument("--shift", default="0,0")
     ap.add_argument("--json-out")
@@ -866,7 +922,7 @@ def main(argv=None):
         gate = [x for x in a.gate_patterns.split(",") if x.strip()]
         muv = (0.0, 0.0) if a.no_model_origin else model_origin_uv(d)
         try:
-            ok, _, _g = check(scale, els, pats, d, shift, a.tol, a.ang_tol, a.short_ft, a.min_hit, a.min_dash_ft, gate=gate, model_uv=muv, region_filter=not a.no_region_filter)
+            ok, _, _g = check(scale, els, pats, d, shift, a.tol, a.ang_tol, a.short_ft, a.min_hit, a.min_dash_ft, gate=gate, model_uv=muv, region_filter=not a.no_region_filter, gate_basis=a.gate_basis, exclude_outside=a.exclude_outside)
         except GateError as ex:
             print("錯誤：%s" % ex)
             return 2

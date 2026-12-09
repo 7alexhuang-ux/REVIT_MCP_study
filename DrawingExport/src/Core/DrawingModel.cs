@@ -77,6 +77,12 @@ namespace RevitDrawingExport.Core
         public bool? Restored;
         /// <summary>為了能改 View Range 而暫時脫離視圖樣板（RollBack 會還原）。</summary>
         public bool TemplateDetached;
+        /// <summary>0.7.21：planRegions 選項："ignore"（預設）｜"follow"（暫時移除視圖擁有的 Plan Region，匯出後隨 RollBack 還原）。</summary>
+        public string PlanRegionsMode = "ignore";
+        /// <summary>0.7.21：follow 時被暫時移除的 Plan Region 元件 id（含相依視圖的主視圖所擁有者）。</summary>
+        public List<long> RegionsRemoved = new List<long>();
+        /// <summary>0.7.21：RollBack 後重新收集的 Plan Region id 與移除前相同＝true；null＝沒用 follow、不適用。</summary>
+        public bool? RegionsRestored;
         public List<string> Notes = new List<string>();
     }
 
@@ -266,10 +272,12 @@ namespace RevitDrawingExport.Core
     public sealed class FillStyleRec
     {
         public long FgPattern = -1, BgPattern = -1;
+        /// <summary>0.7.21：連結文件元件的圖樣 key（"L&lt;連結實例id&gt;:&lt;圖樣id&gt;"，同 export_cut_patterns 的 patternKey；對應 fillPatterns 的 key）；主文件元件為 null（key＝圖樣 id）。</summary>
+        public string FgPatternKey, BgPatternKey;
         public string FgColor, BgColor;
         public bool Masking;
         public string Source;
-        public bool IsEmpty => FgPattern < 0 && BgPattern < 0 && FgColor == null && BgColor == null;
+        public bool IsEmpty =>FgPattern < 0 && BgPattern < 0 && FgColor == null && BgColor == null;
     }
 
     public sealed class MaterialFillRec
@@ -289,6 +297,8 @@ namespace RevitDrawingExport.Core
     public sealed class FillPatternRec
     {
         public long Id;
+        /// <summary>0.7.21：圖樣所屬的連結實例 id；主文件＝-1。連結文件的圖樣 id 可能與主文件同號但定義不同，fillPatterns 的 key 因此改成 patternKey。</summary>
+        public long LinkInstanceId = -1;
         public string Name;
         public string Target;   // Drafting／Model
         public bool IsSolid;
@@ -319,6 +329,8 @@ namespace RevitDrawingExport.Core
         public string Src = "poly"; // poly＝OnPolylineSegments(IsFilled)；face＝OnFaceBegin 實驗路徑
         /// <summary>解析後的填充圖樣（由 FillResolver 依元件填充樣式推定；-1＝未知／純色）。</summary>
         public long FgPattern = -1, BgPattern = -1;
+        /// <summary>0.7.21：同 FillStyleRec.FgPatternKey（連結文件的圖樣才有）。</summary>
+        public string FgPatternKey, BgPatternKey;
         public string FgColor, BgColor;
         /// <summary>圖樣來源：elementOverride／filledRegionType／categoryOverride／materialCut／none。</summary>
         public string StyleSource = "none";
@@ -345,6 +357,7 @@ namespace RevitDrawingExport.Core
                 var s = Resolve(d.Elements[f.Elem]);
                 if (s == null) continue;
                 f.FgPattern = s.FgPattern; f.BgPattern = s.BgPattern; f.FgColor = s.FgColor; f.BgColor = s.BgColor;
+                f.FgPatternKey = s.FgPatternKey; f.BgPatternKey = s.BgPatternKey;
                 f.StyleSource = s.Source ?? "none";
             }
         }
@@ -395,11 +408,12 @@ namespace RevitDrawingExport.Core
         public List<TextRec> Texts = new List<TextRec>();
         public List<FillRec> Fills = new List<FillRec>();
         public Dictionary<long, PatternRec> Patterns = new Dictionary<long, PatternRec>();
-        public Dictionary<long, FillPatternRec> FillPatterns = new Dictionary<long, FillPatternRec>();
+        /// <summary>0.7.21：key＝patternKey（主文件＝圖樣 id 字串；連結文件＝"L&lt;連結實例id&gt;:&lt;圖樣id&gt;"，見 CutPatternMath.PatternKey）。0.7.20 以前 key 是 long 圖樣 id，主檔與連結同 id 不同定義時後來的被先到的蓋掉。</summary>
+        public Dictionary<string, FillPatternRec> FillPatterns = new Dictionary<string, FillPatternRec>();
         public List<PlanRegionRec> PlanRegions = new List<PlanRegionRec>();
         public List<LinkRec> Links = new List<LinkRec>();
         public ExportStats Stats = new ExportStats();
-        public string Exporter = "RevitDrawingExport 0.7.20";
+        public string Exporter = "RevitDrawingExport 0.7.21";
         public string RevitVersion;
         public string ExportedAtUtc;
     }
@@ -498,6 +512,12 @@ namespace RevitDrawingExport.Core
                     Prop(w, "applied", vo.Applied);
                     w.WritePropertyName("viewRangeRestored"); if (vo.Restored.HasValue) w.WriteValue(vo.Restored.Value); else w.WriteNull();
                     Prop(w, "templateDetached", vo.TemplateDetached);
+                    w.WritePropertyName("planRegions"); w.WriteStartObject();
+                    Prop(w, "mode", vo.PlanRegionsMode);
+                    w.WritePropertyName("removedIds"); w.WriteStartArray(); foreach (var rid in vo.RegionsRemoved) w.WriteValue(rid); w.WriteEndArray();
+                    Prop(w, "removedCount", vo.RegionsRemoved.Count);
+                    w.WritePropertyName("restored"); if (vo.RegionsRestored.HasValue) w.WriteValue(vo.RegionsRestored.Value); else w.WriteNull();
+                    w.WriteEndObject();
                     w.WritePropertyName("notes"); w.WriteStartArray(); foreach (var n in vo.Notes) w.WriteValue(n); w.WriteEndArray();
                     w.WriteEndObject();
                 }
@@ -524,9 +544,10 @@ namespace RevitDrawingExport.Core
                 foreach (var kv in d.FillPatterns)
                 {
                     var fp = kv.Value;
-                    w.WritePropertyName(kv.Key.ToString(CultureInfo.InvariantCulture));
+                    w.WritePropertyName(kv.Key);
                     w.WriteStartObject();
                     Prop(w, "name", fp.Name); Prop(w, "target", fp.Target); Prop(w, "solid", fp.IsSolid);
+                    if (fp.LinkInstanceId >= 0) { Prop(w, "linkInstanceId", fp.LinkInstanceId); Prop(w, "patternId", fp.Id); }
                     w.WritePropertyName("grids"); w.WriteStartArray();
                     foreach (var g in fp.Grids)
                     {
@@ -659,8 +680,10 @@ namespace RevitDrawingExport.Core
                     if (f.Transparency != 0) Prop(w, "t", f.Transparency);
                     Prop(w, "src", f.Src);
                     if (f.FgPattern >= 0) Prop(w, "fgPattern", f.FgPattern);
+                    if (f.FgPatternKey != null) Prop(w, "fgPatternKey", f.FgPatternKey);
                     if (f.FgColor != null) Prop(w, "fgColor", f.FgColor);
                     if (f.BgPattern >= 0) Prop(w, "bgPattern", f.BgPattern);
+                    if (f.BgPatternKey != null) Prop(w, "bgPatternKey", f.BgPatternKey);
                     if (f.BgColor != null) Prop(w, "bgColor", f.BgColor);
                     Prop(w, "styleSource", f.StyleSource);
                     w.WriteEndObject();
@@ -796,8 +819,10 @@ namespace RevitDrawingExport.Core
             if (f == null || f.IsEmpty) return;
             w.WritePropertyName(name); w.WriteStartObject();
             if (f.FgPattern >= 0) Prop(w, "fgPattern", f.FgPattern);
+            if (f.FgPatternKey != null) Prop(w, "fgPatternKey", f.FgPatternKey);
             if (f.FgColor != null) Prop(w, "fgColor", f.FgColor);
             if (f.BgPattern >= 0) Prop(w, "bgPattern", f.BgPattern);
+            if (f.BgPatternKey != null) Prop(w, "bgPatternKey", f.BgPatternKey);
             if (f.BgColor != null) Prop(w, "bgColor", f.BgColor);
             if (f.Masking) Prop(w, "masking", true);
             Prop(w, "source", f.Source);

@@ -270,6 +270,7 @@ namespace RevitDrawingExport.Export
             warnings.Add("0.7.18：過濾器覆寫只算 GetIsFilterEnabled＝true 且 GetFilterVisibility＝true 的過濾器（view.filters 列出全部與判斷）。");
             warnings.Add("0.7.20：連結模型元件的圖樣（resolved.fg／bg 帶 patternKey）從「連結文件」讀定義，patterns 的 key 是 L<連結實例id>:<圖樣id>；主文件元件的 key 仍是圖樣 id。連結元件的覆寫未處理（見 overridesNote），圖樣只可能來自材料或型別粗略填充。");
             warnings.Add("0.7.18：詳細程度（元件覆寫＞過濾器＞類別＞視圖，推定）為 Coarse 時，有 Coarse Scale Fill Pattern 參數的型別改用該型別參數（前景，無背景）當底層來源，不看材料切面圖樣；參數沒設圖樣＝resolved.fg 為 null；沒有這組參數的型別（族群、柱…）仍用材料。Medium／Fine 一律用材料。此對應為推定，待實機以 Coarse 視圖核對。");
+            warnings.Add("0.7.21：Coarse 時只有 HostObject（型別是 HostObjAttributes：牆、樓板、屋頂、天花板）用型別粗略填充；族群實例（柱、結構柱…）退回材料切面圖樣（part.coarseScaleFill.hostObject＝false，resolvedFrom＝materialCut）。依據：L3 柱 1275855 等答案短線與材料 Gypsum Wall Board 的 Sand 重合。");
 
             var vf = data.View;
             var root = new JObject
@@ -343,18 +344,22 @@ namespace RevitDrawingExport.Export
             if (type != null)
             {
                 var cinfo = CoarseInfo(type);
+                // 0.7.21：只有 HostObject（型別是 HostObjAttributes：牆、樓板、屋頂、天花板）在 Coarse 時用型別粗略填充；族群實例（柱…）退回材料圖樣
+                bool hostObj = type is HostObjAttributes;
                 if (cinfo != null)
                 {
+                    bool useType = CutPatternMath.UseTypeCoarseFill(true, hostObj);
                     coarseSlot = cinfo.Slot; // 可能為 null＝型別有這組參數但沒設圖樣
-                    coarseUsed = coarse;
+                    coarseUsed = coarse && useType;
                     part["coarseScaleFill"] = new JObject
                     {
-                        ["hasParameter"] = true, ["patternId"] = coarseSlot != null ? (JToken)coarseSlot.Pattern : JValue.CreateNull(), ["patternKey"] = coarseSlot != null && linkId >= 0 ? (JToken)CutPatternMath.PatternKey(coarseSlot.Pattern, linkId) : JValue.CreateNull(), ["color"] = cinfo.Color,
-                        ["usedForResolve"] = coarse,
-                        ["note"] = coarse ? "元件有效詳細程度＝Coarse：resolved 的前景改用此型別粗略填充，背景無（推定）" : "元件詳細程度不是 Coarse，resolved 仍用材料切面圖樣；此欄只供參考",
+                        ["hasParameter"] = true, ["hostObject"] = hostObj, ["patternId"] = coarseSlot != null ? (JToken)coarseSlot.Pattern : JValue.CreateNull(), ["patternKey"] = coarseSlot != null && linkId >= 0 ? (JToken)CutPatternMath.PatternKey(coarseSlot.Pattern, linkId) : JValue.CreateNull(), ["color"] = cinfo.Color,
+                        ["usedForResolve"] = coarseUsed,
+                        ["note"] = !useType ? "0.7.21：型別不是 HostObject（族群實例，例：柱），Coarse 時也用材料切面圖樣；此欄只供參考"
+                            : coarse ? "元件有效詳細程度＝Coarse：resolved 的前景改用此型別粗略填充，背景無（推定）" : "元件詳細程度不是 Coarse，resolved 仍用材料切面圖樣；此欄只供參考",
                     };
                 }
-                else part["coarseScaleFill"] = new JObject { ["hasParameter"] = false, ["usedForResolve"] = false };
+                else part["coarseScaleFill"] = new JObject { ["hasParameter"] = false, ["hostObject"] = hostObj, ["usedForResolve"] = false };
             }
             var layers = new JArray();
             CompoundStructure cs = null;

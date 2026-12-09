@@ -191,7 +191,9 @@ namespace RevitDrawingExport.Export
                         var et = (tid != null && tid.Value > 0) ? doc.GetElement(tid) as ElementType : null;
                         if (et != null) { rec.Type = et.Name; rec.Family = et.FamilyName; }
                     }
+                    _curLinkId = linkId > 0 ? linkId : -1;
                     try { DescribeStyles(doc, e, rec); } catch (Exception ex2) { Fail("DescribeStyles", ex2); }
+                    _curLinkId = -1;
                     if (!rec.IsAnnotation)
                     {
                         Transform lxf = null;
@@ -275,20 +277,25 @@ namespace RevitDrawingExport.Export
         private FillStyleRec MakeStyle(Document doc, ElementId fg, Color fgc, ElementId bg, Color bgc, bool masking, string source)
         {
             var s = new FillStyleRec { Source = source, Masking = masking };
-            if (Valid(fg)) { s.FgPattern = fg.Value; NoteFill(doc, fg); }
-            if (Valid(bg)) { s.BgPattern = bg.Value; NoteFill(doc, bg); }
+            // 0.7.21：連結文件元件的圖樣 id 屬於連結文件；fillPatterns 改用 patternKey 當 key（主檔＝圖樣 id、連結＝L<連結實例id>:<圖樣id>），同 id 不同定義不再互蓋
+            long lid = ReferenceEquals(doc, _doc) ? -1 : _curLinkId;
+            if (Valid(fg)) { s.FgPattern = fg.Value; if (lid >= 0) s.FgPatternKey = CutPatternMath.PatternKey(fg.Value, lid); NoteFill(doc, fg, lid); }
+            if (Valid(bg)) { s.BgPattern = bg.Value; if (lid >= 0) s.BgPatternKey = CutPatternMath.PatternKey(bg.Value, lid); NoteFill(doc, bg, lid); }
             if (s.FgPattern >= 0) s.FgColor = Hex(fgc);
             if (s.BgPattern >= 0) s.BgColor = Hex(bgc);
             return s;
         }
 
-        private void NoteFill(Document doc, ElementId id)
+        /// <summary>目前正在 ResolveElement 的元件所屬連結實例 id（-1＝主文件）；MakeStyle 用來給連結文件的圖樣 patternKey。</summary>
+        private long _curLinkId = -1;
+
+        private void NoteFill(Document doc, ElementId id, long linkId)
         {
             try
             {
-                long key = id.Value;
+                string key = CutPatternMath.PatternKey(id.Value, linkId);
                 if (Data.FillPatterns.ContainsKey(key)) return;
-                var rec = new FillPatternRec { Id = key };
+                var rec = new FillPatternRec { Id = id.Value, LinkInstanceId = linkId >= 0 ? linkId : -1 };
                 var fpe = doc.GetElement(id) as FillPatternElement;
                 if (fpe == null) { rec.Name = "(unknown)"; Data.FillPatterns[key] = rec; return; }
                 var fp = fpe.GetFillPattern();

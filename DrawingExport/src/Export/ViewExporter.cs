@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using Autodesk.Revit.DB;
 using RevitDrawingExport.Core;
@@ -56,7 +57,7 @@ namespace RevitDrawingExport.Export
         /// </summary>
         public static DrawingData Export(Document doc, View view, ExportOptionsEx opt, ViewOverrideSpec spec, string outPath, out long bytes, Action<DrawingData> beforeWrite = null)
         {
-            if (spec != null && spec.ViewRangeOverride != null) return ExportWithViewRangeOverride(doc, view, opt, spec.ViewRangeOverride, outPath, out bytes, beforeWrite);
+            if (spec != null && spec.ViewRangeOverride != null) return ExportWithViewRangeOverride(doc, view, opt, spec.ViewRangeOverride, spec.PlanRegionsMode, outPath, out bytes, beforeWrite);
             if (spec == null || !spec.Any) return ExportCore(doc, view, view, opt, outPath, new List<string>(), out bytes, beforeWrite);
 
             var log = new List<string>();
@@ -148,8 +149,9 @@ namespace RevitDrawingExport.Export
         /// 不存檔。RollBack 後重新讀回 View Range 與原值核對（viewRangeOverride.viewRangeRestored）；沒還原或模型元件數改變＝rolledBack:false（呼叫端視為失敗）。
         /// 匯出檔的 view.viewRange＝匯出當下（已套要求值）、view.viewRangeOriginal＝改之前。
         /// </summary>
-        private static DrawingData ExportWithViewRangeOverride(Document doc, View view, ExportOptionsEx opt, double?[] req, string outPath, out long bytes, Action<DrawingData> beforeWrite)
+        private static DrawingData ExportWithViewRangeOverride(Document doc, View view, ExportOptionsEx opt, double?[] req, string planRegionsMode, string outPath, out long bytes, Action<DrawingData> beforeWrite)
         {
+            bool followRegions = planRegionsMode == ViewRangeOverrideMath.PlanRegionsFollow;
             var vp = view as ViewPlan;
             if (vp == null) throw new ArgumentException("viewRangeOverride 只適用平面視圖（ViewPlan），此視圖是 " + view.ViewType);
             var original = ViewOverrides.ReadViewRange(doc, view);
@@ -160,9 +162,13 @@ namespace RevitDrawingExport.Export
             string bad = ViewRangeOverrideMath.Validate(req, ViewRangeOverrideMath.CurrentRelative(original), out eff);
             if (bad != null) throw new ArgumentException("viewRangeOverride：" + bad);
 
-            var rec = new ViewRangeOverrideRec();
+            var rec = new ViewRangeOverrideRec { PlanRegionsMode = followRegions ? ViewRangeOverrideMath.PlanRegionsFollow : ViewRangeOverrideMath.PlanRegionsIgnore };
             for (int i = 0; i < 4; i++) rec.RequestedOffsetFt[i] = req[i];
             var log = new List<string>();
+            // 0.7.21：planRegions＝follow → 先記下視圖（與相依視圖的主視圖）擁有的 Plan Region id，RollBack 後核對全部回來
+            List<long> regionsBefore = followRegions ? CollectRegionIds(doc, view) : null;
+            if (followRegions) log.Add("viewRangeOverride.planRegions＝follow：暫時移除視圖擁有的 Plan Region（" + regionsBefore.Count + " 個：" + string.Join(",", regionsBefore) + "），整張視圖套視圖自己的範圍，匯出後隨 RollBack 還原");
+            bool anyOffset = req.Any(x => x.HasValue);
             for (int i = 0; i < 4; i++)
                 if (req[i].HasValue) log.Add("viewRangeOverride." + ViewRangeOverrideMath.PlaneNames[i] + "＝GenLevel（" + original.GenLevelName + "）+ " + req[i].Value.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) + " ft");
 
@@ -180,12 +186,19 @@ namespace RevitDrawingExport.Export
                     using (var t = new Transaction(doc, "RevitDrawingExport 暫改 View Range（匯出後 RollBack）"))
                     {
                         t.Start();
+                        // 0.7.21：planRegions＝follow：暫時刪除視圖擁有的 Plan Region（Revit 2024 API 無法改區域的 View Range，見 ViewRangeOverrideMath.ParsePlanRegions）；整個 TransactionGroup RollBack 會還原
+                        if (followRegions && regionsBefore.Count > 0)
+                        {
+                            var deleted = doc.Delete(regionsBefore.Select(x => new ElementId(x)).ToList());
+                            rec.RegionsRemoved.AddRange(regionsBefore);
+                            log.Add("planRegions＝follow：Document.Delete 回傳 " + (deleted != null ? deleted.Count : 0) + " 個被刪元件（Plan Region 與其 Sketch）");
+                        }
                         // 0.7.17：第一次套用若丟例外（例如視圖樣板鎖住 View Range）也走「脫離樣板重套」補救，不只是讀回不符
                         string firstErr = null;
                         List<string> mism = null;
                         try
                         {
-                            ViewOverrides.ApplyViewRangeOffsets(vp, req);
+                            if (anyOffset) ViewOverrides.ApplyViewRangeOffsets(vp, req);
                             doc.Regenerate();
                             mism = ViewRangeOverrideMath.Mismatches(ViewOverrides.ReadViewRange(doc, view), req);
                         }
@@ -237,10 +250,19 @@ namespace RevitDrawingExport.Export
             catch (Exception ex) { diff = "RollBack 後讀回失敗：" + ex.GetType().Name + " " + ex.Message; }
             long templateAfter = TemplateIdOf(view);
             bool templateRestored = templateBefore == templateAfter;
-            rec.Restored = restored && templateRestored;
+            // 0.7.21：follow 時另核對 Plan Region 是否全部回來（重新收集 id，與移除前比對）
+            bool regionsRestored = true; string regionDiff = null;
+            if (followRegions)
+            {
+                try { regionsRestored = ViewRangeOverrideMath.SameIdSet(regionsBefore, CollectRegionIds(doc, view), out regionDiff); }
+                catch (Exception ex) { regionsRestored = false; regionDiff = "RollBack 後重新收集 Plan Region 失敗：" + ex.GetType().Name + " " + ex.Message; }
+                rec.RegionsRestored = regionsRestored;
+            }
+            rec.Restored = restored && templateRestored && regionsRestored;
             int elemAfter = CountModelElements(doc);
             bool ok = rolledBack && rec.Restored.Value && elemBefore == elemAfter;
             string problem = (!rolledBack ? "RollBack 失敗（已重試一次），文件的 View Range 可能仍是暫改值，請關閉不存檔或手動復原；" : "")
+                + (!regionsRestored ? "RollBack 後 Plan Region 與移除前不同（" + regionDiff + "），區域可能被刪除，請關閉不存檔或手動復原；" : "")
                 + (!restored ? "RollBack 後 View Range 與原值不同（" + diff + "）；" : "")
                 + (!templateRestored ? "RollBack 後視圖樣板 id 與原值不同（before=" + templateBefore + "，after=" + templateAfter + "）；" : "")
                 + (elemBefore != elemAfter ? "模型元件數改變（before=" + elemBefore + "，after=" + elemAfter + "）；" : "");
@@ -252,12 +274,31 @@ namespace RevitDrawingExport.Export
             }
             foreach (var w in rbWarnings) result.Stats.Warnings.Add(w);
             if (!ok) result.Stats.Warnings.Add(problem);
+            if (followRegions)
+                rec.Notes.Add("planRegions＝follow：Revit 2024 API 無法讀寫 Plan Region 的 View Range（PLAN_REGION_VIEW_RANGE 參數 StorageType 為 None），所以「跟隨」＝暫時移除視圖擁有的 Plan Region " + rec.RegionsRemoved.Count + " 個，整張視圖套視圖自己（已位移）的範圍；不是逐區域位移同樣的偏移。匯出內容的 planRegions[] 因此為空。RollBack 後區域" + (regionsRestored ? "全部回來（id 與移除前相同）" : "未全部回來（見 warnings）"));
             if (rec.TemplateDetached) rec.Notes.Add("視圖樣板鎖住 View Range：已暫時脫離樣板後重套；RollBack 後樣板 id " + (templateRestored ? "已還原（" + templateBefore + "）" : "未還原（見 warnings）"));
             result.View.ViewRangeOriginal = original;
             result.View.ViewRangeOverride = rec;
             result.View.RolledBack = ok;
             bytes = WriteJsonFile(result, outPath);
             return result;
+        }
+
+        /// <summary>0.7.21：視圖擁有的 Plan Region 元件 id（升冪）；相依視圖另含主視圖擁有的（Plan Region 屬於主視圖）。</summary>
+        private static List<long> CollectRegionIds(Document doc, View view)
+        {
+            var ids = new HashSet<long>();
+            foreach (var e in PlanRegionReader.CollectOwned(doc, view.Id)) ids.Add(e.Id.Value);
+            try
+            {
+                var pid = view.GetPrimaryViewId();
+                if (pid != null && pid.Value > 0)
+                    foreach (var e in PlanRegionReader.CollectOwned(doc, pid)) ids.Add(e.Id.Value);
+            }
+            catch { }
+            var l = new List<long>(ids);
+            l.Sort();
+            return l;
         }
 
         private static long TemplateIdOf(View v)

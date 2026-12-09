@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.7.20";
+        public const string Version = "0.7.21";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -77,6 +77,7 @@ namespace RevitDrawingExport.Server
                     case "export_styles": resp.Data = ExportStyles(app, p); break;
                     case "export_cut_patterns": resp.Data = ExportCutPatterns(app, p); break;
                     case "export_grids": resp.Data = ExportGrids(app, p); break;
+                    case "export_levels": resp.Data = ExportLevels(app, p); break;
                     case "export_tags": resp.Data = ExportTags(app, p); break;
                     case "export_dimensions": resp.Data = ExportDimensions(app, p); break;
                     case "export_view_markers": resp.Data = ExportViewMarkers(app, p); break;
@@ -103,7 +104,7 @@ namespace RevitDrawingExport.Server
                         resp.Error = "export_sheet_2d 尚未實作（D4）。請用 list_sheets 取視埠，逐一 export_view_2d。";
                         return resp;
                     default:
-                        resp.Error = "未知指令：" + req.CommandName + "（可用：ping, list_sheets, export_view_2d, export_styles, export_cut_patterns, export_grids, export_tags, export_dimensions, export_view_markers, probe_line_weights, inspect_elements, export_family_symbols, probe_plan_regions）";
+                        resp.Error = "未知指令：" + req.CommandName + "（可用：ping, list_sheets, export_view_2d, export_styles, export_cut_patterns, export_grids, export_levels, export_tags, export_dimensions, export_view_markers, probe_line_weights, inspect_elements, export_family_symbols, probe_plan_regions）";
                         return resp;
                 }
                 resp.Success = true;
@@ -475,6 +476,37 @@ namespace RevitDrawingExport.Server
             };
         }
 
+        /// <summary>
+        /// 0.7.21 唯讀：樓層線（Level）定義——剖面／立面視圖看到的 Level 線、標頭符號、文字、樣式。必填 viewId（或 viewUniqueId）；
+        /// 選用 outPath（絕對路徑 .json，有給就寫檔、回傳摘要）、includeHidden（預設 false）、includeTypeParams（預設 true）。
+        /// </summary>
+        private static object ExportLevels(UIApplication app, JObject p)
+        {
+            var doc = RequireDoc(app);
+            var view = ResolveView(doc, p);
+            var opt = new LevelExportOptions();
+            JToken t;
+            if (p.TryGetValue("includeHidden", out t) && t.Type != JTokenType.Null) opt.IncludeHidden = t.Value<bool>();
+            if (p.TryGetValue("includeTypeParams", out t) && t.Type != JTokenType.Null) opt.IncludeTypeParams = t.Value<bool>();
+            var sw = Stopwatch.StartNew();
+            var result = LevelExporter.Export(doc, view, opt);
+            sw.Stop();
+            result["elapsedMs"] = sw.ElapsedMilliseconds;
+            string outPath = (string)p["outPath"];
+            if (string.IsNullOrWhiteSpace(outPath)) return result;
+            if (!Path.IsPathRooted(outPath) || !outPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("outPath 必須是絕對路徑且副檔名 .json");
+            var dir = Path.GetDirectoryName(outPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(outPath, result.ToString(Newtonsoft.Json.Formatting.Indented), new System.Text.UTF8Encoding(false));
+            return new JObject
+            {
+                ["outPath"] = outPath, ["bytes"] = new FileInfo(outPath).Length,
+                ["stats"] = result["stats"], ["head"] = result["head"], ["view"] = result["view"],
+                ["notes"] = result["notes"], ["warnings"] = result["warnings"], ["elapsedMs"] = result["elapsedMs"],
+            };
+        }
+
         /// <summary>0.7.9 唯讀：標籤定義（IndependentTag／RoomTag／AreaTag／SpaceTag）。必填 viewId（或 viewUniqueId）；選用 outPath（絕對路徑 .json，有給就寫檔、回傳摘要）。</summary>
         private static object ExportTags(UIApplication app, JObject p)
         {
@@ -715,6 +747,9 @@ namespace RevitDrawingExport.Server
                 viewRangeOriginal = data.View.ViewRangeOriginal,
                 viewRangeOverride = data.View.ViewRangeOverride,
                 viewRangeRestored = data.View.ViewRangeOverride != null ? data.View.ViewRangeOverride.Restored : null,
+                planRegionsMode = data.View.ViewRangeOverride != null ? data.View.ViewRangeOverride.PlanRegionsMode : null,
+                planRegionsRemoved = data.View.ViewRangeOverride != null ? (int?)data.View.ViewRangeOverride.RegionsRemoved.Count : null,
+                planRegionsRestored = data.View.ViewRangeOverride != null ? data.View.ViewRangeOverride.RegionsRestored : null,
                 sectionBox = data.View.Section,
                 sectionOverride = SectionOverrideJson(data.View.SectionOverride),
                 fillPatterns = data.FillPatterns.Count,

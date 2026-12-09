@@ -166,6 +166,13 @@ namespace RevitDrawingExport.Export
             foreach (var t in arr) if ((string)t["kind"] == "elevationMarker") AddLabelTexts((JObject)t);
             stats["markers"] = arr.Count;
 
+            // 0.7.21：host 是剖面／立面／詳圖（垂直視圖）時的說明
+            string hostKind = CutPatternMath.ViewKind(vinfo.ViewType);
+            if (hostKind == "section" || hostKind == "elevation" || hostKind == "detail")
+            {
+                notes.Add("0.7.21：本視圖是垂直視圖（" + vinfo.ViewType + "）。標記清單照樣取 FilteredElementCollector(doc, view.Id)：剖面／立面視圖裡看得到的是其他剖面線、詳圖／callout 框、立面標記（Revit 在垂直視圖通常只畫其中一部分）；沒有標記時 markers＝[]、stats.markers＝0 是正常結果，不代表漏讀。");
+                notes.Add("0.7.21：derived 的 xy／uv（sectionLine／cropPolygon）只用世界 XY、並以本視圖原點高度投影，host 是垂直視圖時 uv 不可信；另附 derived.sectionLine3d／cropPolygon3d（世界 XYZ 與以真實 Z 投影的 uv，公尺），host 是垂直視圖時請用 3d 版。bbox／center 的 uv 已用真實 Z，不受影響。");
+            }
             notes.Add("標記清單＝本視圖的 FilteredElementCollector(doc, view.Id)：OST_Viewers（剖面、立面箭頭、callout 的 Viewer 元件，Revit 類別名 Views）＋ElevationMarker（立面標記圓，類別名 Elevations）。連結模型內的標記不收。立面標記的各方向箭頭 Viewer 收在該標記的 slots[].viewer 裡，不重複出現在頂層。");
             notes.Add("Viewer→視圖：API 沒有 Viewer.GetView 之類屬性。用 doc 內剖面／立面／詳圖／callout 視圖各自的 Element.GetDependentElements(ElementCategoryFilter(OST_Viewers)) 建對照；對不上時才退回「viewer id＋1 ＝ 視圖 id」（view.linkSource＝idPlusOne(inferred)，本專案觀察到、非 API 保證）。");
             notes.Add("線與文字 lines[]／texts[]（0.7.12）：Element.get_Geometry(Options{View}) 對 Viewer／ElevationMarker 不回傳任何曲線（0.7.11 實測 41／41 為 0），所以改跑一次 2D 匯出（ViewExporter.ExportData＝CustomExporter＋IExportContext2D，選項同 export_view_2d 預設），依元件 id 把線與文字歸到各記錄；整張視圖都會匯出（CustomExporter 無法只針對部分元件），耗時約等於一次 export_view_2d。lines[].uv 是視圖座標（公尺；÷0.3048＝export_view_2d 的 p），w／wmm／pen／c／linePattern／cls 與 export_view_2d 的同欄位同規則；沒有世界 XY（2D 匯出只給視圖座標）。");
@@ -189,7 +196,7 @@ namespace RevitDrawingExport.Export
                 },
                 ["view"] = new JObject
                 {
-                    ["id"] = view.Id.Value, ["uniqueId"] = view.UniqueId, ["name"] = view.Name, ["viewType"] = vinfo.ViewType, ["scale"] = vinfo.Scale,
+                    ["id"] = view.Id.Value, ["uniqueId"] = view.UniqueId, ["name"] = view.Name, ["viewType"] = vinfo.ViewType, ["kind"] = CutPatternMath.ViewKind(vinfo.ViewType), ["scale"] = vinfo.Scale,
                     ["origin"] = new JArray(Round(vinfo.Origin.X * FtToM), Round(vinfo.Origin.Y * FtToM), Round(vinfo.Origin.Z * FtToM)),
                 },
                 ["markers"] = arr,
@@ -394,15 +401,19 @@ namespace RevitDrawingExport.Export
                     ["maxM"] = new JArray(Round(cb.Max.X * FtToM), Round(cb.Max.Y * FtToM), Round(cb.Max.Z * FtToM)),
                     ["active"] = Bool(Try(() => v.CropBoxActive)),
                 };
+                var o3 = new[] { org.X, org.Y, org.Z }; var bx3 = new[] { bx.X, bx.Y, bx.Z }; var by3 = new[] { by.X, by.Y, by.Z };
                 if (kind == "section" || kind == "detail")
                 {
                     var l = ViewMarkerMath.SectionLineFromCrop(org.X, org.Y, bx.X, bx.Y, cb.Min.X, cb.Max.X);
                     d["sectionLine"] = LineObj(l, frame);
+                    // 0.7.21：3D 版（host 是剖面／立面時，XY 版的 uv 以 host 原點高度投影，Z 被丟掉）
+                    d["sectionLine3d"] = LineObj3(ViewMarkerMath.SectionLine3d(o3, bx3, by3, cb.Min.X, cb.Max.X), frame);
                 }
                 else if (kind == "callout")
                 {
                     var c = ViewMarkerMath.RectCorners(org.X, org.Y, bx.X, bx.Y, by.X, by.Y, cb.Min.X, cb.Min.Y, cb.Max.X, cb.Max.Y);
                     d["cropPolygon"] = LineObj(c, frame);
+                    d["cropPolygon3d"] = LineObj3(ViewMarkerMath.RectCorners3d(o3, bx3, by3, cb.Min.X, cb.Min.Y, cb.Max.X, cb.Max.Y), frame);
                     try
                     {
                         var mgr = v.GetCropRegionShapeManager();
@@ -440,6 +451,19 @@ namespace RevitDrawingExport.Export
                 uv.Add(Round(u * FtToM)); uv.Add(Round(w * FtToM));
             }
             return new JObject { ["xy"] = xy, ["uv"] = uv };
+        }
+
+        /// <summary>0.7.21：flat 世界 XYZ（英呎）→ {xyz:[…m], uv:[…m]}（uv 用真實 Z 投影，剖面／立面 host 也正確）。</summary>
+        private static JObject LineObj3(double[] flat3Ft, ViewFrame frame)
+        {
+            var xyz = new JArray(); var uv = new JArray();
+            for (int i = 0; i + 2 < flat3Ft.Length; i += 3)
+            {
+                xyz.Add(Round(flat3Ft[i] * FtToM)); xyz.Add(Round(flat3Ft[i + 1] * FtToM)); xyz.Add(Round(flat3Ft[i + 2] * FtToM));
+                double u, w, z; frame.Project(new Vec3(flat3Ft[i], flat3Ft[i + 1], flat3Ft[i + 2]), out u, out w, out z);
+                uv.Add(Round(u * FtToM)); uv.Add(Round(w * FtToM));
+            }
+            return new JObject { ["xyz"] = xyz, ["uv"] = uv };
         }
 
         // ---- 0.7.12：標記線與文字改取自 2D 匯出管線（CustomExporter＋IExportContext2D，同 export_view_2d）----

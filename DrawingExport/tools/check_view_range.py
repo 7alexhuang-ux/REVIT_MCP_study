@@ -126,6 +126,25 @@ def check(baseline, after, cases, invalid=None, tol=1e-4, out=print):
             probs.append("warnings 含 RollBack：" + warns[:200])
         out("   D. 回應與 RollBack 還原核對：%s%s" % ("OK" if not probs else "FAIL " + "；".join(probs), "（樣板已暫時脫離並還原）" if ov.get("templateDetached") else ""))
         case_ok &= not probs
+        # G（0.7.21）：planRegions＝follow（暫時移除視圖擁有的 Plan Region，RollBack 後要全部回來）
+        want_follow = ((((body or {}).get("Parameters") or {}).get("viewRangeOverride") or {}).get("planRegions") or "").strip().lower() == "follow"
+        if want_follow:
+            pr = ov.get("planRegions") or {}
+            gp = []
+            if pr.get("mode") != "follow":
+                gp.append("輸出 viewRangeOverride.planRegions.mode≠follow（%s）" % pr.get("mode"))
+            if pr.get("restored") is not True:
+                gp.append("輸出 viewRangeOverride.planRegions.restored≠true（區域沒有確認全部回來）")
+            if data.get("planRegionsRestored") is not True:
+                gp.append("回應 planRegionsRestored≠true")
+            if not isinstance(pr.get("removedIds"), list):
+                gp.append("沒有 removedIds")
+            elif pr.get("removedCount") != len(pr["removedIds"]):
+                gp.append("removedCount 與 removedIds 長度不一致")
+            if (d.get("planRegions") or []) and pr.get("removedIds"):
+                gp.append("follow 時匯出內容的 planRegions 應為空（區域已暫時移除），卻有 %d 個" % len(d["planRegions"]))
+            out("   G. planRegions＝follow：移除 %s 個、RollBack 後全部回來：%s" % (pr.get("removedCount"), "OK" if not gp else "FAIL " + "；".join(gp)))
+            case_ok &= not gp
         cc = counts(d)
         out("   資訊：元件 %d（%+d）、線 %d（%+d）、文字 %d（%+d）、填色 %d（%+d）相對 baseline" % (
             cc["elements"], cc["elements"] - bc["elements"], cc["lines"], cc["lines"] - bc["lines"], cc["texts"], cc["texts"] - bc["texts"], cc["fills"], cc["fills"] - bc["fills"]))
@@ -151,7 +170,7 @@ def check(baseline, after, cases, invalid=None, tol=1e-4, out=print):
 
 
 # ---------------------------------------------------------------- selftest
-def synth(base, req, after_depth_restored=True):
+def synth(base, req, after_depth_restored=True, follow=None):
     """以 base（真實匯出）為底合成 case 輸出／要求本文／回應。req：{"bottom":0,"viewDepth":-4}。"""
     d = copy.deepcopy(base)
     v = d["view"]
@@ -165,6 +184,11 @@ def synth(base, req, after_depth_restored=True):
     keys = {"top": "topOffsetFt", "cut": "cutOffsetFt", "bottom": "bottomOffsetFt", "viewDepth": "depthOffsetFt"}
     body = {"CommandName": "export_view_2d", "Parameters": {"viewId": 1, "outPath": "x.json", "viewRangeOverride": {keys[n]: val for n, val in req.items()}}}
     resp = {"Success": True, "Data": {"rolledBack": True, "viewRangeRestored": after_depth_restored, "warnings": []}, "Error": None}
+    if follow is not None:   # follow＝{"removed":[id…],"restored":True}
+        body["Parameters"]["viewRangeOverride"]["planRegions"] = "follow"
+        v["viewRangeOverride"]["planRegions"] = {"mode": "follow", "removedIds": list(follow["removed"]), "removedCount": len(follow["removed"]), "restored": follow["restored"]}
+        resp["Data"]["planRegionsRestored"] = follow["restored"]
+        d["planRegions"] = []
     return d, body, resp
 
 
@@ -217,6 +241,11 @@ def selftest(path):
 
     inv_bad = {"Success": True, "Data": {}, "Error": None}
     run("不合法組合沒被拒絕", False, baseline=base, after=after, cases=[("d4",) + d4], invalid=inv_bad)
+
+    fo = synth(base, {"bottom": 0.0, "viewDepth": -1.0}, follow={"removed": [1350641], "restored": True})
+    run("planRegions＝follow：區域移除後全部回來", True, baseline=base, after=after, cases=[("follow",) + fo])
+    fo_bad = synth(base, {"bottom": 0.0, "viewDepth": -1.0}, follow={"removed": [1350641], "restored": False})
+    run("planRegions＝follow：區域沒有全部回來", False, baseline=base, after=after, cases=[("followbad",) + fo_bad])
 
     print("selftest：%s" % ("全部符合預期" if not fails else "%d 項不符預期" % fails))
     return 0 if not fails else 1

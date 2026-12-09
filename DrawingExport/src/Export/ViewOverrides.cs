@@ -18,6 +18,8 @@ namespace RevitDrawingExport.Export
         /// 與 <see cref="ViewRange"/> 不同：不複製視圖，直接在 TransactionGroup 內暫改來源視圖、匯出後 RollBack（同探針 hideBlockers）。
         /// </summary>
         public double?[] ViewRangeOverride;
+        /// <summary>0.7.21：viewRangeOverride.planRegions："ignore"（預設）｜"follow"（暫時移除視圖擁有的 Plan Region，見 ViewRangeOverrideMath.ParsePlanRegions）。</summary>
+        public string PlanRegionsMode = ViewRangeOverrideMath.PlanRegionsIgnore;
         /// <summary>需要走「複製視圖」路徑的覆寫（viewRange／section）。viewRangeOverride 走另一條路徑，不算在內。</summary>
         public bool Any { get { return ViewRange != null || Section != null; } }
 
@@ -31,6 +33,7 @@ namespace RevitDrawingExport.Export
             {
                 if (t.Type != JTokenType.Object) throw new ArgumentException("viewRangeOverride 必須是物件，例：{\"cutOffsetFt\":4,\"bottomOffsetFt\":0,\"depthOffsetFt\":-4}");
                 s.ViewRangeOverride = ViewRangeOverrideMath.Parse((JObject)t);
+                s.PlanRegionsMode = ViewRangeOverrideMath.ParsePlanRegions((JObject)t);
                 if (s.ViewRange != null || s.Section != null)
                     throw new ArgumentException("viewRangeOverride 不能與 viewRange／section 併用（前者暫改來源視圖，後兩者複製視圖覆寫）");
             }
