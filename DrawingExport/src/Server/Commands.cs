@@ -28,7 +28,7 @@ namespace RevitDrawingExport.Server
     /// <summary>所有指令都在 Revit 主執行緒（ExternalEvent）執行。</summary>
     public static class CommandRouter
     {
-        public const string Version = "0.7.21";
+        public const string Version = "0.7.22";
 
         public static CommandResponse Execute(UIApplication app, CommandRequest req)
         {
@@ -257,6 +257,13 @@ namespace RevitDrawingExport.Server
                 if (t is JArray ca) { foreach (var c in ca) opt.Categories.Add(c.Value<string>().Trim().ToLowerInvariant()); }
                 else opt.Categories.Add(t.Value<string>().Trim().ToLowerInvariant());
                 if (opt.Categories.Count == 0) opt.Categories = null;
+            }
+            // 0.7.22：scope＝"view"（預設，視圖內可見的實例）｜"model"（模型中所有族群實例，含所有已載入連結實例；viewId 仍要給，只當符號線的 Options.View）
+            if (p.TryGetValue("scope", out t) && t.Type != JTokenType.Null)
+            {
+                string sc = (t.Value<string>() ?? "").Trim().ToLowerInvariant();
+                if (sc != "view" && sc != "model") throw new ArgumentException("scope 必須是 \"view\"（預設）或 \"model\"");
+                opt.Scope = sc;
             }
             if (p.TryGetValue("includeLinks", out t) && t.Type != JTokenType.Null) opt.IncludeLinks = t.Value<bool>();
             if (p.TryGetValue("includeHiddenSubcategories", out t) && t.Type != JTokenType.Null) opt.IncludeHiddenSubcategories = t.Value<bool>();

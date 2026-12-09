@@ -186,6 +186,17 @@ namespace RevitDrawingExport.Export
                 try { BuildParts(edoc, host ? -1L : er.LinkInstanceId, e, parts, coarse, elFg, elBg, flFg, flBg, catFg, catBg, patternIds, matCache, warnings); }
                 catch (Exception ex) { warnings.Add("逐層讀取失敗 " + er.Id + "：" + ex.GetType().Name + " " + ex.Message); }
                 o["parts"] = parts;
+                // 0.7.22：牆的側面（外／內）法向、與視圖右方向的夾角（sinToView）、面的 Origin／XVector／YVector——斜視牆面上的「表面圖樣」（材料 Surface 前景／背景，layers[].materialSurface）
+                // 在剖面／立面被橫向壓縮；check_cut_patterns.py 用 sinToView 解釋這些短 projection 線。只做主文件的牆（連結牆未做，需套連結轉換）。
+                if (host)
+                {
+                    var wl = e as Wall;
+                    if (wl != null)
+                    {
+                        try { var sfj = SurfaceFaces(wl, data.View.Right, data.View.ViewDir); if (sfj != null) o["surfaceFaces"] = sfj; }
+                        catch (Exception ex) { warnings.Add("牆側面讀取失敗 " + er.Id + "：" + ex.GetType().Name + " " + ex.Message); }
+                    }
+                }
                 if (coarse && parts.Any(pt => (bool?)pt["coarseScaleFill"]?["usedForResolve"] == true)) coarseResolved++;
                 // 元件摘要：第一個有（可見）圖樣的層（核心層優先）
                 JObject firstResolved = null;
@@ -272,6 +283,8 @@ namespace RevitDrawingExport.Export
             warnings.Add("0.7.18：詳細程度（元件覆寫＞過濾器＞類別＞視圖，推定）為 Coarse 時，有 Coarse Scale Fill Pattern 參數的型別改用該型別參數（前景，無背景）當底層來源，不看材料切面圖樣；參數沒設圖樣＝resolved.fg 為 null；沒有這組參數的型別（族群、柱…）仍用材料。Medium／Fine 一律用材料。此對應為推定，待實機以 Coarse 視圖核對。");
             warnings.Add("0.7.21：Coarse 時只有 HostObject（型別是 HostObjAttributes：牆、樓板、屋頂、天花板）用型別粗略填充；族群實例（柱、結構柱…）退回材料切面圖樣（part.coarseScaleFill.hostObject＝false，resolvedFrom＝materialCut）。依據：L3 柱 1275855 等答案短線與材料 Gypsum Wall Board 的 Sand 重合。");
 
+            warnings.Add("0.7.22：layers[].materialSurface＝材料的表面圖樣（Surface Pattern）前景／背景；牆另輸出 surfaceFaces（外／內側面法向、sinToView、Origin／XVector／YVector）。斜視牆面時 Revit 把表面圖樣輸出成短 projection 線（面內角度 θ 在視圖變成 atan(tanθ／sinToView)），不是切面填充，resolved 不用它；check_cut_patterns.py 用 sinToView 解釋這批線。Revit API 層（HostObjectUtils.GetSideFaces）未實機驗證。");
+
             var vf = data.View;
             var root = new JObject
             {
@@ -305,6 +318,41 @@ namespace RevitDrawingExport.Export
                 ["warnings"] = new JArray(warnings.Distinct().ToArray()),
             };
             return root;
+        }
+
+        // ---------------- 牆側面（0.7.22） ----------------
+
+        /// <summary>牆的外側／內側面：法向、與視圖方向的夾角、面的 Origin／XVector／YVector。沒有平面側面回 null。未在 Revit 實機驗證（API 層）。</summary>
+        private static JArray SurfaceFaces(Wall wall, Vec3 right, Vec3 viewDir)
+        {
+            var arr = new JArray();
+            foreach (var side in new[] { ShellLayerType.Exterior, ShellLayerType.Interior })
+            {
+                IList<Reference> refs = null;
+                try { refs = HostObjectUtils.GetSideFaces(wall, side); } catch { }
+                if (refs == null) continue;
+                foreach (var rf in refs)
+                {
+                    PlanarFace pf = null;
+                    try { pf = wall.GetGeometryObjectFromReference(rf) as PlanarFace; } catch { }
+                    if (pf == null) continue;
+                    var n = pf.FaceNormal;
+                    double? s = CutPatternMath.VerticalFaceSinToView(new[] { n.X, n.Y, n.Z }, new[] { right.X, right.Y, right.Z });
+                    var fo = new JObject
+                    {
+                        ["side"] = side.ToString(),
+                        ["normal"] = new JArray(Math.Round(n.X, 6), Math.Round(n.Y, 6), Math.Round(n.Z, 6)),
+                        ["dotViewDir"] = Math.Round(n.X * viewDir.X + n.Y * viewDir.Y + n.Z * viewDir.Z, 6),
+                        ["sinToView"] = s.HasValue ? (JToken)Math.Round(s.Value, 6) : JValue.CreateNull(),
+                        ["origin"] = new JArray(Math.Round(pf.Origin.X, 5), Math.Round(pf.Origin.Y, 5), Math.Round(pf.Origin.Z, 5)),
+                        ["xVector"] = new JArray(Math.Round(pf.XVector.X, 6), Math.Round(pf.XVector.Y, 6), Math.Round(pf.XVector.Z, 6)),
+                        ["yVector"] = new JArray(Math.Round(pf.YVector.X, 6), Math.Round(pf.YVector.Y, 6), Math.Round(pf.YVector.Z, 6)),
+                        ["areaFt2"] = Math.Round(pf.Area, 4),
+                    };
+                    arr.Add(fo);
+                }
+            }
+            return arr.Count > 0 ? arr : null;
         }
 
         // ---------------- 逐層 ----------------
@@ -413,6 +461,19 @@ namespace RevitDrawingExport.Export
                     mFg = MatSlot(mat.CutForegroundPatternId, mat.CutForegroundPatternColor);
                     mBg = MatSlot(mat.CutBackgroundPatternId, mat.CutBackgroundPatternColor);
                     o["materialCut"] = new JObject { ["fg"] = SlotJson(mFg, linkId), ["bg"] = SlotJson(mBg, linkId), ["materialColor"] = Hex(mat.Color) };
+                    // 0.7.22：材料的「表面」圖樣（Surface Pattern）前景／背景——斜視牆面時 Revit 把它輸出成短 projection 線（A301 的 619623：Sand）。不是切面填充，resolved 不用它。
+                    try
+                    {
+                        var sFg = SurfSlot(mat.SurfaceForegroundPatternId, mat.SurfaceForegroundPatternColor);
+                        var sBg = SurfSlot(mat.SurfaceBackgroundPatternId, mat.SurfaceBackgroundPatternColor);
+                        if (sFg != null || sBg != null)
+                        {
+                            o["materialSurface"] = new JObject { ["fg"] = SlotJson(sFg, linkId), ["bg"] = SlotJson(sBg, linkId) };
+                            if (sFg != null) AddPat(patternIds, sFg.Pattern, edoc, linkId);
+                            if (sBg != null) AddPat(patternIds, sBg.Pattern, edoc, linkId);
+                        }
+                    }
+                    catch { }
                 }
             }
             if (coarseUsed) { rFg = coarseSlot; rBg = null; o["resolvedFrom"] = "typeCoarseScaleFill"; }
@@ -473,6 +534,12 @@ namespace RevitDrawingExport.Export
             var o = t as JObject;
             if (o == null) return false;
             return o["patternId"] != null && o["patternId"].Type != JTokenType.Null && !((bool?)o["hidden"] ?? false);
+        }
+
+        private static CutSlot SurfSlot(ElementId pid, Color c)
+        {
+            if (pid == null || pid.Value <= 0) return null;
+            return new CutSlot { Pattern = pid.Value, Color = Hex(c), Source = "materialSurface" };
         }
 
         private static CutSlot MatSlot(ElementId pid, Color c)

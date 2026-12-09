@@ -1502,10 +1502,11 @@ Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurv
 
 ### 40.1 Coarse：只有 HostObject 用型別粗略填充（`export_cut_patterns`）
 
-- 有效詳細程度 Coarse 時，**只有 HostObject**（牆、樓板、屋頂、天花板；元件型別是 `HostObjAttributes`）改用型別的 `Coarse Scale Fill Pattern／Color`。族群實例（柱、結構柱、Slab Edge、Structural Foundations…）即使型別有這組參數，也一律用**材料切面圖樣**（`resolvedFrom＝materialCut`）。0.7.20 只看型別有沒有這個參數（`hasParameter`）。
+- 有效詳細程度 Coarse 時，**只有 HostObject**（牆、樓板、屋頂、天花板；元件型別是 `HostObjAttributes`）改用型別的 `Coarse Scale Fill Pattern／Color`。族群實例（柱、結構柱、豎框…；**不含 Slab Edge、Structural Foundations——0.7.22 改正，見下**）即使型別有這組參數，也一律用**材料切面圖樣**（`resolvedFrom＝materialCut`）。0.7.20 只看型別有沒有這個參數（`hasParameter`）。
 - `parts[].coarseScaleFill` 新增 `hostObject`（型別是否 `HostObjAttributes`）；`usedForResolve＝（有效詳細程度 Coarse）且 hostObject 且有參數`；`note` 說明非 HostObject 的退回。`stats.resolvedByCoarseFill` 只計 `usedForResolve＝true` 的元件。
-- 依據：L3 柱 1275855、1275998、1363785、1440827（Rectangular Column；型別有參數但沒設圖樣）答案短線與材料 Gypsum Wall Board 的 `materialCut` Sand（21875）重合。離線預演（`tools/recompute_coarse_0721.py`，以 `parts[].source＝compoundStructure` 當 HostObject 的代理）：L3 這 4 柱 25 條短線全命中、Sand 0→41／41；A301 3 個元件改回材料（Slab Edge 1、Structural Foundations 2）。
+- 依據：L3 柱 1275855、1275998、1363785、1440827（Rectangular Column；型別有參數但沒設圖樣）答案短線與材料 Gypsum Wall Board 的 `materialCut` Sand（21875）重合。離線預演（`tools/recompute_coarse_0721.py`，以 `parts[].source＝compoundStructure` 當 HostObject 的代理）：L3 這 4 柱 25 條短線全命中、Sand 0→41／41；A301 3 個元件改回材料（Slab Edge 1、Structural Foundations 2）——**0.7.22 改正：這 3 個離線代理判錯**（實機 `hostObject＝true`，見下）。
 - **未驗證**：①外掛 `type is HostObjAttributes` 的實際判定（與離線代理的差異：HostObjAttributes 但沒有複合結構，如帷幕牆型別）；②Slab Edge 的答案是否用型別粗略填充（離線代理把它也改回材料）。
+- **0.7.22 改正（2026-12-09 12:05 實機）**：Slab Edge（L3 6 個、A301 1 個）與 Structural Foundations 的型別是 `HostObjAttributes`（`HostedSweepType` 繼承 `HostObjAttributes`），實機 `parts[].coarseScaleFill.hostObject＝true`、`usedForResolve＝true`、`resolvedFrom＝typeCoarseScaleFill`，型別沒設粗略填充時 `resolved.fg＝null`——**仍用型別 Coarse，不退回材料**。只有族群實例（柱 `hostObject＝false`、結構構架、結構柱、幕牆豎框）退回材料。離線預演（`recompute_coarse_0721.py`、`cp0721_offline`）以 `compoundStructure` 當 HostObject 代理，把 Slab Edge 也改回材料是代理的誤差，不是外掛行為。
 
 ### 40.2 `viewRangeOverride.planRegions`（`export_view_2d`）
 
@@ -1546,5 +1547,36 @@ Furniture：`export_view_2d` 有 61 個，其中 8 個有符號、15 個 `noCurv
 | `planRegions:"follow"` 刪除／還原 Plan Region | 未驗證（`verify_0.7.21.md` §2；第一次在實機刪除元件再 RollBack） |
 | 帶 vs depth（L2 host Plan Region 1350641 內外） | 仍未決（`follow` 做出沒有區域的對照後才能判斷） |
 | `export_levels`、`export_view_markers` 的垂直 host | 未驗證（`verify_0.7.21.md` §3） |
-| Slab Edge Coarse 用型別填充或材料 | 未查證 |
-| L3 Wood - Finish 36 條方向不符 | 未說明 |
+| Slab Edge Coarse 用型別填充或材料 | **已查明（0.7.22）**：用型別粗略填充（HostObjAttributes），不退回材料 |
+| L3 Wood - Finish 36 條方向不符 | **已說明（0.7.22）**：幕牆豎框旋轉截面的輪廓線（見 §41.3） |
+
+## 41. 0.7.22：斜視牆面上的表面圖樣、全模型符號清單 `scope:"model"`、植栽 Radius、0.7.21 文件改正（2026-12-09）
+
+### 41.1 表面圖樣（`export_cut_patterns`＋`check_cut_patterns.py`）
+
+- `cutElements[].parts[].layers[].materialSurface{fg,bg}`：材料的 **Surface** 前景／背景圖樣（`Material.SurfaceForegroundPatternId／Color`、`SurfaceBackgroundPatternId／Color`；欄位同 `materialCut`，`source＝materialSurface`，連結文件元件帶 `patternKey`）。材料沒有表面圖樣時沒有此欄。其圖樣定義一併進 `patterns`。**不是切面填充，`resolved` 不用它。**
+- `cutElements[].surfaceFaces[]`（只有主文件的牆）：`HostObjectUtils.GetSideFaces`（Exterior／Interior）的平面面——`side`、`normal`、`dotViewDir`（法向與 `view.frame.viewDir` 內積）、`sinToView`（`CutPatternMath.VerticalFaceSinToView`＝|面內水平方向·view.right|，水平面為 null）、`origin`／`xVector`／`yVector`（面的參數座標，供查圖樣錨點）、`areaFt2`。
+- 投影規則（純函式 `CutPatternMath.ObliqueAngleDeg／ObliqueSpacing／VerticalFaceSinToView`，單元測試）：面內座標 (fu,fv)＝(沿牆水平, 世界 Z)；視圖 u＝u0＋sgn·s·fu、v＝v0＋fv，s＝`sinToView`（牆軸與視線夾角的 sin）；面內角度 θ→視圖 atan(tanθ／s)；虛線段長乘 sqrt(s²cos²θ＋sin²θ)；垂直距離 d→d／sqrt(sin²θ／s²＋cos²θ)。A301 619623：s＝0.1305，Sand（0°／60°／120°）→0°／85.7°／94.3°，線長預測 0.0138／0.0923／0.0923（實測 0.0138／0.0917／0.0917）。
+- `check_cut_patterns.py`：元件的切面圖樣沒配上的線，若元件有表面圖樣（`materialSurface.fg`，舊輸出用 `export_view_2d` 的 `materials[].surface`）與 s（`surfaceFaces[].sinToView`；沒有時，牆在非平面視圖由牆厚 `parts[0].totalWidthFt` 與切面 x 範圍推 `derive_oblique_s`），改用 `fit_surface`：每元件擬合**一組** (sgn,u0,v0)——v0 候選＝0（Drafting 跟視圖原點）與水平族相位眾數；u0 候選＝錨線法向條件解出的等差數列（±40 ft）；逐候選對取樣線（≤80）做完整比對（角度 0.75°、垂直距離 0.02 ft、虛線段），取命中最多者，命中不到取樣的 50% 不採用；採用後全部線用同一組參數、同一容差逐條比對。命中的線歸到「`<圖樣名>（斜面表面）`」，同時計入兩個分母。只處理 Drafting 表面圖樣。報告多「0.7.22 斜面表面圖樣」段（擬合參數）與「沒命中的短線分類」段（線寬異於命中線／平行且貼近切面邊界線／其他；只報告，**不排除**）。`stats_out` 新增 `surfaceHits`、`hits`、`residual`。
+- 離線結果（`C:/Temp/drawing2d/cp0721/`，前後對照 `cp0721_0722/`）：A301 嚴格 926／2023＝45.77%→2003／2023＝**99.01%**（預設 46.12%→99.75%）；619623 擬合 sgn＝+1、u0＝90.4634、v0＝0（取樣 80／80，1,079 條中 1,077 條命中；u0 只定到格點等價類，不是實體位置）；其餘五視圖數字不變。
+- **未驗證**：①`HostObjectUtils.GetSideFaces`、`Material.Surface*PatternId`（Revit API 層）；②u0、v0 的物理意義（面的圖樣錨點）——v0＝0 只是資料觀察（水平族 v mod 0.64＝0）；③只做垂直牆面；斜面、樓板／屋頂的表面圖樣、Model 型表面圖樣、連結牆都未處理；④`surfaceFaces` 兩側面 s 相同時才不需要逐面對應（目前取最大 s）。
+
+### 41.2 A201 垂直距離超差 14 條（不是圖樣，無法修）
+
+Toposolid 1264746：90° 短線 14 條（x＝−93.821、−69.821 各 7 條，每條 0.115 ft、連續共線，延伸 y 到 −9.928，與該元件切面垂直邊同 x），離 Earth 90° 線（x＝0.25／1.0／1.75＋2k）0.0708 ft＝切邊延伸碎線；另 65 條 2.2° 線寬 0.0004167 的線＝Grass／Substrate／Earth 交界（距地表 1/3、2/3 ft）。共 79 條，`check` 分類為「平行且貼近切面邊界線」14、「線寬異於命中線」65，都不排除。A201 嚴格 93.43%、預設 98.77%。
+
+### 41.3 L3 殘差（無法修）
+
+沒命中 66 條：線寬異於命中線 30（Concrete 牆 13、柱 Sand 17；預設分母已排除）；平行且貼近切面邊界線 36＝12 個 Curtain Wall Mullions（Orange）的 Wood - Finish 方向不符（65.5°／155.5°、長 0.047／0.208 ft、線寬 0.00025，與圖樣同寬；圖樣 28915 只有 45° 一組）＝豎框旋轉截面的輪廓線。L3 嚴格 92.04%、預設 95.49%。
+
+### 41.4 `export_family_symbols` 全模型模式
+
+- 參數 `scope`：`"view"`（預設，0.7.21 行為）｜`"model"`。`model`：主文件 `FilteredElementCollector(doc)`（不傳 viewId）的所有 FamilyInstance＋文件內所有已載入 `RevitLinkInstance`（`collector(doc)`，不限視圖可見；每個連結實例各自的 `GetTotalTransform`）。不套視圖剖切高度（`zRange` 不限；`DropAboveCutCategories` 不生效，植栽高於剖切面也輸出）。仍略過：annotation 類別、`OwnerViewId` 有值（視圖專屬）、`SuperComponent`、非垂直實例（`nonVertical`）。`viewId` 仍要給（平面視圖），用途只有符號線的 `Options.View`（詳細程度、子類別可見性）與 `ResolveStyle`；連結實例找不到連結視圖時 `Options` 不帶 View。
+- 每個實例（含 `skipped`）新增 `bbox3d`（世界座標 `[minX,minY,minZ,maxX,maxY,maxZ]`；完整檔英呎、網頁包公尺；`ElementExtent.ReadBox`＝8 角點經 `BoundingBoxXYZ.Transform` 與連結轉換後取 min／max）與 `linkInstanceId`（連結實例；主文件為 null）。網頁實例包（`_instances.json`）另有 `canopyFt`（英呎，欄名帶 Ft）。
+- Planting `canopy`：既有 `bbox3d`、`bboxSizeFt`、`bboxCenterXy`、`params[]`；新增 `radiusFt`（參數名稱完全相符 `Radius`）、`trunkRadiusFt`（`Trunk Radius`），找不到為 null；實例參數優先於類型參數（`CanopyMath.PickLengthByName`）。
+- `options.scope`、`stats.scope`、`stats.instancesWithBbox3d`、`stats.instancesLinked`；`warnings` 說明 model 範圍。`tools/check_model_scope.py` 核對輸出。
+- **未驗證**：全部（Revit API 層）；RPC 植栽是否有 `Radius`／`Trunk Radius` 參數；model 範圍的耗時與實例數；連結實例的 Options 不帶 View 時的符號線與帶 View 時是否一致。
+
+### 41.5 0.7.21 文件改正
+
+Slab Edge 與 Structural Foundations 的型別是 `HostObjAttributes`（`HostedSweepType` 繼承 `HostObjAttributes`），Coarse 仍用型別粗略填充——見 §40.1 改正段；`verify_0.7.21.md` 實測欄已照 `v0721.log` 填。

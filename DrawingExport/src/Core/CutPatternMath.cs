@@ -154,6 +154,49 @@ namespace RevitDrawingExport.Core
             return hasCoarseParameter && typeIsHostObjAttributes;
         }
 
+        /// <summary>
+        /// 0.7.22：垂直平面（牆側面）的「面內水平方向」：法向 (nx,ny,nz) 的水平分量逆時針轉 90°＝(−ny, nx, 0)，正規化。法向幾乎垂直（水平分量 &lt; 1e-9）回 null。
+        /// 這個方向是牆面表面圖樣的 u 軸（v 軸＝世界 Z）；正負號任意（check_cut_patterns.py 兩個符號都試）。
+        /// </summary>
+        public static double[] VerticalFaceHorizontalDir(double[] normal)
+        {
+            if (normal == null || normal.Length < 3) return null;
+            double h = Math.Sqrt(normal[0] * normal[0] + normal[1] * normal[1]);
+            if (h < 1e-9) return null;
+            return new[] { -normal[1] / h, normal[0] / h, 0.0 };
+        }
+
+        /// <summary>
+        /// 0.7.22：垂直牆面上的表面圖樣被剖面／立面視圖「斜視」時的橫向壓縮係數 s＝|e1·right|（e1＝面內水平方向，right＝視圖右方向）。
+        /// 面內水平 u 的圖樣長度投影到視圖 u 時乘 s，面內 v（世界 Z）不變：面內角度 θ 的線在視圖變成 atan(tanθ／s)；
+        /// 間距（垂直距離）d 變成 d／sqrt(sin²θ／s²＋cos²θ)。s＝1＝正對視圖（圖樣不變形）。法向沒有水平分量（水平面）回 null。
+        /// 0.7.20 離線研究：A301 的 619623 牆與視線夾 7.5°（s＝0.1305），Sand 的 60°／120°／0° 變成 85.7°／94.3°／0°，線長 0.1056 ft × 0.874／0.1305 與實測 0.0917／0.0138 吻合。
+        /// </summary>
+        public static double? VerticalFaceSinToView(double[] normal, double[] right)
+        {
+            var e1 = VerticalFaceHorizontalDir(normal);
+            if (e1 == null || right == null || right.Length < 3) return null;
+            double s = Math.Abs(e1[0] * right[0] + e1[1] * right[1] + e1[2] * right[2]);
+            return s > 1.0 ? 1.0 : s;
+        }
+
+        /// <summary>0.7.22：面內角度 θ（度）經橫向壓縮 s 後在視圖的角度（度，[0,180)）；s≤0 回 90。</summary>
+        public static double ObliqueAngleDeg(double thetaDeg, double s)
+        {
+            if (s <= 1e-12) return 90.0;
+            double th = thetaDeg * Math.PI / 180.0;
+            return LineAngleDeg(Math.Atan2(Math.Sin(th), s * Math.Cos(th)) * 180.0 / Math.PI);
+        }
+
+        /// <summary>0.7.22：面內間距 d（垂直距離）、面內角度 θ（度）經橫向壓縮 s 後在視圖的垂直距離。</summary>
+        public static double ObliqueSpacing(double spacing, double thetaDeg, double s)
+        {
+            if (s <= 1e-12) return 0.0;
+            double th = thetaDeg * Math.PI / 180.0;
+            double sn = Math.Sin(th), cs = Math.Cos(th);
+            return spacing / Math.Sqrt(sn * sn / (s * s) + cs * cs);
+        }
+
         /// <summary>Revit 型別參數的顏色整數（R＋G×256＋B×65536）→ "#rrggbb"；負值或超出 24 位元回 null。</summary>
         public static string ColorFromRevitInt(int v)
         {

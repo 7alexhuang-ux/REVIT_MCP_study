@@ -81,7 +81,7 @@ namespace RevitDrawingExport.Export
             }
         }
 
-        private static void ReadBox(Element e, Transform linkXf, ElementRec rec)
+        internal static void ReadBox(Element e, Transform linkXf, ElementRec rec)
         {
             BoundingBoxXYZ bb = e.get_BoundingBox(null);
             if (bb == null) return;

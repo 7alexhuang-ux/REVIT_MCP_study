@@ -55,6 +55,13 @@ namespace RevitDrawingExport.Export
         /// （豎框 27.2、結構柱 34.2、柱 20.3、Site 85.5），只有 Furniture（recall 100／extra 0）與 Specialty Equipment 受益，所以建議只開這兩類。
         /// </summary>
         public HashSet<string> FootprintNoCurveCategories;
+        /// <summary>
+        /// 0.7.22：<c>"view"</c>（預設，同 0.7.21：只輸出視圖內可見的 FamilyInstance）｜<c>"model"</c>＝輸出模型中**所有**族群實例（主文件整份文件、所有已載入連結實例，連結的標 linkInstanceId），
+        /// 不看視圖的可見性（隱藏、被過濾器關掉、視圖範圍外、剖切面以上的植栽也輸出），每個實例附世界座標 bbox3d；符號線仍用 viewId 指定的平面視圖當 Options.View（只決定詳細程度與子類別可見性，
+        /// 不決定哪些實例出現）。目的：網頁的符號實例清單不再來自任何答案視圖。
+        /// </summary>
+        public string Scope = "view";
+        public bool ModelScope { get { return string.Equals(Scope, "model", StringComparison.OrdinalIgnoreCase); } }
     }
 
     public sealed class RegionRangeSpec
@@ -140,6 +147,7 @@ namespace RevitDrawingExport.Export
             public bool FootprintForNoCurvesUsed;   // 0.7.13：因 footprintForNoCurves 才取實體輪廓
             public long RegionId = -1;   // 0.7.2：實例原點所在、且有給 View Range 的 Plan Region
             public CanopyRec Canopy;     // 0.7.4：植栽（OST_Planting）的樹冠資訊（外框、型別名、樹冠／直徑類參數）
+            public double[] Bbox3d;      // 0.7.22：世界座標（主模型）3D 外框 [minX,minY,minZ,maxX,maxY,maxZ]，英呎；連結實例已套連結轉換
         }
 
         private sealed class RegionRange { public long Id; public double Cut, Bottom; public List<double[]> Loops; }
@@ -177,7 +185,8 @@ namespace RevitDrawingExport.Export
             var viewAll = new Dictionary<string, int>(); var viewFi = new Dictionary<string, int>(); int viewAllN = 0, viewFiN = 0;
             try
             {
-                foreach (var e in new FilteredElementCollector(doc, view.Id).WhereElementIsNotElementType())
+                var allCol = opt.ModelScope ? new FilteredElementCollector(doc) : new FilteredElementCollector(doc, view.Id);
+                foreach (var e in allCol.WhereElementIsNotElementType())
                 {
                     string cn = null; try { cn = e.Category != null ? e.Category.Name : null; } catch { }
                     cn = cn ?? "(none)";
@@ -200,6 +209,12 @@ namespace RevitDrawingExport.Export
                     }
             }
             catch (Exception ex) { warnings.Add("讀取視圖剖切高度失敗：" + ex.Message); }
+            // 0.7.22：scope＝model 不看視圖的剖切高度（植栽原點高於剖切面也要輸出；實體輪廓 z 不限）
+            if (opt.ModelScope)
+            {
+                zRange = new[] { double.PositiveInfinity, double.NegativeInfinity };
+                warnings.Add("0.7.22：scope＝model：輸出主文件所有族群實例與所有已載入連結實例（不看視圖可見性、不套視圖剖切高度；植栽原點高於剖切面也輸出）；符號線的 Options.View 仍用 viewId 指定的平面視圖（只影響詳細程度與子類別可見性）。");
+            }
 
             // 0.7.2：Plan Region 的 View Range（呼叫端給，通常取自探針結果）→ 區域邊界＋剖切面／下緣
             var regionRanges = new List<RegionRange>();
@@ -229,7 +244,7 @@ namespace RevitDrawingExport.Export
 
             // ---------------- 主模型 ----------------
             var hostOpt = new Options { View = view, ComputeReferences = false, IncludeNonVisibleObjects = false };
-            foreach (var fi in CollectInstances(doc, view.Id, opt, skippedC))
+            foreach (var fi in CollectInstances(doc, opt.ModelScope ? null : view.Id, opt, skippedC))
                 ReadInstance(doc, view, fi, null, hostOpt, true, opt, styleCache, patterns, recs, skipped, warnings, null, zRange, regionRanges);
 
             // ---------------- 連結模型 ----------------
@@ -237,7 +252,8 @@ namespace RevitDrawingExport.Export
             if (opt.IncludeLinks)
             {
                 List<RevitLinkInstance> lis;
-                try { lis = new FilteredElementCollector(doc, view.Id).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>().ToList(); }
+                // 0.7.22：scope＝model 取文件內所有連結實例（不限視圖可見）；view 維持只取視圖內可見的連結實例
+                try { lis = (opt.ModelScope ? new FilteredElementCollector(doc) : new FilteredElementCollector(doc, view.Id)).OfClass(typeof(RevitLinkInstance)).Cast<RevitLinkInstance>().ToList(); }
                 catch (Exception ex) { lis = new List<RevitLinkInstance>(); warnings.Add("連結收集失敗：" + ex.Message); }
                 foreach (var li in lis)
                 {
@@ -245,19 +261,21 @@ namespace RevitDrawingExport.Export
                     try { ldoc = li.GetLinkDocument(); } catch { }
                     if (ldoc == null) { linkNotes.Add(new { id = li.Id.Value, name = li.Name, note = "未載入" }); continue; }
                     string how; View lv = PickLinkedView(doc, view, li, ldoc, out how);
-                    if (lv == null) { linkNotes.Add(new { id = li.Id.Value, name = li.Name, note = "找不到可用的連結視圖：" + how }); continue; }
+                    // 0.7.22：model 範圍找不到連結視圖時仍輸出（Options 不帶 View＝預設詳細程度），連結視圖只決定符號線的詳細程度／子類別可見性
+                    if (lv == null && !opt.ModelScope) { linkNotes.Add(new { id = li.Id.Value, name = li.Name, note = "找不到可用的連結視圖：" + how }); continue; }
                     int before = recs.Count;
                     try
                     {
                         Transform lxf = li.GetTotalTransform();
-                        var lopt = new Options { View = lv, ComputeReferences = false, IncludeNonVisibleObjects = false };
-                        foreach (var fi in CollectInstances(ldoc, lv.Id, opt, skippedC))
+                        var lopt = new Options { ComputeReferences = false, IncludeNonVisibleObjects = false };
+                        if (lv != null) lopt.View = lv;
+                        foreach (var fi in CollectInstances(ldoc, opt.ModelScope ? null : (lv != null ? lv.Id : null), opt, skippedC))
                             ReadInstance(ldoc, view, fi, li, lopt, false, opt, styleCache, patterns, recs, skipped, warnings, lxf, zRange, regionRanges);
-                        linkNotes.Add(new { id = li.Id.Value, name = li.Name, linkedView = lv.Name, viewSource = how, instances = recs.Count - before });
+                        linkNotes.Add(new { id = li.Id.Value, name = li.Name, linkedView = lv != null ? lv.Name : null, viewSource = lv != null ? how : "none（scope＝model，Options 不帶 View）", instances = recs.Count - before });
                     }
                     catch (Exception ex)
                     {
-                        linkNotes.Add(new { id = li.Id.Value, name = li.Name, linkedView = lv.Name, viewSource = how, error = ex.GetType().Name + ": " + ex.Message });
+                        linkNotes.Add(new { id = li.Id.Value, name = li.Name, linkedView = lv != null ? lv.Name : null, viewSource = how, error = ex.GetType().Name + ": " + ex.Message });
                     }
                 }
             }
@@ -325,7 +343,8 @@ namespace RevitDrawingExport.Export
                     string rk = r.Skip.StartsWith("error:") ? "error" : r.Skip;
                     Dictionary<string, int> sc; if (!skipCat.TryGetValue(rk, out sc)) skipCat[rk] = sc = new Dictionary<string, int>();
                     int scv; string ck = r.Category ?? "(none)"; sc.TryGetValue(ck, out scv); sc[ck] = scv + 1;
-                    instOut.Add(new { id = r.Id, uid = r.Uid, category = r.Category, type = r.TypeUid, skipped = r.Skip, family = r.Canopy != null ? r.Family : null, typeName = r.Canopy != null ? r.TypeName : null, origin = r.Canopy != null ? new[] { r.Origin.X, r.Origin.Y, r.Origin.Z } : null, canopy = r.Canopy != null ? r.Canopy.ToJObject() : null });
+                    instOut.Add(new { id = r.Id, uid = r.Uid, category = r.Category, type = r.TypeUid, skipped = r.Skip, family = r.Canopy != null ? r.Family : null, typeName = r.Canopy != null ? r.TypeName : null, origin = r.Canopy != null ? new[] { r.Origin.X, r.Origin.Y, r.Origin.Z } : null, canopy = r.Canopy != null ? r.Canopy.ToJObject() : null,
+                        bbox3d = BboxOut(r.Bbox3d, 1.0), linkInstanceId = r.LinkId > 0 ? (long?)r.LinkId : null });
                     continue;
                 }
                 int[] cs;
@@ -353,6 +372,8 @@ namespace RevitDrawingExport.Export
                     region = r.RegionId > 0 ? (long?)r.RegionId : null,
                     canopy = r.Canopy != null ? r.Canopy.ToJObject() : null,
                     link = r.LinkId > 0 ? new { id = r.LinkId, uid = r.LinkUid, name = r.LinkName } : null,
+                    linkInstanceId = r.LinkId > 0 ? (long?)r.LinkId : null,
+                    bbox3d = BboxOut(r.Bbox3d, 1.0),
                 });
                 packInst.Add(new
                 {
@@ -363,6 +384,9 @@ namespace RevitDrawingExport.Export
                     flip = r.Flip, fit = r.TypeFit >= 0 ? (double?)r.TypeFit : null, det = Math.Round(r.Det, 6),
                     variant = r.Variant, source = "geometry",
                     linkUid = r.LinkUid,
+                    linkInstanceId = r.LinkId > 0 ? (long?)r.LinkId : null,
+                    bbox3d = BboxOut(r.Bbox3d, FtToM),
+                    canopyFt = r.Canopy != null ? r.Canopy.ToJObject() : null,   // 單位英呎（本檔其餘座標是公尺；欄名帶 Ft 以免混用）
                 });
             }
 
@@ -409,6 +433,9 @@ namespace RevitDrawingExport.Export
             var stats = new
             {
                 coverage,
+                scope = opt.ModelScope ? "model" : "view",
+                instancesWithBbox3d = recs.Count(x => x.Bbox3d != null),
+                instancesLinked = recs.Count(x => x.LinkId > 0),
                 instancesRead = recs.Count,
                 instancesUsed = recs.Count(x => x.Skip == null),
                 types = byType.Count,
@@ -436,7 +463,7 @@ namespace RevitDrawingExport.Export
             {
                 schema = "revit-family-symbols-direct", version = 1, units = "feet", exporter,
                 exportedAtUtc = DateTime.UtcNow.ToString("o"), view = info,
-                options = new { categories = opt.Categories == null ? null : opt.Categories.ToArray(), opt.IncludeLinks, opt.IncludeHiddenSubcategories, tolMm = opt.TolMm, opt.IncludeSolidFootprints, solidFootprintCategories = opt.SolidFootprintCategories == null ? null : opt.SolidFootprintCategories.ToArray(), planRegionRanges = opt.PlanRegionRanges.Select(x => new { id = x.Id, cutFt = x.CutFt, bottomFt = x.BottomFt }).ToArray(), opt.DiagCurves, dropAboveCutCategories = opt.DropAboveCutCategories == null ? null : opt.DropAboveCutCategories.ToArray(), footprintForNoCurves = opt.FootprintForNoCurves, footprintCategories = opt.FootprintForNoCurves ? Core.FootprintCategoryMath.Describe(opt.FootprintNoCurveCategories) : null },
+                options = new { scope = opt.ModelScope ? "model" : "view", categories = opt.Categories == null ? null : opt.Categories.ToArray(), opt.IncludeLinks, opt.IncludeHiddenSubcategories, tolMm = opt.TolMm, opt.IncludeSolidFootprints, solidFootprintCategories = opt.SolidFootprintCategories == null ? null : opt.SolidFootprintCategories.ToArray(), planRegionRanges = opt.PlanRegionRanges.Select(x => new { id = x.Id, cutFt = x.CutFt, bottomFt = x.BottomFt }).ToArray(), opt.DiagCurves, dropAboveCutCategories = opt.DropAboveCutCategories == null ? null : opt.DropAboveCutCategories.ToArray(), footprintForNoCurves = opt.FootprintForNoCurves, footprintCategories = opt.FootprintForNoCurves ? Core.FootprintCategoryMath.Describe(opt.FootprintNoCurveCategories) : null },
                 linePatterns = patObj, stats, warnings, symbols = typeOut, instances = instOut,
             };
             var pack1 = new
@@ -463,6 +490,15 @@ namespace RevitDrawingExport.Export
                 outPath, symbolsPath = symPath, instancesPath = instPath, bytes,
                 view = info, stats, warnings,
             };
+        }
+
+        /// <summary>0.7.22：bbox3d 輸出（乘 factor：英呎→公尺用 FtToM）；沒有外框回 null。</summary>
+        private static double[] BboxOut(double[] bb, double factor)
+        {
+            if (bb == null || bb.Length < 6) return null;
+            var o = new double[6];
+            for (int i = 0; i < 6; i++) o[i] = Math.Round(bb[i] * factor, 5);
+            return o;
         }
 
         private static double FlipFitTop(InstRec r) { return r.FlipFits.Count == 0 ? 0 : r.FlipFits.Values.Max(); }
@@ -498,7 +534,8 @@ namespace RevitDrawingExport.Export
         // ---------------------------------------------------------------- 收集
         private static IEnumerable<FamilyInstance> CollectInstances(Document d, ElementId viewId, SymbolExportOptions opt, Action<string, string> skipped)
         {
-            var col = new FilteredElementCollector(d, viewId).OfClass(typeof(FamilyInstance)).WhereElementIsNotElementType();
+            // 0.7.22：viewId＝null（scope＝model）→ 整份文件的所有族群實例，不看視圖可見性
+            var col = (viewId == null ? new FilteredElementCollector(d) : new FilteredElementCollector(d, viewId)).OfClass(typeof(FamilyInstance)).WhereElementIsNotElementType();
             foreach (var e in col)
             {
                 var fi = e as FamilyInstance;
@@ -571,6 +608,8 @@ namespace RevitDrawingExport.Export
             try { if (fi.Category != null) r.Bic = fi.Category.BuiltInCategory.ToString(); } catch { }
             try { if (fi.Host != null) r.HostId = fi.Host.Id.Value; } catch { }
             if (li != null) { r.LinkId = li.Id.Value; r.LinkUid = li.UniqueId; r.LinkName = li.Name; }
+            // 0.7.22：世界座標 3D 外框（連結實例套連結轉換；用 ElementExtent.ReadBox，與 export_view_2d 的 bbox3d 同法）。所有實例都有（含被略過者）
+            try { var tmpBox = new ElementRec(); ElementExtent.ReadBox(fi, linkXf, tmpBox); r.Bbox3d = tmpBox.Bbox3d; } catch { }
             // 0.7.4：植栽輸出樹冠資訊（含被略過的實例：網頁要用它們合成樹冠圓）
             try { if (r.Bic == "OST_Planting") r.Canopy = ElementExtent.ReadCanopy(d, fi, linkXf, null); } catch { }
             // 連結元件的 UniqueId 只在連結文件內唯一：與 export_view_2d 一致，不另行合成，link 欄位另外標示

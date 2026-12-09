@@ -56,7 +56,7 @@ if (-not $DryRun) {
     & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile" -o $pingResp
     $ping = Read-Utf8Json $pingResp
     Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
-    if ($ping.Data.version -notin @("0.7.13","0.7.14","0.7.15","0.7.16","0.7.17","0.7.18","0.7.19","0.7.20","0.7.21")) { throw "service version is not 0.7.13+ (deploy failed?)" }
+    if ($ping.Data.version -notin @("0.7.13","0.7.14","0.7.15","0.7.16","0.7.17","0.7.18","0.7.19","0.7.20","0.7.21","0.7.22")) { throw "service version is not 0.7.13+ (deploy failed?)" }
 }
 
 $s = Send-Cmd "tag_symbols" "export_tag_symbols" @{ viewId = $ViewId; outPath = "$OutDir/tag_symbols.json" }

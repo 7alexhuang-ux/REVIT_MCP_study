@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check_cut_patterns.py（0.7.17；0.7.18 改多層試配與按圖樣分組；0.7.19 剖面座標與閘門報錯；0.7.20 連結圖樣補定義、同角度多組 FillGrid、非圖樣短線單獨計數；0.7.21 嚴格／預設兩個分母）
+"""check_cut_patterns.py（0.7.22 加斜面表面圖樣；0.7.17；0.7.18 改多層試配與按圖樣分組；0.7.19 剖面座標與閘門報錯；0.7.20 連結圖樣補定義、同角度多組 FillGrid、非圖樣短線單獨計數；0.7.21 嚴格／預設兩個分母）
 
 網頁牆缺口主因疑似「材料切面填充圖樣（例：混凝土 Cut Pattern）」：Revit 把圖樣輸出成大量短 projection 線，網頁沒畫。
 本工具驗證 export_cut_patterns 的圖樣定義＋切面多邊形，能不能重建出 export_view_2d 裡那批短 projection 線。
@@ -42,6 +42,12 @@
       嚴格＝所有短 projection 線；預設＝排除「沒命中、且線寬異於該元件命中線眾數線寬」的線（輪廓／邊界細線）。
       只因「在切面範圍外」不再移出分母（0.7.20 會；L3 有 5 條帷幕框短線因此被移出）——範圍外但線寬正常的沒命中線算失敗，另列條數。
       報告（合計、各圖樣、結果行）兩個命中率都印；閘門 --gate-basis strict（預設，以嚴格為準）｜default｜both。
+
+  0.7.22 斜視牆面上的表面圖樣（A301 619623 的 Sand 1,079 條；研究 docs/research_cut_patterns_sections.md §7）：
+      切面圖樣沒配上的線，若元件有表面圖樣（cut.json layers[].materialSurface.fg；舊輸出用 export_view_2d 的 materials[].surface）與斜視係數 s
+      （cut.json surfaceFaces[].sinToView；沒有時牆在非平面視圖由牆厚與切面寬推，derive_oblique_s），改當「表面圖樣投影到斜面」配（fit_surface）：
+      面內 (fu,fv)→視圖 u＝u0＋sgn·s·fu、v＝v0＋fv，每元件以資料擬合**一組** (sgn,u0,v0) 套全部線，容差不放寬、不移出分母；命中歸到「<圖樣>（斜面表面）」。
+      報告另有「沒命中的短線分類」（線寬異於命中線／平行且貼近切面邊界線／其他；只報告，不排除）。
 
   --selftest   合成資料驗證本工具自身的判斷邏輯（含「位移錯了命中率掉下來」的失敗案例）。
 
@@ -231,6 +237,7 @@ def from_cut_patterns(cp, d):
     """export_cut_patterns 輸出 → 同上格式；用元件 id 對回 export_view_2d 的 elements 索引。"""
     scale = cp["view"]["scale"]
     idx_by_id = {e["id"]: e["i"] if "i" in e else i for i, e in enumerate(d["elements"])}
+    by_lines = element_lines(d)
     out = []
     for ce in cp.get("cutElements", []):
         if ce.get("error") or ce["id"] not in idx_by_id:
@@ -249,8 +256,10 @@ def from_cut_patterns(cp, d):
                         fg, src = pk, r["source"]
                     if pk not in cands:
                         cands.append(pk)
-        out.append({"id": ce["id"], "index": idx_by_id[ce["id"]], "cat": ce.get("cat"), "type": ce.get("type"),
-                    "layers": max(1, nlayers), "fg": fg, "source": src, "cands": cands})
+        rec = {"id": ce["id"], "index": idx_by_id[ce["id"]], "cat": ce.get("cat"), "type": ce.get("type"),
+               "layers": max(1, nlayers), "fg": fg, "source": src, "cands": cands}
+        rec["surface"] = _surface_info(cp, d, ce, idx_by_id[ce["id"]], by_lines)
+        out.append(rec)
     pats = dict(cp.get("patterns", {}))
     # 0.7.20：連結模型元件的圖樣 id 屬於連結文件，0.7.19 以前的 export_cut_patterns 在主文件找不到（error＝找不到 FillPatternElement、
     # name＝null、沒有 grids）→ 該圖樣所有短線判成方向不符。舊輸出沒有 patternKey 時，改用同視圖 export_view_2d 的 fillPatterns（它讀連結文件）補圖樣定義。
@@ -259,7 +268,51 @@ def from_cut_patterns(cp, d):
         if (rec.get("error") or (rec.get("name") is None and not rec.get("grids"))) and k in fp2d:
             fixed = dict(fp2d[k]); fixed["fromExport2d"] = True
             pats[k] = fixed
+    # 0.7.22：表面圖樣的定義（舊 cut.json 的 patterns 沒有它們）用 export_view_2d 的 fillPatterns 補
+    for e in out:
+        for pk in ((e.get("surface") or {}).get("cands") or []):
+            if str(pk) not in pats and str(pk) in fp2d:
+                pats[str(pk)] = dict(fp2d[str(pk)], fromExport2d=True)
     return scale, out, pats
+
+
+def _surface_info(cp, d, ce, idx, by):
+    """0.7.22：元件的「表面圖樣」候選與斜視係數 s。
+    候選：cut.json layers[].materialSurface.fg（0.7.22 輸出，patternKey 優先）；舊輸出改用 export_view_2d 的 elements[].materials[].surface。
+    s：cut.json surfaceFaces[].sinToView（0.7.22 外掛輸出）；沒有時，牆（Walls）在非平面視圖由「牆厚（parts[0].totalWidthFt）與切面寬」推（derive_oblique_s）。
+    都沒有回 None（不做表面圖樣比對）。"""
+    cands = []
+    for part in ce.get("parts", []):
+        for ly in part.get("layers", []):
+            sf = ((ly.get("materialSurface") or {}).get("fg")) or None
+            if sf and sf.get("patternId") is not None:
+                pk = sf.get("patternKey", sf["patternId"])
+                if pk not in cands:
+                    cands.append(pk)
+    if not cands:
+        for m in (d["elements"][idx].get("materials") or []):
+            sf = m.get("surface") or {}
+            p = sf.get("fgPattern", -1)
+            if p is not None and p >= 0:
+                p = sf.get("fgPatternKey", p)
+                if p not in cands:
+                    cands.append(p)
+    if not cands:
+        return None
+    s, src = None, None
+    ss = [f.get("sinToView") for f in (ce.get("surfaceFaces") or []) if f.get("sinToView") is not None]
+    if ss:
+        s, src = max(ss), "surfaceFaces（外掛）"
+    else:
+        kind = (cp.get("view") or {}).get("kind")
+        if ce.get("cat") == "Walls" and kind not in (None, "plan"):
+            parts = ce.get("parts") or []
+            t = parts[0].get("totalWidthFt") if parts else None
+            polys = by[idx]["cut"] if idx in by else []
+            s = derive_oblique_s(t, polys)
+            if s is not None:
+                src = "由牆厚 %.4f ft 與切面寬推得（cut.json 沒有 surfaceFaces）" % t
+    return {"cands": cands, "s": s, "s_src": src}
 
 
 # ---------------------------------------------------------------- 推估
@@ -474,6 +527,145 @@ def model_origin_uv(d):
     return (du, dv)
 
 
+# ---------------------------------------------------------------- 0.7.22 斜視牆面上的表面圖樣
+def derive_oblique_s(thickness_ft, cut_polys):
+    """0.7.22：沒有外掛輸出 surfaceFaces（舊 cut.json）時，由牆厚與切面寬推斜視係數 s（牆軸與視線夾角 α 的 sin）。
+    牆被垂直於視線的平面剖切，切口寬 w＝厚度 t／cosα → s＝sinα＝sqrt(1−(t/w)²)。
+    w＝該元件 cls＝cut 線的 u（x）方向範圍。w ≤ t（正交，側面是邊視）或資料不足回 None。"""
+    if not thickness_ft or thickness_ft <= 0 or not cut_polys:
+        return None
+    xs = [v for p in cut_polys for v in p[0::2]]
+    if not xs:
+        return None
+    w = max(xs) - min(xs)
+    if w <= thickness_ft * 1.0005:
+        return None
+    return math.sqrt(max(0.0, 1.0 - (thickness_ft / w) ** 2))
+
+
+def oblique_angle_deg(theta_deg, s):
+    """面內角度 θ（度）經橫向壓縮 s（view u＝s×面內 u，v 不變）後在視圖的角度 [0,180)。"""
+    th = math.radians(theta_deg)
+    return math.degrees(math.atan2(math.sin(th), s * math.cos(th))) % 180.0
+
+
+def oblique_spacing(spacing, theta_deg, s):
+    th = math.radians(theta_deg)
+    return spacing / math.sqrt(math.sin(th) ** 2 / (s * s) + math.cos(th) ** 2)
+
+
+def fit_surface(segs, spat, s, tol, ang_tol, max_sample=80, u_span=40.0):
+    """0.7.22：把一批「切面圖樣沒配上」的短線，當成斜視牆面上的表面圖樣（Drafting，跟面）配配看。
+
+    模型：面內座標 (fu,fv)——fu 沿牆面水平、fv＝世界 Z；視圖 u＝u0＋sgn·s·fu、v＝v0＋fv（sgn＝±1，s＝橫向壓縮）。
+    圖樣在面內座標用 FillGrid 原定義（Drafting 長度乘視圖比例）。**u0、v0、sgn 外掛目前沒輸出，這裡用資料擬合**：
+      v0 候選＝0（Drafting 跟視圖原點）與水平族線的相位眾數；u0 候選＝由一條取樣線的法向條件解出的等差數列（步距 s·|offset|／|n0|）；
+      逐候選對取樣線做完整比對（角度、垂直距離、虛線段），取命中最多者；命中不到取樣（面內角度配得上的線）的 50% 就不採用。
+    採用後，所有線用同一組 (sgn,u0,v0) 逐條比對（容差與一般圖樣相同，不放寬）。
+    回傳 dict：ok（命中的 index 集合）、sgn、u0、v0、sample（取樣數）、sampleHit。找不到回 None。"""
+    if not segs or not spat.grids or s is None or s <= 1e-6:
+        return None
+    # 面內角度配得上某組 FillGrid 的線才參與擬合（sgn＝−1 時面內角度鏡像成 180°−θ，兩個符號都接受）
+    def face_angle(sg, sgn):
+        du, dv = sg[2] - sg[0], sg[3] - sg[1]
+        if (abs(du) + abs(dv)) < 1e-12:
+            return None
+        return math.degrees(math.atan2(dv, sgn * du / s)) % 180.0
+
+    face_ok = []
+    for i, sg in enumerate(segs):
+        if any(face_angle(sg, sg_) is not None and any(angdiff(face_angle(sg, sg_), g.angle_line) <= ang_tol for g in spat.grids) for sg_ in (1, -1)):
+            face_ok.append(i)
+    if len(face_ok) < 8:
+        return None
+    step = max(1, len(face_ok) // max_sample)
+    sample = face_ok[::step][:max_sample]
+
+    def to_face(sg, sgn, u0, v0):
+        return ((sg[0] - u0) / (sgn * s), sg[1] - v0, (sg[2] - u0) / (sgn * s), sg[3] - v0)
+
+    # v0 候選：0（Drafting 圖樣跟視圖原點）與水平族線的相位眾數
+    v0s = [0.0]
+    for g in spat.grids:
+        if abs(g.n[0]) < 1e-6 and abs(g.offset) > 1e-9:
+            cnt = collections.Counter()
+            for i in face_ok:
+                sg = segs[i]
+                du, dv = sg[2] - sg[0], sg[3] - sg[1]
+                if abs(dv) > 1e-9 and abs(du) > 1e-12:
+                    continue  # 只取視圖中水平的線
+                ph = ((sg[1] + sg[3]) / 2.0 - g.oy) % abs(g.offset)
+                cnt[round(ph / 0.01)] += 1
+            if cnt:
+                v0s.append(cnt.most_common(1)[0][0] * 0.01)
+            break
+    best = None
+    for sgn in (1, -1):
+        # u0 候選：取第一條（依 sgn 換算面內角度後）法向有水平分量的取樣線當錨
+        anchor = None
+        for i in sample:
+            sg = segs[i]
+            a_face = face_angle(sg, sgn)
+            if a_face is None:
+                continue
+            for g in spat.grids:
+                if angdiff(a_face, g.angle_line) <= ang_tol and abs(g.n[0]) > 0.05 and abs(g.offset) > 1e-9:
+                    anchor = (sg, g)
+                    break
+            if anchor:
+                break
+        if anchor is None:
+            continue
+        asg, ag = anchor
+        um, vm = (asg[0] + asg[2]) / 2.0, (asg[1] + asg[3]) / 2.0
+        for v0 in v0s:
+            kmax = int(u_span * abs(ag.n[0]) / (s * abs(ag.offset))) + 1
+            # u0(k)＝um − sgn·s·(k·offset＋n0·ox − n1·(vm−v0−oy))／n0；以 u0 最接近 um（面原點離這條線不遠）的 k 為中心，往兩側各 kmax 步（±u_span ft）
+            base = um - sgn * s * (ag.n[0] * ag.ox - ag.n[1] * (vm - v0 - ag.oy)) / ag.n[0]
+            dstep = -sgn * s * ag.offset / ag.n[0]
+            kc = int(round((um - base) / dstep))
+            for k in range(kc - kmax, kc + kmax + 1):
+                u0 = um - sgn * s * (k * ag.offset + ag.n[0] * ag.ox - ag.n[1] * (vm - v0 - ag.oy)) / ag.n[0]
+                hit = 0
+                for i in sample:
+                    r = match_segment(to_face(segs[i], sgn, u0, v0), spat, (0.0, 0.0), tol, ang_tol)
+                    if r[4] == "ok":
+                        hit += 1
+                if best is None or hit > best[0]:
+                    best = (hit, sgn, u0, v0)
+    if best is None or best[0] < max(8, 0.5 * len(sample)):
+        return None
+    hit, sgn, u0, v0 = best
+    oks = set()
+    for i, sg in enumerate(segs):
+        r = match_segment(to_face(sg, sgn, u0, v0), spat, (0.0, 0.0), tol, ang_tol)
+        if r[4] == "ok":
+            oks.add(i)
+    return {"ok": oks, "sgn": sgn, "u0": u0, "v0": v0, "sample": len(sample), "sampleHit": hit}
+
+
+def _resid_class(sg, cut_edges, ang_tol, near_ft=0.5):
+    """0.7.22：沒命中的短線分類（只報告，不改分母）：平行於該元件自己的切面邊界線（同角度 ≤ ang_tol、離邊界線的垂直距離 ≤ near_ft）＝輪廓／邊界延伸線；其他。"""
+    du, dv = sg[2] - sg[0], sg[3] - sg[1]
+    ln = math.hypot(du, dv)
+    if ln < 1e-12:
+        return "其他（無長度）"
+    a = math.degrees(math.atan2(dv, du)) % 180.0
+    mx, my = (sg[0] + sg[2]) / 2.0, (sg[1] + sg[3]) / 2.0
+    for e0 in cut_edges:
+        eu, ev = e0[2] - e0[0], e0[3] - e0[1]
+        el = math.hypot(eu, ev)
+        if el < 1e-9:
+            continue
+        ea = math.degrees(math.atan2(ev, eu)) % 180.0
+        if angdiff(a, ea) > ang_tol:
+            continue
+        dist = abs((mx - e0[0]) * (-ev / el) + (my - e0[1]) * (eu / el))
+        if dist <= near_ft:
+            return "平行且貼近切面邊界線（輪廓／邊界延伸線，非圖樣）"
+    return "其他（方向與切面邊界無關）"
+
+
 class GateError(Exception):
     pass
 
@@ -492,6 +684,9 @@ def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, 
     by = element_lines(d)
     rows = []
     tot = collections.Counter()
+    surface_notes = []          # 0.7.22：斜面表面圖樣的擬合說明
+    resid_cnt = collections.Counter()   # 0.7.22：沒命中的線的分類（只報告，不改分母）
+    resid_el = {}
     groups = {}  # pid -> {"els": set, "all": n, "ok": n, "noangle": n, "perp": n, "dash": n, "outside": n, "name": str}
     outside_only = []
     pat_cache = {}
@@ -531,6 +726,24 @@ def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, 
             continue
         # 每個候選圖樣對每條線的比對結果
         res = {c: [match_segment(s, get_pat(c), shift_of(get_pat(c)), tol, ang_tol) for s in segs] for c in cands}
+        # 0.7.22：斜視牆面上的表面圖樣——切面圖樣沒配上的線，改當「表面圖樣投影到斜面」再配（見 fit_surface）。不放寬容差、不移出分母。
+        surf_hits = {}
+        sfi = e.get("surface")
+        if sfi and sfi.get("s") and sfi.get("cands"):
+            unmatched = [i for i in range(len(segs)) if not any(res[c][i][4] == "ok" for c in cands)]
+            for spid in sfi["cands"]:
+                if str(spid) not in pats or pats[str(spid)].get("solid") or pats[str(spid)].get("target") != "Drafting" or not unmatched:
+                    continue
+                rest = [i for i in unmatched if i not in surf_hits]
+                fit = fit_surface([segs[i] for i in rest], get_pat(spid), sfi["s"], tol, ang_tol)
+                if fit:
+                    for j in fit["ok"]:
+                        surf_hits[rest[j]] = (spid, fit)
+                    surface_notes.append("元件 %d（%s/%s）表面圖樣 %s %s：斜視係數 s＝%.4f（%s）；沒配上切面圖樣的線 %d 條中，面內座標擬合 sgn＝%+d、u0＝%.4f、v0＝%.4f 後命中 %d 條（取樣 %d 條中 %d 條）" % (
+                        e["id"], e.get("cat"), e.get("type"), spid, pats[str(spid)].get("name"), sfi["s"], sfi.get("s_src"), len(rest), fit["sgn"], fit["u0"], fit["v0"], len(fit["ok"]), fit["sample"], fit["sampleHit"]))
+                else:
+                    surface_notes.append("元件 %d（%s/%s）表面圖樣 %s %s：斜視係數 s＝%.4f（%s），%d 條沒配上的線擬合不出一組 (sgn,u0,v0) → 不採用" % (
+                        e["id"], e.get("cat"), e.get("type"), spid, pats[str(spid)].get("name"), sfi["s"], sfi.get("s_src"), len(rest)))
 
         def score(c):
             ok = sum(1 for r in res[c] if r[4] == "ok")
@@ -549,7 +762,17 @@ def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, 
             wc = collections.Counter(round(ws[i], 6) for i in range(len(segs)) if ws[i] is not None and any(res[c][i][4] == "ok" for c in cands))
             if wc:
                 modal_w = wc.most_common(1)[0][0]
+        cut_edges = [sg2 for p2 in by[e["index"]]["cut"] for sg2 in seg_list(p2)]
         for i in range(len(segs)):
+            if i in surf_hits:
+                spid = surf_hits[i][0]
+                st["ok"] += 1
+                tot["surface"] += 1
+                gs = groups.setdefault("S:%s" % spid, {"els": set(), "all": 0, "ok": 0, "noangle": 0, "perp": 0, "dash": 0, "outside": 0, "name": "%s（斜面表面）" % pats[str(spid)].get("name")})
+                gs["els"].add(e["id"])
+                gs["all"] += 1
+                gs["ok"] += 1
+                continue
             pick = None
             if res[primary][i][4] == "ok":
                 pick = primary
@@ -562,6 +785,10 @@ def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, 
                 pick = primary
             gi, k, key, resid, status = res[pick][i]
             diffw = modal_w is not None and ws[i] is not None and abs(ws[i] - modal_w) > 0.05 * modal_w
+            if status != "ok":
+                rc = "線寬異於命中線（輪廓／邊界細線）" if diffw else _resid_class(segs[i], cut_edges, ang_tol)
+                resid_cnt[rc] += 1
+                resid_el.setdefault(e["id"], [e.get("cat"), e.get("type"), collections.Counter()])[2][rc] += 1
             if status != "ok" and (diffw or (exclude_outside and outs[i])):
                 # 沒命中、且線寬異於該元件命中線的眾數線寬＝輪廓／邊界細線，不是圖樣線：單獨計數、不進「預設」分母（「嚴格」分母仍含）。
                 # 命中的線照算命中。0.7.21：只因「在切面範圍外」不再移出分母（0.7.20 會；範圍判斷對帷幕框、相鄰元件的切面線不可靠），改只記條數 kept_out。
@@ -613,12 +840,23 @@ def check(scale, els, pats, d, shift, tol, ang_tol, short_ft, min_hit, min_len, 
     strict_all = tot["all"] + tot["outside"]
     stricth = tot["ok"] / float(strict_all) if strict_all else 0.0
     if stats_out is not None:
-        stats_out.update({"default": allh, "strict": stricth, "excluded": tot["outside"], "shorts": strict_all, "keptOutOfRange": tot["kept_out"]})
+        stats_out.update({"default": allh, "strict": stricth, "excluded": tot["outside"], "shorts": strict_all, "keptOutOfRange": tot["kept_out"],
+                          "surfaceHits": tot["surface"], "hits": tot["ok"], "residual": dict(resid_cnt)})
     out("")
     out("合計：有圖樣且有短 projection 線的元件 %d 個（其中多層試配 %d 個）；短線 %d 條；命中 %d（預設分母 %.2f%%；嚴格分母 %d 條 %.2f%%）；方向不符 %d；垂直距離超差 %d；落在空白段 %d" % (
         len(rows), sum(1 for r in rows if "＋" in r[6]), tot["all"], tot["ok"], 100 * allh, strict_all, 100 * stricth, tot["noangle"], tot["perp"], tot["dash"]))
     if region_filter:
         out("預設分母排除：沒命中、且線寬異於該元件命中線眾數線寬的短 projection 線 %d 條（輪廓／邊界細線，不是圖樣線；嚴格分母仍含）；只因在切面範圍外、線寬正常而沒命中的 %d 條 0.7.21 起留在分母（算失敗）" % (tot["outside"], tot["kept_out"]))
+    if tot["surface"]:
+        out("0.7.22 斜面表面圖樣：%d 條切面圖樣沒配上的短線，依「表面圖樣投影到斜視牆面」配到（已含在上面的命中數與兩個分母，容差與一般圖樣相同；每個元件用同一組 (sgn,u0,v0) 擬合，不是逐條放寬）" % tot["surface"])
+    for ln_ in surface_notes:
+        out("  " + ln_)
+    if resid_cnt:
+        out("沒命中的短線分類（只報告，兩個分母都不因此排除；%d 條）：" % sum(resid_cnt.values()))
+        for k_, v_ in resid_cnt.most_common():
+            out("  %-48s %d" % (k_, v_))
+        for eid_, (cat_, typ_, cn_) in sorted(resid_el.items(), key=lambda kv: -sum(kv[1][2].values()))[:8]:
+            out("  元件 %d（%s/%s）：%s" % (eid_, cat_, typ_, "；".join("%s %d" % (k_, v_) for k_, v_ in cn_.most_common())))
     out("")
     out("各圖樣命中率（短線歸到命中的圖樣；全未中時歸到該元件命中最多的圖樣；預設＝排除異線寬未命中線，嚴格＝全部短線）：")
     out("  %-24s %-6s %-7s %-7s %-9s %-9s %-7s %-6s %-6s %s" % ("圖樣", "元件", "短線", "命中", "命中%預設", "命中%嚴格", "方向不符", "perp", "空白段", "異線寬排除"))
@@ -869,6 +1107,58 @@ def selftest():
                {"resolved": {"fg": {"patternId": 748, "patternKey": "L9:748", "source": "typeCoarseScaleFill"}}}]}]}]}
     _s2, ek, pk = from_cut_patterns(cpk, dx)
     ck("新輸出：patternKey 當候選圖樣鍵（連結文件的圖樣不與主文件同 id 混用）", ek[0]["cands"] == ["L9:748"] and "L9:748" in pk, str(ek[0]["cands"]))
+    # ---- 0.7.22：斜視牆面上的表面圖樣（Sand 型：0°／120°／240°，Drafting，比例 96）
+    sand = {"name": "SandLike", "target": "Drafting", "solid": False, "grids": [
+        {"angleDeg": 0.0, "origin": [0.0, 0.0], "shift": 0.026667, "offset": 0.006667, "segments": [0.0011, 0.0189, 0.0011, 0.0189, 0.0011, 0.0389, 0.0011, 0.0189, 0.0011, 0.012233, 0.0011, 0.032233]},
+        {"angleDeg": 120.0, "origin": [0.01, 0.003333], "shift": 0.026667, "offset": 0.006667, "segments": [0.0011, 0.0189, 0.0011, 0.0189, 0.0011, 0.0389, 0.0011, 0.0189, 0.0011, 0.012233, 0.0011, 0.032233]},
+        {"angleDeg": 240.0, "origin": [0.013333, 0.016667], "shift": 0.026667, "offset": 0.006667, "segments": [0.0011, 0.0189, 0.0011, 0.0189, 0.0011, 0.0389, 0.0011, 0.0189, 0.0011, 0.012233, 0.0011, 0.032233]}]}
+    SP = Pattern(2, sand, 96)
+    s_obl, u0_t, sgn_t = math.sin(math.radians(7.5)), 1.37, -1
+
+    def face_lines(u0, sgn, s):
+        out_ = []
+        for g in SP.grids:
+            for k in range(-10, 60):
+                bx, by_ = g.line_point(k, (0.0, 0.0))
+                for m in range(-3, 12):
+                    for c0, c1 in g.dashes:
+                        p0 = (bx + (m * g.period + c0) * g.d[0], by_ + (m * g.period + c0) * g.d[1])
+                        p1 = (bx + (m * g.period + c1) * g.d[0], by_ + (m * g.period + c1) * g.d[1])
+                        if all(-20.0 <= q[0] <= 20.0 and 0.0 <= q[1] <= 8.0 for q in (p0, p1)):
+                            out_.append((u0 + sgn * s * p0[0], p0[1], u0 + sgn * s * p1[0], p1[1]))
+        return out_
+    ofl = face_lines(u0_t, sgn_t, s_obl)
+    ck("斜面合成資料有線（> 100 條）", len(ofl) > 100, "n=%d" % len(ofl))
+    ang_set = sorted(set(round(math.degrees(math.atan2(l[3] - l[1], l[2] - l[0])) % 180.0, 1) for l in ofl))
+    ck("斜面角度：0°／60°／120° → 0°／85.7°／94.3°（s＝sin7.5°）", any(abs(a - 85.7) < 0.2 for a in ang_set) and any(abs(a - 94.3) < 0.2 for a in ang_set) and 0.0 in ang_set, str(ang_set))
+    ck("oblique_angle_deg(60, s)＝85.7、oblique_angle_deg(120, s)＝94.3", abs(oblique_angle_deg(60.0, s_obl) - 85.7) < 0.05 and abs(oblique_angle_deg(120.0, s_obl) - 94.3) < 0.05)
+    ck("oblique_spacing：0° 不變、60° 縮成 d／6.64", abs(oblique_spacing(0.64, 0.0, s_obl) - 0.64) < 1e-9 and abs(oblique_spacing(0.64, 60.0, s_obl) - 0.64 / 6.6372) < 0.002, str(oblique_spacing(0.64, 60.0, s_obl)))
+    fit = fit_surface(ofl, SP, s_obl, 0.02, 0.75)
+    ck("fit_surface：全部命中（擬合 sgn、u0 正確）", fit is not None and len(fit["ok"]) == len(ofl) and fit["sgn"] == sgn_t, "None" if fit is None else "%d/%d sgn=%d u0=%.4f" % (len(fit["ok"]), len(ofl), fit["sgn"], fit["u0"]))
+    fit_bad = fit_surface(ofl, SP, 1.0, 0.02, 0.75)   # 負對照：用錯的 s（當成沒壓縮）
+    ck("負對照：s 用錯（1.0）配不上（None 或命中 < 20%）", fit_bad is None or len(fit_bad["ok"]) < 0.2 * len(ofl), "None" if fit_bad is None else str(len(fit_bad["ok"])))
+    import random as _rnd
+    _rnd.seed(7)
+    junk = [(_rnd.uniform(-20, 20), _rnd.uniform(0, 8)) for _ in range(300)]
+    junk_l = [(x, y, x + 0.03, y + 0.4) for x, y in junk]   # 隨機位置、近 85.7° 的短線
+    fit_j = fit_surface(junk_l, SP, s_obl, 0.02, 0.75)
+    ck("負對照：隨機位置的線（角度對、位置亂）不會被擬合收編（None 或命中 < 20%）", fit_j is None or len(fit_j["ok"]) < 0.2 * len(junk_l), "None" if fit_j is None else str(len(fit_j["ok"])))
+    # 端到端：check() 中切面圖樣沒配上的線被表面圖樣收編，兩個分母都含，且 e["surface"] 沒給 s 時不收編
+    dS = {"view": {"scale": 96, "viewType": "Section"}, "elements": [{"id": 5, "cat": "Walls", "type": "W"}],
+          "lines": [{"e": 0, "cls": "cut", "p": [-20.0, 0.0, 20.0, 0.0]}, {"e": 0, "cls": "cut", "p": [20.0, 0.0, 20.0, 8.0]},
+                    {"e": 0, "cls": "cut", "p": [20.0, 8.0, -20.0, 8.0]}, {"e": 0, "cls": "cut", "p": [-20.0, 8.0, -20.0, 0.0]}] +
+                   [{"e": 0, "cls": "projection", "p": list(l), "w": 0.00025} for l in ofl]}
+    patsS = {"1": d["fillPatterns"]["1"], "2": sand}
+    eS = [{"id": 5, "index": 0, "cat": "Walls", "type": "W", "layers": 1, "fg": 1, "source": "materialCut", "cands": [1], "surface": {"cands": [2], "s": s_obl, "s_src": "合成"}}]
+    stS = {}
+    okS2, rateS2, gS = check(96, eS, patsS, dS, (0.0, 0.0), 0.02, 0.75, 1.0, 0.95, 0.001, out=lambda *_: None, stats_out=stS)
+    ck("check()：表面圖樣收編全部斜面線（兩個分母 ≥ 99%、surfaceHits＝總數）", okS2 and stS["surfaceHits"] == len(ofl) and stS["strict"] >= 0.99 and "S:2" in gS, str(stS))
+    eS0 = [dict(eS[0], surface={"cands": [2], "s": None, "s_src": None})]
+    stS0 = {}
+    okS0, _r0, _g0 = check(96, eS0, patsS, dS, (0.0, 0.0), 0.02, 0.75, 1.0, 0.95, 0.001, out=lambda *_: None, stats_out=stS0)
+    ck("沒有斜視係數 s：不收編（命中率低、surfaceHits＝0）", (not okS0) and stS0["surfaceHits"] == 0 and stS0["strict"] < 0.2, str(stS0))
+    ck("derive_oblique_s：牆厚 2.0、切面寬 2.0172 → s＝0.1305", abs(derive_oblique_s(2.0, [[0.0, 0.0, 2.0172, 0.0, 2.0172, 17.4, 0.0, 17.4]]) - 0.1305) < 0.0005)
+    ck("derive_oblique_s：切面寬＝牆厚（正交）→ None", derive_oblique_s(2.0, [[0.0, 0.0, 2.0, 0.0]]) is None)
     print()
     print("結果：%s" % ("全部通過" if not fails else "有 %d 項未通過" % len(fails)))
     return 0 if not fails else 1

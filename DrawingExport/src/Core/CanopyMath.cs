@@ -53,6 +53,11 @@ namespace RevitDrawingExport.Core
                 ps.Add(po);
             }
             o["params"] = ps;
+            // 0.7.22：明確的 Radius／Trunk Radius（參數名稱完全相符，不分大小寫；實例參數優先於類型參數；長度，英呎）
+            var rad = CanopyMath.PickLengthByName(Params, "Radius");
+            var trunk = CanopyMath.PickLengthByName(Params, "Trunk Radius");
+            o["radiusFt"] = rad.HasValue ? (JToken)Math.Round(rad.Value, 5) : JValue.CreateNull();
+            o["trunkRadiusFt"] = trunk.HasValue ? (JToken)Math.Round(trunk.Value, 5) : JValue.CreateNull();
             if (Note != null) o["note"] = Note;
             return o;
         }
@@ -64,6 +69,24 @@ namespace RevitDrawingExport.Core
         // 英文關鍵字（不分大小寫、子字串）；中文關鍵字。官方文件沒有 RPC 植栽的參數清單，這組是經驗關鍵字，實機未驗證。
         private static readonly string[] EnKeys = { "canopy", "crown", "spread", "diameter", "radius", "dia." };
         private static readonly string[] ZhKeys = { "樹冠", "冠幅", "冠徑", "冠", "直徑", "徑", "半徑", "幅" };
+
+        /// <summary>
+        /// 0.7.22：取名稱「完全相符」（不分大小寫、去頭尾空白）的長度參數值（英呎）。實例參數（scope＝instance）優先於類型參數；
+        /// 不是長度、沒有值的略過；找不到回 null。用來取 RPC 植栽的 Radius（樹冠半徑）與 Trunk Radius（樹幹半徑）。
+        /// </summary>
+        public static double? PickLengthByName(IEnumerable<CanopyParam> ps, string exactName)
+        {
+            if (ps == null || string.IsNullOrWhiteSpace(exactName)) return null;
+            double? typeVal = null;
+            foreach (var p in ps)
+            {
+                if (p == null || !p.IsLength || !p.Value.HasValue || p.Name == null) continue;
+                if (!string.Equals(p.Name.Trim(), exactName.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+                if (string.Equals(p.Scope, "instance", StringComparison.OrdinalIgnoreCase)) return p.Value;
+                if (!typeVal.HasValue) typeVal = p.Value;
+            }
+            return typeVal;
+        }
 
         /// <summary>參數名稱是否像樹冠大小（樹冠／冠幅／直徑／半徑／Canopy／Crown／Spread／Diameter／Radius）。</summary>
         public static bool IsCanopyParamName(string name)

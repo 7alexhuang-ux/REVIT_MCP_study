@@ -14,6 +14,7 @@
 #   -ProbeJson C:/Temp/drawing2d/probe_l1.json = probe_plan_regions output (0.7.2 regions[].bestGuess; older files use
 #        cutAbsFt/lowestShownAbsFt; a summary json with regions.<id>.bestGuess{cut,bottom} also works). Sends planRegionRanges so doors
 #        inside Plan Regions are filtered with the region's cut plane / bottom instead of the main view's.
+# 0.7.22: -Scope model = export_family_symbols scope:"model" (all instances of the document and of every loaded link, each with a world bbox3d; check with tools\check_model_scope.py <out>_direct.json).
 # 0.7.13: -FootprintForNoCurves = instances that have NO curves at all (furniture, lighting, equipment, columns... solid-only families) also get the solid footprint,
 #         whatever their category (add-in default off). Compare stats.coverage (printed below) with and without it.
 # 0.7.14: -FootprintCategories "Furniture;Specialty Equipment" = only those categories get the no-curves footprint (BuiltInCategory or display names, case-insensitive;
@@ -39,6 +40,7 @@ param(
     [string[]]$FootprintCategories = @(),
     [string[]]$SolidFootprintCategories = @(),
     [string]$ProbeJson = "",
+    [ValidateSet("view","model")][string]$Scope = "view",
     [switch]$SkipRevitExport,
     [switch]$DryRun
 )
@@ -101,6 +103,8 @@ if (-not $SkipRevitExport) {
 }
 
 $p = @{ viewId = $ViewId; outPath = $symOut; tolMm = 1 }
+# 0.7.22: -Scope model = every family instance of the document + loaded links (not only the ones visible in the view); viewId is still needed (Options.View of the symbol geometry)
+if ($Scope -eq "model") { $p.scope = "model" }
 if ($NoSolidFootprints) { $p.includeSolidFootprints = $false }
 elseif ($SolidFootprints) { $p.includeSolidFootprints = $true }
 elseif ($SolidFootprintCategories.Count -gt 0) { $p.solidFootprintCategories = @($SolidFootprintCategories) }

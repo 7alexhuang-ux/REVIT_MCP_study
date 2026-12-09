@@ -1,7 +1,7 @@
-# run_levels.ps1 - 0.7.21 export_levels + export_view_2d runner against the RevitDrawingExport service (section / elevation views).
+# run_levels.ps1 - 0.7.22 export_levels + export_view_2d runner against the RevitDrawingExport service (section / elevation views).
 # ASCII only on purpose (Windows PowerShell 5.1 and pwsh 7). Paths inside JSON bodies use forward slashes.
 #
-# Needs: Revit running with add-in 0.7.21 deployed, project open (Snowdon).
+# Needs: Revit running with add-in 0.7.22 deployed, project open (Snowdon).
 # Usage:
 #   pwsh -NoProfile -File DrawingExport/tools/run_levels.ps1 -Views "677684;855058" -OutDir C:/Temp/drawing2d/lv0721 -Port 8974
 #   Options: -Views "677684;855058" (A301 section; A201 elevation)  -IncludeHidden  -DryRun  -Port <required; 8974 for the Snowdon instance>
@@ -57,7 +57,7 @@ if (-not $DryRun) {
     & curl.exe -s -X POST $url -H "Content-Type: application/json" --data-binary "@$pingFile" -o $pingResp
     $ping = Read-Utf8Json $pingResp
     Write-Host ("ping: version " + $ping.Data.version + ", Revit " + $ping.Data.revit + ", doc " + $ping.Data.document)
-    if ($ping.Data.version -notin @("0.7.21")) { throw "service version is not 0.7.21 (deploy failed?)" }
+    if ($ping.Data.version -notin @("0.7.22")) { throw "service version is not 0.7.22 (deploy failed?)" }
 }
 
 $ids = @($Views -split "[;,]" | ForEach-Object { $_.Trim() } | Where-Object { $_ } | ForEach-Object { [long]$_ })
