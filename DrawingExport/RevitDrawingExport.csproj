@@ -1,0 +1,32 @@
+<Project Sdk="Nice3point.Revit.Sdk/6.1.0">
+
+  <!-- 獨立外掛：Revit 圖說 2D 匯出（CustomExporter + IExportContext2D）。
+       刻意不與 MCP\RevitMCP.csproj 共用任何程式，避免與其他工作衝突。
+       建置：dotnet build DrawingExport\RevitDrawingExport.csproj -c Release.R24 -->
+  <PropertyGroup>
+    <RootNamespace>RevitDrawingExport</RootNamespace>
+    <AssemblyName>RevitDrawingExport</AssemblyName>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <DeployAddin>false</DeployAddin>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <LangVersion>latest</LangVersion>
+    <CodePage>65001</CodePage>
+    <Nullable>disable</Nullable>
+    <Configurations>
+      Debug.R22;Debug.R23;Debug.R24;Debug.R25;Debug.R26;
+      Release.R22;Release.R23;Release.R24;Release.R25;Release.R26
+    </Configurations>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="src\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(RevitVersion).*" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(RevitVersion).*" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+</Project>

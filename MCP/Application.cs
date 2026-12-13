@@ -80,12 +80,16 @@ namespace RevitMCP
                 // 記錄啟動
                 Logger.Info("RevitMCP Plugin 正在啟動...");
 
-                // 建立功能區面板
-                RibbonPanel panel = application.CreateRibbonPanel("MCP Tools");
-                
+                // 功能區分兩塊（2026-12-07 Alex：江碩濤原版功能要獨立一塊，不跟自己做的混在一起）：
+                //   Add-Ins 頁籤 ›「MCP Tools」面板＝江碩濤（上游）原版：MCP 服務開關、開啟日誌、MCP 設定
+                //   「黃道資訊」頁籤＝黃任遠自己做的：Issue Manager 連線（網頁配對／撤銷）、相機管理、整地圖說（Revit 2024+）
+                // 每顆按鈕都有圖示（Resources/icons 嵌入資源；同面板同色，見 tools/icons/gen_ribbon_icons.py）。
+                // 上游的「切換/釋放連線」（SwitchConnectionCommand）也放在「MCP Tools」面板。
                 string assemblyPath = Assembly.GetExecutingAssembly().Location;
 
-                // 1. MCP 服務切換按鈕 (Toggle)
+                RibbonPanel mcpPanel = GetAddInsPanel(application, "MCP Tools");
+
+                // 1. MCP 服務切換按鈕 (Toggle)：圖示隨服務開／關切換（ON／OFF），所以不走 AddRibbonButton 的固定圖示。
                 PushButtonData toggleButtonData = new PushButtonData(
                     "MCPToggle",
                     "MCP 服務\n(開/關)",
@@ -94,35 +98,35 @@ namespace RevitMCP
                 int configuredPort = ConfigManager.Instance.Settings.Port;
                 toggleButtonData.ToolTip = $"MCP 服務：關閉\r\n點擊啟動（port {configuredPort}）";
                 toggleButtonData.LargeImage = GetToggleIcon(false);
-                ToggleButton = panel.AddItem(toggleButtonData) as PushButton;
+                ToggleButton = mcpPanel.AddItem(toggleButtonData) as PushButton;
                 _toggleIconRunning = false;   // 服務不會自動啟動（沒有 AutoStart 設定），開機狀態一定是關
                 // ribbon 圖示的 Idling 讀回校正，見 RequestToggleButtonIconRefresh() 的註解。
                 application.Idling += OnToggleIconIdling;
 
-                // 2. 開啟日誌按鈕
-                PushButtonData logButtonData = new PushButtonData(
-                    "OpenLog",
-                    "開啟\n日誌",
-                    assemblyPath,
-                    "RevitMCP.Commands.OpenLogCommand");
-                logButtonData.ToolTip = "開啟 MCP 執行日誌";
-                panel.AddItem(logButtonData);
+                AddRibbonButton(mcpPanel, assemblyPath, "OpenLog", "開啟\n日誌",
+                    "RevitMCP.Commands.OpenLogCommand", "開啟 MCP 執行日誌", "conn_log");
+                AddRibbonButton(mcpPanel, assemblyPath, "MCPSettings", "MCP\n設定",
+                    "RevitMCP.Commands.SettingsCommand", "開啟 MCP 設定視窗", "conn_settings");
+                // 上游的「切換/釋放連線」：關閉目前連線，讓下一個重新連線的 MCP 客戶端取得連線。
+                AddRibbonButton(mcpPanel, assemblyPath, "MCPSwitch", "切換/\n釋放連線",
+                    "RevitMCP.Commands.SwitchConnectionCommand",
+                    "關閉目前連線，讓下一個重新連線的 MCP 客戶端取得連線（無法指定特定客戶端）", "conn_revoke");
 
-                // 3. 設定按鈕
-                PushButtonData settingsButtonData = new PushButtonData(
-                    "MCPSettings",
-                    "MCP\n設定",
-                    assemblyPath,
-                    "RevitMCP.Commands.SettingsCommand");
-                settingsButtonData.ToolTip = "開啟 MCP 設定視窗";
-                panel.AddItem(settingsButtonData);
+                EnsureRibbonTab(application, RibbonTabName);
 
-                // 4. 上傳到 Issue Manager：獨立面板，緊鄰 MCP Tools。以 IExternalCommand＋ExternalEvent 執行，
-                //    不經 MCP WebSocket，所以 MCP 服務關閉時也能使用。
-                //    面板建立失敗（例如面板名稱衝突）不能拖垮其餘面板與整個外掛的啟動，所以單獨包起來。
+                RibbonPanel connPanel = GetRibbonPanel(application, "Issue Manager 連線");
+                AddRibbonButton(connPanel, assemblyPath, "MCPWebPair", "網頁\n配對",
+                    "RevitMCP.Commands.WebPairCommand",
+                    "顯示 6 位數配對碼（5 分鐘有效），在議題管理網頁輸入後，網頁才能把 3D 視角／剖面送進這台電腦的 Revit", "conn_pair");
+                AddRibbonButton(connPanel, assemblyPath, "MCPWebRevoke", "撤銷\n網頁配對",
+                    "RevitMCP.Commands.WebRevokeCommand", "撤銷所有已配對的網頁裝置（網頁需重新配對才能再連線）", "conn_revoke");
+
+                // Issue Manager 上傳面板：放在「黃道資訊」頁籤（自家功能），與「Issue Manager 連線」並列。
+                // 以 IExternalCommand＋ExternalEvent 執行，不經 MCP WebSocket，所以 MCP 服務關閉時也能使用。
+                // 面板建立失敗（例如面板名稱衝突）不能拖垮其餘面板與整個外掛的啟動，所以單獨包起來。
                 try
                 {
-                    RibbonPanel issueManagerPanel = application.CreateRibbonPanel(Core.IssueManager.Strings.PanelName);
+                    RibbonPanel issueManagerPanel = GetRibbonPanel(application, Core.IssueManager.Strings.PanelName);
                     PushButtonData uploadButtonData = new PushButtonData(
                         "UploadToIssueManager",
                         Core.IssueManager.Strings.ButtonText,
@@ -155,74 +159,44 @@ namespace RevitMCP
 
                 // 清掉超過 N 天的舊上傳暫存（取消、失敗、直接關掉視窗、Revit 當掉留下的 PDF／GLB），背景執行、失敗不影響啟動。
                 Core.IssueManager.IssueManagerSession.CleanupOldBundlesInBackground();
-                // 4–5. 網頁配對（issue-manager 網頁 3D 視角／剖面聯動，D-710）
-                PushButtonData pairButtonData = new PushButtonData(
-                    "MCPWebPair",
-                    "網頁\n配對",
-                    assemblyPath,
-                    "RevitMCP.Commands.WebPairCommand");
-                pairButtonData.ToolTip = "顯示 6 位數配對碼（5 分鐘有效），在議題管理網頁輸入後，網頁才能把 3D 視角／剖面送進這台電腦的 Revit";
-                panel.AddItem(pairButtonData);
 
-                PushButtonData revokeButtonData = new PushButtonData(
-                    "MCPWebRevoke",
-                    "撤銷\n網頁配對",
-                    assemblyPath,
-                    "RevitMCP.Commands.WebRevokeCommand");
-                revokeButtonData.ToolTip = "撤銷所有已配對的網頁裝置（網頁需重新配對才能再連線）";
-                panel.AddItem(revokeButtonData);
+                // 相機管理按鈕（開啟／顯示停靠面板，取代舊版無模式浮動視窗）
+                RibbonPanel cameraPanel = GetRibbonPanel(application, "相機管理");
+                AddRibbonButton(cameraPanel, assemblyPath, "CameraManager", "相機\n管理",
+                    "RevitMCP.Commands.CameraManagerCommand",
+                    "顯示相機管理停靠面板：檢視所有透視相機的離樓板高度、在平面上的位置，並可編輯、複製、匯出", "cam_manager");
 
 #if REVIT2024_OR_GREATER
-                // 整地圖說面板（Revit 2024+），掛在自訂頁籤「黃道資訊」：
-                // 核心入口（新整地方案／方案總覽）優先，樓板準備備板工具其後。
+                // 整地圖說面板（Revit 2024+）：核心入口（新整地方案／方案總覽）優先，樓板準備備板工具其後。
                 // 2026-07-10：整地檢視／六級坡度／比較出圖／各別出圖 全部併入「方案總覽」清單動作，
                 // 不再是主面板獨立按鈕（見 docs/superpowers/specs/2026-07-10-grading-ribbon-consolidation-design.md）。
-                application.CreateRibbonTab("黃道資訊");
-                RibbonPanel gradingPanel = application.CreateRibbonPanel("黃道資訊", "整地圖說");
-                AddGradingButton(gradingPanel, assemblyPath, "NewGradingScheme", "新整地\n方案",
+                RibbonPanel gradingPanel = GetRibbonPanel(application, "整地圖說");
+                AddRibbonButton(gradingPanel, assemblyPath, "NewGradingScheme", "新整地\n方案",
                     "RevitMCP.Commands.NewGradingSchemeCommand",
                     "選取一片地形＋控制樓板後，選模式（投影直貼/外延漸變/放坡銜接）與參數，執行並記錄一筆方案",
                     "new");
-                AddGradingButton(gradingPanel, assemblyPath, "SchemeOverview", "方案\n總覽",
+                AddRibbonButton(gradingPanel, assemblyPath, "SchemeOverview", "方案\n總覽",
                     "RevitMCP.Commands.SchemeOverviewCommand",
                     "方案儀表板：看地形/開啟方案視圖/產生分析圖/出圖/還原/刪除/匯出，一個視窗總管全部方案",
                     "overview");
                 gradingPanel.AddSeparator();
-                AddGradingButton(gradingPanel, assemblyPath, "DuplicateFloorDraft", "複製\n樓板",
+                AddRibbonButton(gradingPanel, assemblyPath, "DuplicateFloorDraft", "複製\n樓板",
                     "RevitMCP.Commands.DuplicateFloorDraftCommand",
                     "複製選取的樓板，並在目前視圖隱藏原本的樓板，方便在複製出來的樓板上調整下一個方案的範圍",
                     "duplicate");
-                AddGradingButton(gradingPanel, assemblyPath, "FloorElevation", "板高程\n斜板",
+                AddRibbonButton(gradingPanel, assemblyPath, "FloorElevation", "板高程\n斜板",
                     "RevitMCP.Commands.FloorElevationCommand",
                     "選取樓板後設定平板偏移、改斜板（點低側邊＋坡率 1:n）或還原平板",
                     "elev");
-                AddGradingButton(gradingPanel, assemblyPath, "EdgeSlope", "邊坡\n坡率",
+                AddRibbonButton(gradingPanel, assemblyPath, "EdgeSlope", "邊坡\n坡率",
                     "RevitMCP.Commands.EdgeSlopeCommand",
                     "點選樓板邊指定例外放坡坡率（如臨路無障礙 1:12），其餘邊用整地時的預設坡率",
                     "edge");
-                AddGradingButton(gradingPanel, assemblyPath, "BalancedElevation", "平衡高程\n試算",
+                AddRibbonButton(gradingPanel, assemblyPath, "BalancedElevation", "平衡高程\n試算",
                     "RevitMCP.Commands.BalancedElevationCommand",
                     "新整地方案的進階替代做法：以選取地形＋樓板，二分法試算統一升降量使淨土方逼近目標",
                     "balance");
 #endif
-
-                // 4. 切換/釋放連線按鈕
-                PushButtonData switchButtonData = new PushButtonData(
-                    "MCPSwitch",
-                    "切換/\n釋放連線",
-                    assemblyPath,
-                    "RevitMCP.Commands.SwitchConnectionCommand");
-                switchButtonData.ToolTip = "關閉目前連線，讓下一個重新連線的 MCP 客戶端取得連線（無法指定特定客戶端）";
-                panel.AddItem(switchButtonData);
-
-                // 5. 相機管理按鈕（開啟／顯示停靠面板，取代舊版無模式浮動視窗）
-                PushButtonData cameraManagerButtonData = new PushButtonData(
-                    "CameraManager",
-                    "相機\n管理",
-                    assemblyPath,
-                    "RevitMCP.Commands.CameraManagerCommand");
-                cameraManagerButtonData.ToolTip = "顯示相機管理停靠面板：檢視所有透視相機的離樓板高度、在平面上的位置，並可編輯、複製、匯出";
-                panel.AddItem(cameraManagerButtonData);
 
                 // 初始化 ExternalEventManager (必須在 UI 執行緒建立)
                 _ = ExternalEventManager.Instance;
@@ -313,29 +287,68 @@ namespace RevitMCP
             await StartMcpServiceAsync(uiApp, true);
         }
 
-#if REVIT2024_OR_GREATER
-        private static void AddGradingButton(
+        private const string RibbonTabName = "黃道資訊";
+
+        /// <summary>建立自訂頁籤；已存在（其他外掛、重複載入）或建立失敗都不丟例外。</summary>
+        private static void EnsureRibbonTab(UIControlledApplication application, string tabName)
+        {
+            try { application.CreateRibbonTab(tabName); }
+            catch (ArgumentException) { /* 頁籤已存在：直接沿用 */ }
+            catch (Exception ex) { Logger.Error($"建立功能區頁籤「{tabName}」失敗：{ex.Message}"); }
+        }
+
+        /// <summary>
+        /// 取得（或建立）「黃道資訊」頁籤上的面板；頁籤不可用時退回 Add-Ins 頁籤，確保按鈕仍然存在。
+        /// 同名面板已存在就沿用，避免重複載入長出第二個同名面板。
+        /// </summary>
+        private static RibbonPanel GetRibbonPanel(UIControlledApplication application, string panelName)
+        {
+            try
+            {
+                var existing = application.GetRibbonPanels(RibbonTabName).FirstOrDefault(p => p.Name == panelName);
+                if (existing != null) return existing;
+                return application.CreateRibbonPanel(RibbonTabName, panelName);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"在頁籤「{RibbonTabName}」建立面板「{panelName}」失敗，改放 Add-Ins 頁籤：{ex.Message}");
+                return application.CreateRibbonPanel(panelName);
+            }
+        }
+
+        /// <summary>取得（或建立）Add-Ins 頁籤上的面板；同名面板已存在就沿用，避免重複載入長出第二個。</summary>
+        private static RibbonPanel GetAddInsPanel(UIControlledApplication application, string panelName)
+        {
+            try
+            {
+                var existing = application.GetRibbonPanels(Tab.AddIns).FirstOrDefault(p => p.Name == panelName);
+                if (existing != null) return existing;
+            }
+            catch (Exception ex) { Logger.Error($"查詢 Add-Ins 面板「{panelName}」失敗：{ex.Message}"); }
+            return application.CreateRibbonPanel(panelName);
+        }
+
+        private static void AddRibbonButton(
             RibbonPanel panel, string assemblyPath, string name, string text, string className,
             string tooltip, string iconKey)
         {
             var buttonData = new PushButtonData(name, text, assemblyPath, className) { ToolTip = tooltip };
-            var large = LoadGradingIcon(iconKey + "_32.png");
-            var small = LoadGradingIcon(iconKey + "_16.png");
+            var large = LoadRibbonIcon(iconKey + "_32.png");
+            var small = LoadRibbonIcon(iconKey + "_16.png");
             if (large != null) { buttonData.LargeImage = large; }
             if (small != null) { buttonData.Image = small; }
             panel.AddItem(buttonData);
         }
 
-        /// <summary>從嵌入資源載入 ribbon 色磚圖示（Resources/icons/*.png）；找不到回 null（退回純文字，不影響按鈕）。</summary>
-        private static System.Windows.Media.ImageSource LoadGradingIcon(string fileName)
+        /// <summary>從嵌入資源載入 ribbon 圖示（Resources/icons/*.png）；找不到回 null（退回純文字，不影響按鈕）。</summary>
+        private static System.Windows.Media.ImageSource LoadRibbonIcon(string fileName)
         {
             try
             {
                 var assembly = Assembly.GetExecutingAssembly();
                 var resourceName = assembly.GetManifestResourceNames()
-                    .FirstOrDefault(name => name.EndsWith(".icons." + fileName, StringComparison.OrdinalIgnoreCase)
-                        || name.EndsWith("." + fileName, StringComparison.OrdinalIgnoreCase));
-                if (resourceName == null) { return null; }
+                    .FirstOrDefault(name => name.EndsWith(".icons." + fileName, StringComparison.OrdinalIgnoreCase));
+                if (resourceName == null) { Logger.Error($"找不到功能區圖示資源：{fileName}"); return null; }
 
                 using (var stream = assembly.GetManifestResourceStream(resourceName))
                 {
@@ -354,7 +367,6 @@ namespace RevitMCP
                 return null;
             }
         }
-#endif
 
         public Result OnShutdown(UIControlledApplication application)
         {
