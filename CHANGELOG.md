@@ -8,6 +8,12 @@
 
 ## [Unreleased]
 
+### 新增 — IM 回寫 Revit：外掛端保護檢查與純函式 AC-P（2026-12-13，imrevitnext1213，issue-manager D-1142～D-1145）
+
+- 新增 `RevitMCP.Core.Writeback`（`MCP/Core/Writeback/`，純函式、不依賴 Revit API）：`CopyGuard`（G1～G5：標記／登記／撤銷、工作共用未分離、唯讀、專案不符、複本資料夾）、`ParamPolicy`（G8 寫入白名單只認 `IM_` 共用參數與選用「註解」＋參數名稱清理）、`WritebackHasher`（`IM_寫回指紋`，與 IM 端 `writebackValueHash` 逐位元組一致，5 組黃金向量）、`WritebackComparer`（寫入／不變／衝突／清除／非我們寫的，三種衝突政策）、`CommentsBlock`（`【IM】…【/IM】` 插入／替換／清除，原文字保留）、`WritebackBatcher`（每 500 一批）、`WritebackErrorCodes`（白話對照）。規格：`docs/IM_WRITEBACK.md`（先於實作單獨 commit）。
+- 測試：`MCP.Tests/Writeback/` 144 項；全專案 1051 通過／0 失敗（起點 907）；`Release.R24` 建置 0 錯誤。
+- ⚠️ **未在 Revit 實機驗證**；按鈕、預覽視窗、共用參數綁定、標記讀寫、交易寫入、HTTP 都還沒做（AC-R）。只有純函式與單元測試，不影響既有功能。
+
 ### 變更 — 整合分支併入 main；Revit 2022／2023 停止支援（2026-12-06，ADR D-048）
 
 - `origin/main` 併入整合分支（26 個衝突檔解完；整地程式以整合分支為準）；main 獨有的 8 支工具全部保留：`place_views_on_sheets`、`export_sheets`、`load_family`、`join_elements`、`get_join_status`、`get_site_coordinates`、`get_toposolid_contour_settings`、`get_toposolid_points`。工具總數以 `registerRevitTools()` 實測為 287（domain 100、skills 62）。

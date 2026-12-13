@@ -115,3 +115,11 @@ IM 端 `writebackValueHash(action, values)`＝`sha256(JSON.stringify([action, en
 ## 10. 需 Alex 決定
 
 無阻擋項。IM 規格 Q1～Q5（寫到哪、何時寫、結案、複本來源、外部版）影響的是**預設設定值**，不影響這些純函式的合約；註解鏡像（Q1）預設關，白名單對應「關時拒絕寫入『註解』」。
+
+## 11. 實作進度補記（2026-12-13，imrevitnext1213）
+
+- 已實作 §2 表內全部純函式（`MCP/Core/Writeback/*.cs`，7 個檔）與 `MCP.Tests/Writeback/*Tests.cs`（6 個檔，144 項）；全專案 `dotnet test MCP.Tests` 1051 通過／0 失敗／2 略過（起點 `origin/main` 0c320ba 為 907 通過／0 失敗／2 略過，差 144＝本件新增）；`dotnet build -c Release.R24 MCP/RevitMCP.csproj` 0 錯誤。Release.R25／R26 未建置。
+- 雜湊與 IM 端黃金向量一致（5 組，含中文、換行、引號、反斜線、控制字元、U+2028、emoji、整數）。
+- 與本檔 §3～§8 的小差異（實作時決定）：①無標記時 G4 也一併不過（沒有 `OriginalModelGuid` 可對），`FailedChecks` 因此會同時含 `not_a_copy` 與 `copy_project_mismatch`；第一個碼仍是 `not_a_copy`。②G5 的資料夾若不是絕對路徑（或含越過根目錄的 `..`）視為不過。③`ValueToString` 對整數與 `3.0` 都輸出 `3`。
+- 未做（要 Revit 實機，屬 AC-R）：功能區按鈕、預覽視窗、共用參數建立與綁定、Extensible Storage 標記讀寫、`TransactionGroup` 寫入、登入與 HTTP、建立複本流程、`viewsync_writeback_open` 指令與錯誤碼接線。**未在 Revit 實機驗證。**
+- 參數名禁用字元清單未對 R24／R25／R26 逐版驗證（§4）。
