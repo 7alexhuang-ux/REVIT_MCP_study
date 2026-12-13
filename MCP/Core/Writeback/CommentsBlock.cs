@@ -20,7 +20,9 @@ namespace RevitMCP.Core.Writeback
             if (!Find(original, 0, open, close, out s, out e))
             {
                 if (original.Length == 0) return block;
-                return original + "\n" + block;
+                // 原文尾端孤立 CR：用 CRLF 當分隔，Remove 只會刪這個 CRLF，原 CR 保留。
+                var sep = original[original.Length - 1] == '\r' ? "\r\n" : "\n";
+                return original + sep + block;
             }
 
             // 第一個區塊換內容；其餘重複區塊刪除。
