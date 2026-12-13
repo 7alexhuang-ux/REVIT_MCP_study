@@ -21,6 +21,29 @@ export function registerRevitTools(): Tool[] {
 }
 
 /**
+ * 依命令名稱決定 Node 端等待 Revit 回應的逾時（毫秒）。
+ */
+export function commandTimeoutMs(commandName: string): number {
+    // 跨文件命令需要較長 timeout（開啟 .rvt/.rfa 檔案較費時）
+    const CROSS_DOC_COMMANDS = new Set(["read_source_file_sheets", "copy_sheets_from_file", "sync_sheet_parameters_from_source", "inject_green_material_into_family"]);
+
+    // 開檔、存檔、重載連結、匯出影像都可能遠超過 30 秒（大模型存檔、地形連結重載尤其明顯）。
+    // 逾時斷在中途會讓使用者以為失敗，實際上 Revit 還在跑 —— 所以一律給長 timeout。
+    const SLOW_COMMANDS = new Set(["open_document", "save_document", "reload_links", "capture_view_image", "run_camera_keyplan", "list_cameras", "run_camera_overview", "create_camera_sheet", "batch_replace_text", "renumber_opening_type_marks", "export_sheets", "grade_toposolid_to_floors"]);
+
+    // 全模型檢討（含連結模型逐點射線 / 逐段實體過濾）與影像輸出在大型專案可能超過 120 秒；
+    // 逾時後 Revit 仍會繼續跑，重跑會重複放標記，所以給 300 秒。
+    const LONG_RUNNING_COMMANDS = new Set(["check_beam_clear_height", "check_mep_spacing", "export_view_image", "batch_modify_elements", "create_wall_outline_area", "adjust_wall_tops_to_structure", "create_beams_between_columns", "create_floors_from_beams", "audit_room_egress"]);
+
+    // 互動點選：停在 Revit 等使用者切視窗、點選，時間由人決定，給 300 秒（pick-tools.ts）。
+    const INTERACTIVE_COMMANDS = new Set(["pick_points", "pick_elements"]);
+
+    if (LONG_RUNNING_COMMANDS.has(commandName) || INTERACTIVE_COMMANDS.has(commandName)) return 300000;
+    if (CROSS_DOC_COMMANDS.has(commandName) || SLOW_COMMANDS.has(commandName)) return 120000;
+    return 30000;
+}
+
+/**
  * 執行 Revit 工具
  */
 export async function executeRevitTool(
@@ -42,23 +65,7 @@ export async function executeRevitTool(
             return response.data as WalkthroughFrameBatchResponse;
         }, args as { packageDir: string; exportAll?: boolean; [key: string]: unknown });
     }
-
-    // 跨文件命令需要較長 timeout（開啟 .rvt/.rfa 檔案較費時）
-    const CROSS_DOC_COMMANDS = new Set(["read_source_file_sheets", "copy_sheets_from_file", "sync_sheet_parameters_from_source", "inject_green_material_into_family"]);
-
-    // 開檔、存檔、重載連結、匯出影像都可能遠超過 30 秒（大模型存檔、地形連結重載尤其明顯）。
-    // 逾時斷在中途會讓使用者以為失敗，實際上 Revit 還在跑 —— 所以一律給長 timeout。
-    const SLOW_COMMANDS = new Set(["open_document", "save_document", "reload_links", "capture_view_image", "run_camera_keyplan", "list_cameras", "run_camera_overview", "create_camera_sheet", "export_sheets", "grade_toposolid_to_floors"]);
-
-    // 全模型檢討（含連結模型逐點射線 / 逐段實體過濾）與影像輸出在大型專案可能超過 120 秒；
-    // 逾時後 Revit 仍會繼續跑，重跑會重複放標記，所以給 300 秒。
-    const LONG_RUNNING_COMMANDS = new Set(["check_beam_clear_height", "check_mep_spacing", "export_view_image", "batch_modify_elements"]);
-
-    // 只有 upstream 列名的命令才明確帶 timeout；其餘交給 socket.ts 的 getCommandTimeout（預設 5 分鐘，長任務 10 分鐘）。
-    // sendCommand 會取「明確值」與「命令分級值」較大者，所以不會把整地／匯出等長任務縮短。
-    const timeoutMs = LONG_RUNNING_COMMANDS.has(commandName)
-        ? 300000
-        : CROSS_DOC_COMMANDS.has(commandName) || SLOW_COMMANDS.has(commandName) ? 120000 : undefined;
+    const timeoutMs = commandTimeoutMs(commandName);
 
     // 發送命令到 Revit
     const response = await client.sendCommand(commandName, args, timeoutMs);

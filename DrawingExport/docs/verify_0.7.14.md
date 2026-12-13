@@ -91,7 +91,7 @@ Snowdon 現有標籤旋轉皆 0。要驗證 §33.5 的換算：在 L2 或另一�
 
 ## 實測紀錄（2026-12-09 07:21–07:23，Snowdon，Port 8974，外掛 0.7.14）
 
-原始 log：`C:/Users/womic/AppData/Local/Temp/claude/s/916211553787/scratchpad/v0714_a.log`、`v0714_b.log`；資料 `C:/Temp/drawing2d/sym0714_l2/`、`tagsym0714_l1/`、`tagsym0714_l2/`、`probe0714_l2_before.json`、`probe0714_l2_hide.json`。§1 F（Casework）、§4（旋轉／flip／垂直標籤）未跑。**07:21 第一次 fp2 因參數拆壞作廢（見 §1 更正）**，以 fp2b 為準。
+原始 log：`C:/Users/<YOUR_USERNAME>/AppData/Local/Temp/claude/s/916211553787/scratchpad/v0714_a.log`、`v0714_b.log`；資料 `C:/Temp/drawing2d/sym0714_l2/`、`tagsym0714_l1/`、`tagsym0714_l2/`、`probe0714_l2_before.json`、`probe0714_l2_hide.json`。§1 F（Casework）、§4（旋轉／flip／垂直標籤）未跑。**07:21 第一次 fp2 因參數拆壞作廢（見 §1 更正）**，以 fp2b 為準。
 
 ## 5. 回報內容
 

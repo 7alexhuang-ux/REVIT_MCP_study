@@ -27,15 +27,15 @@ OUT = os.path.join(ROOT, "docs", "BIM_MCP", "reference", "tools-index.html")
 # (字母, 名稱, 表格「涵蓋」欄, 分組標題下的說明, 模組)
 CATEGORIES = [
     ("A", "基礎與查詢",
-     "讀模型、找元素、問參數，也含少數寫入前置（載入共用參數）。",
-     "讀模型、找元素、問參數，多數工作的第一步；也包含少數寫入型前置工具（如載入共用參數檔 load_shared_parameters）。",
-     ["base-tools", "document-tools", "revit-link-tools"]),
+     "讀模型、找元素、問參數、請使用者在 Revit 點選，也含少數寫入前置（載入共用參數）。",
+     "讀模型、找元素、問參數，多數工作的第一步；也含請使用者在 Revit 點位置或元件的互動點選（pick_points / pick_elements），以及少數寫入型前置工具（如載入共用參數檔 load_shared_parameters）。",
+     ["base-tools", "document-tools", "pick-tools", "revit-link-tools"]),
     ("B", "建模與構件",
-     "產生或修改實體構件：牆、柱、樑、帷幕、地形、IFC 同步。",
-     "產生或修改實體構件：牆、柱、樑、帷幕、地形、IFC 同步。",
-     ["cad-block-placement-tools", "cad-link-tools", "curtain-wall-tools", "dwg-beam-tools",
-      "dwg-column-tools", "grading-tools", "grid-tools", "ifc-structural-sync-tools", "opening-type-tools", "site-elevation-tools",
-      "structure-tools", "wall-tools"]),
+     "產生或修改實體構件：牆、柱、樑、帷幕、地形、IFC 同步；另含唯讀的 DWG 翻模稽核與尺寸表匯出。",
+     "產生或修改實體構件：牆、柱、樑、帷幕、地形、IFC 同步。DWG 翻模稽核（audit_dwg_import）與結構尺寸表匯出（export_dwg_size_table）是唯讀的，放在這裡是因為它們服務的正是這一類工具：前者檢查建出來的構件，後者產出翻模要用的尺寸表 CSV。",
+     ["cad-block-placement-tools", "cad-link-tools", "curtain-wall-tools", "dwg-audit-tools", "dwg-beam-tools",
+      "dwg-column-tools", "grading-tools", "grid-tools", "ifc-structural-sync-tools", "opening-type-tools",
+      "structure-tools", "wall-tools", "rfa-family-tools", "site-elevation-tools"]),
     ("C", "房間與空間",
      "房間邊界、編號、面積、走廊、施工架周長。",
      "房間邊界、編號、面積、走廊、施工架周長。",
@@ -47,12 +47,12 @@ CATEGORIES = [
     ("E", "法規檢核",
      "排煙、偵煙、樓梯——有法源、有判準的檢查。",
      "排煙、偵煙、樓梯——有法源、有判準的檢查。",
-     ["smoke-detector-tools", "smoke-exhaust-tools", "stair-compliance-tools"]),
+     ["egress-audit-tools", "smoke-detector-tools", "smoke-exhaust-tools", "stair-compliance-tools"]),
     ("F", "視圖與圖紙",
      "建視圖、裁剪、圖紙配置、視埠定位、跨專案複製。",
      "建視圖、裁剪、圖紙配置、視埠定位、跨專案複製。",
      ["camera-manager-tools", "camera-tools", "cross-document-tools", "dependent-view-tools",
-      "parallel-section-tools", "scope-box-tools", "sheet-tools", "titleblock-align-tools",
+      "parallel-section-tools", "scope-box-tools", "sheet-create-tools", "sheet-tools", "titleblock-align-tools",
       "view-capture-tools", "view-creation-tools", "view-cropbox-tools", "view-duplicate-tools",
       "view-range-tools", "viewport-position-tools", "walkthrough-tools", "web-compare-tools",
       "family-preview-tools"]),
@@ -61,11 +61,11 @@ CATEGORIES = [
      "尺寸、詳圖元件、填充區域、圖例、明細表、文字。",
      ["detail-component-tools", "detail-copy-tools", "dimension-tools", "dimension-type-tools",
       "door-window-legend-tools", "fill-region-tools", "legend-tools", "legend-view-tools",
-      "list-seeds-tools", "numbering-tools", "schedule-tools", "tags-tools", "text-note-tools"]),
+      "list-seeds-tools", "numbering-tools", "schedule-tools", "stair-annotation-tools", "tags-tools", "text-note-tools"]),
     ("H", "視覺化",
      "上色、覆寫、隱藏顯示，也含材質與 Type 建構。",
      "上色、覆寫、隱藏顯示——把分析結果畫回模型上；也涵蓋材質與 Type 建構（含綠建材材質）。",
-     ["fill-pattern-tools", "link-display-tools", "material-graphics-tools", "visualization-tools"]),
+     ["fill-pattern-tools", "link-display-tools", "material-graphics-tools", "template-filter-tools", "visualization-tools"]),
 ]
 
 # 由 node 讀建置後的 registry：registerRevitTools() 給名稱／描述／annotations（與 QA/QC 7-14、9-1 同源），
@@ -297,7 +297,7 @@ HEAD = """<!DOCTYPE html>
   <h2 class="bim-section-title">先看懂三個標記</h2>
   <p>每張卡右上角的標記來自 <code>annotations.ts</code> 集中產生的 <code>annotations</code>，不是這一頁另外標的。</p>
   <ul>
-    <li><strong>唯讀</strong>（{N_RO} 個）——設計上不寫入 Revit 模型（<code>export_*</code> 與 <code>capture_view_image</code> 會另外寫出外部或暫存檔案）。</li>
+    <li><strong>唯讀</strong>（{N_RO} 個）——設計上不寫入 Revit 模型（<code>export_*</code>、<code>capture_view_image</code> 與 <code>audit_dwg_import</code> 會另外寫出外部或暫存檔案）。</li>
     <li><strong>會寫入</strong>（{N_WR} 個）——會在 Transaction 裡改模型，但不刪除既有內容。可以 Undo，但會進 Revit 的復原堆疊。</li>
     <li><strong>破壞性</strong>（{N_DE} 個）——刪除或不可逆地取代既有內容：<code>{DESTRUCTIVE}</code>。這份名單是白名單，程式碼裡多一個就會被閘門擋下。</li>
   </ul>

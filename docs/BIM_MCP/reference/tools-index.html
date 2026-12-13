@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script>try{if(localStorage.getItem("bim-theme")==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
-<title>Tools 索引（287 個）· BIM_MCP</title>
-<meta property="og:title" content="RevitMCP Tools 索引：287 個執行層工具">
-<meta property="og:description" content="287 個 MCP 工具 × 唯讀/寫入標註 × 來源模組。Tool 是執行層，方法在 Domain、編排在 Skill。">
+<title>Tools 索引（321 個）· BIM_MCP</title>
+<meta property="og:title" content="RevitMCP Tools 索引：321 個執行層工具">
+<meta property="og:description" content="321 個 MCP 工具 × 唯讀/寫入標註 × 來源模組。Tool 是執行層，方法在 Domain、編排在 Skill。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+TC:wght@300;400;600;700;800&display=swap">
@@ -88,18 +88,18 @@
 </nav>
 
 <header class="bim-hero">
-  <div class="bim-hero-eyebrow">TOOLS INDEX <span class="accent">287 個</span></div>
+  <div class="bim-hero-eyebrow">TOOLS INDEX <span class="accent">321 個</span></div>
   <h1 class="bim-hero-title">Tools · <span class="accent">執行層</span><br>模型上真正被動到的那一下</h1>
-  <p class="bim-hero-sub">Tool 是<strong>執行</strong>。它不決定方法，也不決定順序——方法在 <a href="domain-index.html">Domain</a>，順序在 <a href="skills-index.html">Skill</a>。這一頁把 287 個工具攤開，讓你看得到「有什麼」以及「哪些會動到模型」。</p>
+  <p class="bim-hero-sub">Tool 是<strong>執行</strong>。它不決定方法，也不決定順序——方法在 <a href="domain-index.html">Domain</a>，順序在 <a href="skills-index.html">Skill</a>。這一頁把 321 個工具攤開，讓你看得到「有什麼」以及「哪些會動到模型」。</p>
 </header>
 
 <section class="bim-section">
   <h2 class="bim-section-title">先看懂三個標記</h2>
   <p>每張卡右上角的標記來自 <code>annotations.ts</code> 集中產生的 <code>annotations</code>，不是這一頁另外標的。</p>
   <ul>
-    <li><strong>唯讀</strong>（109 個）——設計上不寫入 Revit 模型（<code>export_*</code> 與 <code>capture_view_image</code> 會另外寫出外部或暫存檔案）。</li>
-    <li><strong>會寫入</strong>（174 個）——會在 Transaction 裡改模型，但不刪除既有內容。可以 Undo，但會進 Revit 的復原堆疊。</li>
-    <li><strong>破壞性</strong>（4 個）——刪除或不可逆地取代既有內容：<code>curate_mep_sizes · dedup_detail_elements_in_view · delete_element · import_excel_to_drafting_views</code>。這份名單是白名單，程式碼裡多一個就會被閘門擋下。</li>
+    <li><strong>唯讀</strong>（118 個）——設計上不寫入 Revit 模型（<code>export_*</code>、<code>capture_view_image</code> 與 <code>audit_dwg_import</code> 會另外寫出外部或暫存檔案）。</li>
+    <li><strong>會寫入</strong>（197 個）——會在 Transaction 裡改模型，但不刪除既有內容。可以 Undo，但會進 Revit 的復原堆疊。</li>
+    <li><strong>破壞性</strong>（6 個）——刪除或不可逆地取代既有內容：<code>audit_room_egress · curate_mep_sizes · dedup_detail_elements_in_view · delete_element · generate_egress_sheet_note · import_excel_to_drafting_views</code>。這份名單是白名單，程式碼裡多一個就會被閘門擋下。</li>
   </ul>
   <p style="color:var(--text-muted);font-size:13px;">「唯讀」是工具作者的宣告，不是執行時的沙箱。它告訴你這支工具<em>設計上</em>不寫入，不是保證它<em>不可能</em>寫入。</p>
 </section>
@@ -111,21 +111,21 @@
       <tr><th>類</th><th>名稱</th><th class="num">數量</th><th>涵蓋</th></tr>
     </thead>
     <tbody>
-        <tr><td><strong><a href="#cat-A">A</a></strong></td><td>基礎與查詢</td><td class="num">36</td><td>讀模型、找元素、問參數，也含少數寫入前置（載入共用參數）。</td></tr>
-        <tr><td><strong><a href="#cat-B">B</a></strong></td><td>建模與構件</td><td class="num">80</td><td>產生或修改實體構件：牆、柱、樑、帷幕、地形、IFC 同步。</td></tr>
-        <tr><td><strong><a href="#cat-C">C</a></strong></td><td>房間與空間</td><td class="num">19</td><td>房間邊界、編號、面積、走廊、施工架周長。</td></tr>
+        <tr><td><strong><a href="#cat-A">A</a></strong></td><td>基礎與查詢</td><td class="num">40</td><td>讀模型、找元素、問參數、請使用者在 Revit 點選，也含少數寫入前置（載入共用參數）。</td></tr>
+        <tr><td><strong><a href="#cat-B">B</a></strong></td><td>建模與構件</td><td class="num">97</td><td>產生或修改實體構件：牆、柱、樑、帷幕、地形、IFC 同步；另含唯讀的 DWG 翻模稽核與尺寸表匯出。</td></tr>
+        <tr><td><strong><a href="#cat-C">C</a></strong></td><td>房間與空間</td><td class="num">20</td><td>房間邊界、編號、面積、走廊、施工架周長。</td></tr>
         <tr><td><strong><a href="#cat-D">D</a></strong></td><td>MEP 與碰撞</td><td class="num">25</td><td>風管系統、空間代表點、套管開孔、CSA 干涉、梁下淨高與管線淨距檢討。</td></tr>
-        <tr><td><strong><a href="#cat-E">E</a></strong></td><td>法規檢核</td><td class="num">13</td><td>排煙、偵煙、樓梯——有法源、有判準的檢查。</td></tr>
-        <tr><td><strong><a href="#cat-F">F</a></strong></td><td>視圖與圖紙</td><td class="num">55</td><td>建視圖、裁剪、圖紙配置、視埠定位、跨專案複製。</td></tr>
-        <tr><td><strong><a href="#cat-G">G</a></strong></td><td>標註與詳圖</td><td class="num">28</td><td>尺寸、詳圖元件、填充區域、圖例、明細表、文字。</td></tr>
-        <tr><td><strong><a href="#cat-H">H</a></strong></td><td>視覺化</td><td class="num">31</td><td>上色、覆寫、隱藏顯示，也含材質與 Type 建構。</td></tr>
+        <tr><td><strong><a href="#cat-E">E</a></strong></td><td>法規檢核</td><td class="num">15</td><td>排煙、偵煙、樓梯——有法源、有判準的檢查。</td></tr>
+        <tr><td><strong><a href="#cat-F">F</a></strong></td><td>視圖與圖紙</td><td class="num">57</td><td>建視圖、裁剪、圖紙配置、視埠定位、跨專案複製。</td></tr>
+        <tr><td><strong><a href="#cat-G">G</a></strong></td><td>標註與詳圖</td><td class="num">34</td><td>尺寸、詳圖元件、填充區域、圖例、明細表、文字。</td></tr>
+        <tr><td><strong><a href="#cat-H">H</a></strong></td><td>視覺化</td><td class="num">33</td><td>上色、覆寫、隱藏顯示，也含材質與 Type 建構。</td></tr>
     </tbody>
   </table>
-  <p style="color:var(--text-muted);font-size:13px;">分類是 59 個來源模組的一個分割——每個模組恰好屬於一類，八類加總等於 287。這一頁由 <code>scripts/gen-tools-index.py</code> 從 <code>registerRevitTools()</code> 產生，不是手寫的。</p>
+  <p style="color:var(--text-muted);font-size:13px;">分類是 66 個來源模組的一個分割——每個模組恰好屬於一類，八類加總等於 321。這一頁由 <code>scripts/gen-tools-index.py</code> 從 <code>registerRevitTools()</code> 產生，不是手寫的。</p>
 </section>
 
 <section class="bim-section" data-search-root>
-  <h2 class="bim-section-title">287 個工具 · 依用途分組</h2>
+  <h2 class="bim-section-title">321 個工具 · 依用途分組</h2>
   <div class="bim-search">
     <label for="tool-search">搜尋工具名稱或描述</label>
     <input type="search" id="tool-search" data-search-input placeholder="例如：採光、牆、sheet">
@@ -139,8 +139,8 @@
   </div>
 
     <div data-search-group="A">
-    <h3 id="cat-A" class="cat-header">A · 基礎與查詢（36 個）</h3>
-    <p class="cat-blurb">讀模型、找元素、問參數，多數工作的第一步；也包含少數寫入型前置工具（如載入共用參數檔 load_shared_parameters）。</p>
+    <h3 id="cat-A" class="cat-header">A · 基礎與查詢（40 個）</h3>
+    <p class="cat-blurb">讀模型、找元素、問參數，多數工作的第一步；也含請使用者在 Revit 點位置或元件的互動點選（pick_points / pick_elements），以及少數寫入型前置工具（如載入共用參數檔 load_shared_parameters）。</p>
     </div>
     <div class="tool-card" id="adjust_section_datums" data-tool="adjust_section_datums" data-search-item data-effect="write" data-search-in="A">
       <div>
@@ -160,6 +160,16 @@
       </div>
       <div>
         <div class="tool-desc">分析樓板頂面排水坡度：以 Solid→PlanarFace 法向量與 Z 軸夾角計算每片朝上頂面的坡度百分比，回傳每片樓板的 Min/Max 坡度。預設只分析、不寫入模型（不開 Transaction）；只有明確指定 paramName 時才會回寫該參數。未指定 elementIds 時自動收集 Function=Exterior 的樓板。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="auto_layout_sheets" data-tool="auto_layout_sheets" data-search-item data-effect="write" data-search-in="A">
+      <div>
+        <div class="tool-name">auto_layout_sheets</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">base-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">自動排版出圖：在 set_layout_boundary 設定的範圍內，將指定剖面/視圖以二維裝箱 (MaxRects) 塞入圖紙並自動放置視埠、換頁建立新圖紙。規則：跨圖紙依剖面編號『號段連續』(第一張 1–N、第二張 N+1–M…不跳號)，同一張圖紙內部放寬排列以最大化空間利用率；最後一張填充率過低時自動做末尾平衡。需先呼叫 set_layout_boundary。第一張目標圖紙（來源圖紙）上與邊界相交的既有視埠（視埠框∪標題框）視為已佔用空間，新視圖不會與之重疊，剩餘空間放不下的視圖改放新圖紙；回傳 ExistingViewportsOnSheet 為被視為已佔用的既有視埠數。新圖紙圖號延續來源圖號尾端整數（無則附加 -1，並跳過專案中已存在的圖號），名稱以同一規則遞增；CreatedSheets 每項格式為「圖號 — 名稱 [新增圖紙／現有圖紙]」。</div>
       </div>
     </div>
     <div class="tool-card" id="close_document" data-tool="close_document" data-search-item data-effect="write" data-search-in="A">
@@ -412,6 +422,26 @@
         <div class="tool-desc">把 Revit 目前選取的元素與目前視圖截圖，帶到 Issue Manager 的「建立議題」預填頁（用預設瀏覽器開啟；使用者在網頁按送出才會真的建立議題，關掉頁面就全部丟棄）。需要 Revit 已開專案且至少選了一個元素；需要使用者已在 Revit 啟動 MCP 服務並完成網頁配對。唯讀，不修改 Revit 模型。觸發條件：使用者說「幫我建立議題」「把這個元件開成議題」「這個牆有問題，開個議題」「在 IM 建立議題」。回傳 { opened, kind, url, elementCount, pairedWebDevices }；pairedWebDevices 為 0 代表還沒有網頁配對，網頁會領不到草稿。</div>
       </div>
     </div>
+    <div class="tool-card" id="pick_elements" data-tool="pick_elements" data-search-item data-effect="readonly" data-search-in="A">
+      <div>
+        <div class="tool-name">pick_elements</div>
+        <div class="tool-flags"><span class="tool-badge readonly">唯讀</span></div>
+        <div class="tool-module">pick-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">讓使用者在 Revit 點選元件，回傳 Id、名稱、品類、族群／類型、樓層與點選位置（mm）。single 點一個就結束；multiple 可連續點或框選，按選項列的「完成」結束。可用 categories 限制只能點某些品類。不會改變 Revit 目前的選取集；只想讀使用者「已經選好」的東西請用 get_selected_elements。呼叫後會停在 Revit 等使用者點選，最多等 300 秒；呼叫前先告訴使用者要切到 Revit 視窗點什麼。等待期間其他 Revit 命令會排隊。使用者按 ESC 取消。逾時後 Revit 仍在點選狀態，之後點的結果不會回傳，請使用者按 ESC 離開。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="pick_points" data-tool="pick_points" data-search-item data-effect="readonly" data-search-in="A">
+      <div>
+        <div class="tool-name">pick_points</div>
+        <div class="tool-flags"><span class="tool-badge readonly">唯讀</span></div>
+        <div class="tool-module">pick-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">讓使用者在 Revit 作用視圖點選一或多個位置，回傳點的座標（mm，Revit 內部座標，可直接餵給其他吃 mm 座標的工具）。用於「在這個封閉區域裡點一下」「從這裡量到那裡」這類需要使用者指定位置的流程。需要平面、剖面、立面或製圖視圖（3D 視圖要先設工作平面）。呼叫後會停在 Revit 等使用者點選，最多等 300 秒；呼叫前先告訴使用者要切到 Revit 視窗點什麼。等待期間其他 Revit 命令會排隊。使用者按 ESC 取消。逾時後 Revit 仍在點選狀態，之後點的結果不會回傳，請使用者按 ESC 離開。回傳 Status：complete（點完）／partial（指定點數前按 ESC，只回傳已點的）／cancelled（一點都沒點）。</div>
+      </div>
+    </div>
     <div class="tool-card" id="query_elements" data-tool="query_elements" data-search-item data-effect="readonly" data-search-in="A">
       <div>
         <div class="tool-name">query_elements</div>
@@ -482,6 +512,16 @@
         <div class="tool-desc">切換至指定的視圖。</div>
       </div>
     </div>
+    <div class="tool-card" id="set_layout_boundary" data-tool="set_layout_boundary" data-search-item data-effect="write" data-search-in="A">
+      <div>
+        <div class="tool-name">set_layout_boundary</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">base-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">設定自動排版的可用範圍：讀取『目前圖紙 (Sheet) 視圖上被選取的細部線 (Detail Lines)』所圍出的矩形範圍並快取，作為後續 auto_layout_sheets 的裝箱邊界。使用前提：使用者需先切換到圖紙視圖、用細部線畫出範圍並選取。圖框 (Titleblock) 會自動沿用此圖紙。回傳邊界在圖紙座標的 MinXMm/MinYMm/MaxXMm/MaxYMm、寬高，以及所屬圖紙的 SheetId/SheetNumber/SheetName。</div>
+      </div>
+    </div>
     <div class="tool-card" id="set_project_units" data-tool="set_project_units" data-search-item data-effect="write" data-search-in="A">
       <div>
         <div class="tool-name">set_project_units</div>
@@ -489,7 +529,7 @@
         <div class="tool-module">base-tools</div>
       </div>
       <div>
-        <div class="tool-desc">一次把整個專案的顯示單位切換到指定系統/模式（全案性動作，單一 Transaction 可 Ctrl+Z 還原）。mode=&#x27;taiwan&#x27; = 公制底 + Air Flow m³/h（建築技術規則 §102 通風量單位）+ Length 補單位符號；mode=&#x27;taiwan-plumbing&#x27; = taiwan 再加給排水管路側六格（管徑 mm、流量 L/min、流速 m/s、壓力 mH2O、摩擦 mmH2O/m、坡度 1:ratio），對齊建築設備編 §43/§46 與給水排水設備設計技術規範；&#x27;metric&#x27; / &#x27;imperial&#x27; 為純公制/英制預設。每個 spec 都會連同「精度」與「單位符號」一起設定——只設單位會讓 Length 顯示成裸數字（673 而非 673 mm），且流速精度 0.1 位會讓 2.98 與 3.05 看起來相同而產生假綠燈。可再用 length/area/volume/airFlow/pipeSize/flow/velocity/pressure/friction/slope 個別覆寫。⚠️ 台灣法規的壓力單位 kgf/cm² 在 Revit 2026 不存在（305 個 UnitTypeId 逐一反射確認），故以 mH2O 代用：1 kgf/cm² = 10.0 mH2O。回傳的 Result 是套用後從 Document 回讀的實際單位/符號/精度，不是參數回聲。</div>
+        <div class="tool-desc">一次把整個專案的顯示單位切換到指定系統/模式（全案性動作，單一 Transaction 可 Ctrl+Z 還原）。mode=&#x27;taiwan&#x27; = 公制底 + Air Flow m³/h（建築設備編 §102 通風量單位）+ Length 補單位符號；mode=&#x27;taiwan-plumbing&#x27; = taiwan 再加給排水管路側六格（管徑 mm、流量 L/min、流速 m/s、壓力 mH2O、摩擦 mmH2O/m、坡度 1:ratio），對齊給水排水設備設計技術規範（單位慣例參考建築設備編 §43/§46——該兩條為消防栓立管，非給排水條文）；&#x27;metric&#x27; / &#x27;imperial&#x27; 為純公制/英制預設。每個 spec 都會連同「精度」與「單位符號」一起設定——只設單位會讓 Length 顯示成裸數字（673 而非 673 mm），且流速精度 0.1 位會讓 2.98 與 3.05 看起來相同而產生假綠燈。可再用 length/area/volume/airFlow/pipeSize/flow/velocity/pressure/friction/slope 個別覆寫。⚠️ 台灣法規的壓力單位 kgf/cm² 在 Revit 2026 不存在（305 個 UnitTypeId 逐一反射確認），故以 mH2O 代用：1 kgf/cm² = 10.0 mH2O。回傳的 Result 是套用後從 Document 回讀的實際單位/符號/精度，不是參數回聲。</div>
       </div>
     </div>
     <div class="tool-card" id="zoom_to_element" data-tool="zoom_to_element" data-search-item data-effect="readonly" data-search-in="A">
@@ -503,8 +543,18 @@
       </div>
     </div>
     <div data-search-group="B">
-    <h3 id="cat-B" class="cat-header">B · 建模與構件（80 個）</h3>
-    <p class="cat-blurb">產生或修改實體構件：牆、柱、樑、帷幕、地形、IFC 同步。</p>
+    <h3 id="cat-B" class="cat-header">B · 建模與構件（97 個）</h3>
+    <p class="cat-blurb">產生或修改實體構件：牆、柱、樑、帷幕、地形、IFC 同步。DWG 翻模稽核（audit_dwg_import）與結構尺寸表匯出（export_dwg_size_table）是唯讀的，放在這裡是因為它們服務的正是這一類工具：前者檢查建出來的構件，後者產出翻模要用的尺寸表 CSV。</p>
+    </div>
+    <div class="tool-card" id="adjust_wall_tops_to_structure" data-tool="adjust_wall_tops_to_structure" data-search-item data-effect="write" data-search-in="B">
+      <div>
+        <div class="tool-name">adjust_wall_tops_to_structure</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">wall-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">牆頂貼齊梁底或樓板底：沿每道牆取幾個測站往正上方打射線（含連結模型），找最近的結構梁底或樓板底，把牆的「頂部約束＋頂部偏移」改到那個高度（原本有頂部約束就沿用，沒有就取不高於目標的最高樓層）。和 join_wall_tops 不同：join_wall_tops 只做幾何接合、不改牆高；本工具改牆高。牆只有一部分在梁下時取板底並在 Note 提醒，寫入後可再跑 join_wall_tops 讓梁切牆。落在柱內的測站（牆端埋進柱、柱把梁切斷）略過，Hits 標 column、Note 註明個數。已附著（attach）的牆頂、非基本牆不處理。梁板之後移動不會自動跟著，要重跑。dryRun=true（預設）只列出每道牆的目前牆頂、目標牆頂與命中的梁板。</div>
+      </div>
     </div>
     <div class="tool-card" id="align_structural_framing" data-tool="align_structural_framing" data-search-item data-effect="write" data-search-in="B">
       <div>
@@ -546,6 +596,18 @@
         <div class="tool-desc">將面板排列模式套用到帷幕牆。需要類型映射表和排列矩陣。</div>
       </div>
     </div>
+    <div class="tool-card" id="audit_dwg_import" data-tool="audit_dwg_import" data-search-item data-effect="readonly" data-search-in="B">
+      <div>
+        <div class="tool-name">audit_dwg_import</div>
+        <div class="tool-flags"><span class="tool-badge readonly">唯讀</span></div>
+        <div class="tool-module">dwg-audit-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">以 DWG 為基準稽核柱、樑、網格線的翻模結果。用獨立的 ezdxf 萃取器重讀目前平面視圖中連結 CAD 的原始檔，和本樓層、CAD 範圍內的結構柱／建築柱、結構樑、網格線逐一配對，列出缺漏、多出、位置偏差、尺寸不符、寬深對調、型別或軸號不符。不修改模型；差異寫成 issues.csv（每列帶 DXF handle、ElementId 與空白 verdict 欄供人工判定）。
+前置：CAD 須以「連結」加入（匯入的讀不到原始檔）；本機要有 Python 3 與 ezdxf（py -3 -m pip install ezdxf），DWG 另需 ODA File Converter，DXF 不需要。
+判讀：回傳 summary 每類附「dwg N、revit M、paired K」分母；outcome 為 audited 才可逐筆判讀。outcome 為 failed 表示某類萃取到 0 個（多半是圖層名給錯，layersAvailable 有圖層清單）；為 withheld 表示 CAD 連結疑似錯位，逐筆差異不輸出，先修正連結位置。</div>
+      </div>
+    </div>
     <div class="tool-card" id="change_element_type" data-tool="change_element_type" data-search-item data-effect="write" data-search-in="B">
       <div>
         <div class="tool-name">change_element_type</div>
@@ -566,6 +628,16 @@
         <div class="tool-desc">把坵塊法（第261/262條）算出的限建坵塊疊到整地方案的控制樓板上，檢查樓板壓到多少「限空地」（30~55%）與「不得計入法定空地」（&gt;55%）面積。只回幾何事實（哪塊樓板、壓到哪幾格、各多少平方公尺、該格坡度與分級），不輸出可否開發建築之結論（§262 但書需人工判讀地形）。坵塊法每次即時重算（不讀快取），坵塊參數與 preview_parcel_slope／create_parcel_slope_map 同名可沿用。drawOverlay=true 時會在整地方案的 3D 方案視圖畫出被壓到的限建坵塊外框（限空地橘線、不計入空地紅線）並標註面積，重跑會先清除本方案先前的疊圖。</div>
       </div>
     </div>
+    <div class="tool-card" id="create_beams_between_columns" data-tool="create_beams_between_columns" data-search-item data-effect="write" data-search-in="B">
+      <div>
+        <div class="tool-name">create_beams_between_columns</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">structure-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">依柱位自動上樑：同一軸線上「相鄰」的兩根結構柱之間放一根樑（X 向、Y 向各自分組，容許 alignToleranceMm 偏差；不會跨過中間的柱連到更遠的柱）。柱讀主模型＋連結模型，撐在該樓層下方的垂直柱才算；新樑建在主模型，樑頂對齊樓層、位置線在兩柱中心。已有樑蓋住該跨距一半以上就跳過。樑類型必須指定，不自動猜。預設 dryRun 只列出要建的樑。建好後可接 align_structural_framing 切齊柱面，再接 create_floors_from_beams。</div>
+      </div>
+    </div>
     <div class="tool-card" id="create_beams_from_dwg" data-tool="create_beams_from_dwg" data-search-item data-effect="write" data-search-in="B">
       <div>
         <div class="tool-name">create_beams_from_dwg</div>
@@ -576,7 +648,8 @@
         <div class="tool-desc">從 CAD 指定圖層建立 Revit 結構樑（必須搭配文字標注圖層）。
 重要：建議按類型分批執行（先大樑、再次樑、再地樑），
 每批只處理一個線條圖層與對應的文字圖層。
-使用 beamRole 參數標示目前處理的批次。</div>
+使用 beamRole 參數標示目前處理的批次。
+給 sizeTableCsv 時為「尺寸表模式」：樑寬深照人審過的尺寸表 CSV（先用 export_dwg_size_table 匯出），樑號寫進實例參數「梁號」（不存在時自動建立），並回報查表未命中、編號不確定、表圖不一致、無標籤清單。</div>
       </div>
     </div>
     <div class="tool-card" id="create_column" data-tool="create_column" data-search-item data-effect="write" data-search-in="B">
@@ -596,7 +669,7 @@
         <div class="tool-module">dwg-column-tools</div>
       </div>
       <div>
-        <div class="tool-desc">從 CAD 指定圖層自動建立 Revit 結構柱或建築柱。會自動：辨識矩形輪廓、建立對應尺寸的族群類型、設定底頂樓層、套用旋轉角度。若指定 familyName，會從該族群的現有類型中依尺寸比對，直接使用原有柱名稱（如 C1、C2）；未指定時自動挑選最適族群並按尺寸建立新類型。執行前建議先呼叫 preview_dwg_columns 確認識別結果。此操作會修改 Revit 模型，無法自動復原，請謹慎使用。</div>
+        <div class="tool-desc">從 CAD 指定圖層自動建立 Revit 結構柱或建築柱。會自動：辨識矩形輪廓、建立對應尺寸的族群類型、設定底頂樓層、套用旋轉角度。若指定 familyName，會從該族群的現有類型中依尺寸比對，直接使用原有柱名稱（如 C1、C2）；未指定時自動挑選最適族群並按尺寸建立新類型。執行前建議先呼叫 preview_dwg_columns 確認識別結果。給 sizeTableCsv 時為「尺寸表模式」：柱尺寸照人審過的尺寸表 CSV（先用 export_dwg_size_table 匯出），柱號寫進實例參數「柱號」（不存在時自動建立），並回報查表未命中、編號不確定、表圖不一致、無標籤清單。此操作會修改 Revit 模型，無法自動復原，請謹慎使用。</div>
       </div>
     </div>
     <div class="tool-card" id="create_corridor_dimension" data-tool="create_corridor_dimension" data-search-item data-effect="write" data-search-in="B">
@@ -697,6 +770,16 @@
       </div>
       <div>
         <div class="tool-desc">在 Revit 中建立樓板。需要指定邊界點座標。回傳值會揭露實際採用的樓層與樓板類型。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="create_floors_from_beams" data-tool="create_floors_from_beams" data-search-item data-effect="write" data-search-in="B">
+      <div>
+        <div class="tool-name">create_floors_from_beams</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">structure-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">樑圍出的封閉區自動建樓板：每格一塊，邊界在樑內緣，柱子也當邊界（樓板在柱位凹進去）。讀該樓層樑頂在 ±beamTopToleranceMm 內的樑與撐在下方的柱（含連結模型），依各自軸向取平面輪廓（樑端延伸 gapMm 補接縫），以 Revit 幾何核心把輪廓聯集，聯集中每個被圍住的洞就是一格；格內孤立的柱會變成開口。回傳的 Diagnostics 列出聯集底面與洞的數量，格子少於預期時先看這裡。已有樓板的格子跳過。樓板類型必須指定。預設 dryRun 只列出各格面積與開口數。</div>
       </div>
     </div>
     <div class="tool-card" id="create_grading_comparison_sheet" data-tool="create_grading_comparison_sheet" data-search-item data-effect="write" data-search-in="B">
@@ -859,6 +942,18 @@
         <div class="tool-desc">樓板草稿複製：複製指定樓板，並在目前視圖隱藏原本的樓板（僅該視圖，不影響其他視圖），方便在複製出來的樓板上調整下一個方案的範圍/形狀。這是準備下一版樓板草稿的暫存動作，不寫入整地方案登記簿。</div>
       </div>
     </div>
+    <div class="tool-card" id="export_dwg_size_table" data-tool="export_dwg_size_table" data-search-item data-effect="readonly" data-search-in="B">
+      <div>
+        <div class="tool-name">export_dwg_size_table</div>
+        <div class="tool-flags"><span class="tool-badge readonly">唯讀</span></div>
+        <div class="tool-module">dwg-audit-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">把連結 CAD 上的結構尺寸表轉成 CSV，供人審核後給翻模用。讀目前平面視圖中連結 CAD 的尺寸表圖層（「編號／尺寸」表頭，柱／大梁／小梁三區；認得逗號清單、a1~a4 範圍、「其餘 X開頭」、逗號結尾接下一列、「單位：cm」），輸出一編號一列的 CSV（類別,編號,寬mm,深mm,來源；範圍展開、「其餘」保留一列）。不修改模型。回傳 rows、unit、skipped（略過的基礎／板厚等區段）與 unparsed（讀不懂的列，要人看）。
+流程：匯出 → 人打開 CSV 核對、補上表上漏列的編號（例：大梁,WG3,600,900,人工補）→ 把 CSV 路徑交給 create_columns_from_dwg / create_beams_from_dwg 的 sizeTableCsv。
+已存在的 CSV 預設不覆寫（可能已被人補過），確定要重匯出才給 overwrite=true。DWG 需要 ODA File Converter，DXF 不需要。</div>
+      </div>
+    </div>
     <div class="tool-card" id="export_earthwork_gridsheet" data-tool="export_earthwork_gridsheet" data-search-item data-effect="write" data-search-in="B">
       <div>
         <div class="tool-name">export_earthwork_gridsheet</div>
@@ -946,7 +1041,7 @@
         <div class="tool-module">dwg-beam-tools</div>
       </div>
       <div>
-        <div class="tool-desc">掃描目前 Revit 平面視圖中所有 CAD 匯入/連結的圖層名稱，回傳圖層清單並自動推薦可能包含樑、標註文字的圖層。使用前請確認 Revit 已開啟平面視圖且已匯入 CAD 檔案。</div>
+        <div class="tool-desc">掃描目前 Revit 平面視圖中所有 CAD 匯入/連結的圖層名稱，回傳圖層清單並自動推薦可能包含樑、標註文字的圖層；layerDetails 為每個圖層的 lineCount（線段數，與 preview_dwg_beams 的 rawLineCount 同一收集規則：Line 算 1 段、PolyLine 每個非零長相鄰頂點算 1 段），可用來判斷哪一層才是要處理的線。使用前請確認 Revit 已開啟平面視圖且已匯入 CAD 檔案。</div>
       </div>
     </div>
     <div class="tool-card" id="get_dwg_block_instances" data-tool="get_dwg_block_instances" data-search-item data-effect="readonly" data-search-in="B">
@@ -1067,6 +1162,16 @@
       </div>
       <div>
         <div class="tool-desc">依指定樓板底面的水平投影範圍整平 Toposolid；支援 footprint_only 直貼、offset_transition 外延漸變、slope_transition 指定坡度放坡三種模式。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="join_element_geometry" data-tool="join_element_geometry" data-search-item data-effect="write" data-search-in="B">
+      <div>
+        <div class="tool-name">join_element_geometry</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">wall-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">接合實體重疊的元素（柱切牆、牆與樓板等）。以指定來源類別為中心，與「實體真的相交」的 target 類別元素做幾何接合（JoinGeometry）。只接合實體重疊者（ElementIntersectsElementFilter），不會把只是靠近的元素硬接起來；已接合的配對略過。sourceCuts=true（預設）時確保來源元素切割目標元素（例如柱切牆）。預設 target 為 Walls、Floors、StructuralFraming。常見用法：柱切牆 ＝ sourceCategories: [StructuralColumns, Columns]、targetCategories: [Walls]。dryRun=true（預設）只列出會接合的配對，不改模型。反向操作為 unjoin_element_joins。</div>
       </div>
     </div>
     <div class="tool-card" id="join_elements" data-tool="join_elements" data-search-item data-effect="write" data-search-in="B">
@@ -1219,6 +1324,16 @@
         <div class="tool-desc">刪除整地方案（破壞性，須 confirm=true）：刪設計地形與方案相關視圖、移除登記簿記錄；登記簿清空時解除原地形的拆除階段設定。</div>
       </div>
     </div>
+    <div class="tool-card" id="renumber_opening_type_marks" data-tool="renumber_opening_type_marks" data-search-item data-effect="write" data-search-in="B">
+      <div>
+        <div class="tool-name">renumber_opening_type_marks</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">opening-type-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">門窗類型標記依尺寸重編：只改『類型標記』（Type Mark），類型名稱不動。門類別編 D、窗類別編 W；族群名或類型名含 dwKeywords（預設「門連窗」與「DW」；DW 這類純英數關鍵字前後不可緊接英文字母，DW2 算、Sandwich 不算）的編 DW。各前綴各自從 startNumber 起算，寬度由小到大，同寬再比高度，同尺寸依類型名。只編主模型中有實體的類型；沒有實體的類型只列出、不編號。寬高讀不到的類型列為 noSize 不編。會回報與未重編類型既有標記撞號的 Collisions。預設 dryRun 只列出新舊標記對照。可接在 create_opening_types 之後。</div>
+      </div>
+    </div>
     <div class="tool-card" id="restore_grading_scheme" data-tool="restore_grading_scheme" data-search-item data-effect="write" data-search-in="B">
       <div>
         <div class="tool-name">restore_grading_scheme</div>
@@ -1227,6 +1342,106 @@
       </div>
       <div>
         <div class="tool-desc">方案還原：把方案記錄的樓板「自標高偏移」寫回模型（僅支援樓板高程不同型方案；輪廓不同型會拒絕並引導 Design Option）；可選重跑整地落成新方案。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="rfa_add_parameter" data-tool="rfa_add_parameter" data-search-item data-effect="write" data-search-in="B">
+      <div>
+        <div class="tool-name">rfa_add_parameter</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">rfa-family-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">Add family parameters to the active family document. Each may carry a formula or an initial value for the current type. Existing names are skipped. Values use mm / degrees / m² / m³ / true-false / material name.</div>
+      </div>
+    </div>
+    <div class="tool-card" id="rfa_align_to_reference_plane" data-tool="rfa_align_to_reference_plane" data-search-item data-effect="write" data-search-in="B">
+      <div>
+        <div class="tool-name">rfa_align_to_reference_plane</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">rfa-family-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">Lock form faces to reference planes. Works in the active family document. For each plane, finds the form&#x27;s planar face lying on it and creates a locked alignment, so the form moves with the plane (e.g. when a labelled dimension changes). The face must already be coplanar with the plane.</div>
+      </div>
+    </div>
+    <div class="tool-card" id="rfa_create_blend" data-tool="rfa_create_blend" data-search-item data-effect="write" data-search-in="B">
+      <div>
+        <div class="tool-name">rfa_create_blend</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">rfa-family-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">Create a blend in the active family document. Lofts from a base loop to a top loop (one closed loop each, any shapes) over heightMm along the sketch plane normal. Sketch on plane XY/XZ/YZ (+ planeOffsetMm) or a named reference plane; both loops use the same [u, v] mm coordinates.</div>
+      </div>
+    </div>
+    <div class="tool-card" id="rfa_create_dimension" data-tool="rfa_create_dimension" data-search-item data-effect="write" data-search-in="B">
+      <div>
+        <div class="tool-name">rfa_create_dimension</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">rfa-family-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">Create a dimension in the active family document. Measures between parallel reference planes. Two planes + label binds the dimension to a length parameter (the planes then follow the parameter); three or more planes + equalize sets EQ. Combine with rfa_align_to_reference_plane so forms follow the planes.</div>
+      </div>
+    </div>
+    <div class="tool-card" id="rfa_create_extrusion" data-tool="rfa_create_extrusion" data-search-item data-effect="write" data-search-in="B">
+      <div>
+        <div class="tool-name">rfa_create_extrusion</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">rfa-family-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">Create an extrusion in the active family document. Builds a solid or void from one or more closed 2D profiles (extra loops inside the first become holes). Sketch on plane XY/XZ/YZ (+ planeOffsetMm) or on a named reference plane; the extrusion runs along the sketch plane normal (XY → +Z, XZ → -Y, YZ → +X). Optionally assign a material and bind extrusionEnd/extrusionStart/material/visible to existing family parameters.</div>
+      </div>
+    </div>
+    <div class="tool-card" id="rfa_create_reference_line" data-tool="rfa_create_reference_line" data-search-item data-effect="write" data-search-in="B">
+      <div>
+        <div class="tool-name">rfa_create_reference_line</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">rfa-family-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">Create a reference line (straight line or 3-point arc) hosted on a reference plane in the active family document, and constrain it to other reference planes. Reference lines are the rig for parametric pipes and bars: constrain the line here (align, or dimension with a length parameter), then sweep a profile along it with rfa_create_sweep pathReferenceLineIds. This works where constraining sketch curves does not (family documents have no sketch-edit API). The line moves with hostPlane along its normal; use constraints for the in-plane directions. Targets: curve (straight line parallel to the plane), start, end, center (arc). Arcs can also carry radiusParameter. Every point must already sit where the constraint says (on the plane, or at the parameter&#x27;s current distance).</div>
+      </div>
+    </div>
+    <div class="tool-card" id="rfa_create_reference_plane" data-tool="rfa_create_reference_plane" data-search-item data-effect="write" data-search-in="B">
+      <div>
+        <div class="tool-name">rfa_create_reference_plane</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">rfa-family-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">Create reference planes in the active family document. Creates one or more named planes. Shortcut form: normal X/Y/Z + offsetMm (X/Y planes are vertical and drawn in a plan view; Z planes are horizontal and drawn in a front/back elevation). Advanced form: bubbleEndMm + freeEndMm + cutVector. Planes whose name already exists are skipped.</div>
+      </div>
+    </div>
+    <div class="tool-card" id="rfa_create_sweep" data-tool="rfa_create_sweep" data-search-item data-effect="write" data-search-in="B">
+      <div>
+        <div class="tool-name">rfa_create_sweep</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">rfa-family-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">Create a sweep in the active family document. Sweeps closed profile loops along a planar path (handrails, mouldings, frames). Profiles are drawn in 2D [u, v] mm and Revit places them perpendicular to the path at its start. Path: pathPoints polyline or pathSegments of lines and 3-point arcs, all in one plane; or pathReferenceLineIds (reference lines from rfa_create_reference_line) so the sweep follows the lines when parameters move them. With diameterParameter and no profiles, a circular profile is generated and its diameter is labelled with the parameter (parametric round pipe); the result includes a flex check.</div>
+      </div>
+    </div>
+    <div class="tool-card" id="rfa_get_document_info" data-tool="rfa_get_document_info" data-search-item data-effect="readonly" data-search-in="B">
+      <div>
+        <div class="tool-name">rfa_get_document_info</div>
+        <div class="tool-flags"><span class="tool-badge readonly">唯讀</span></div>
+        <div class="tool-module">rfa-family-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">Read the active family (.rfa) document. Returns category, placement type, types, family parameters with current values, reference planes, levels, views and existing solid/void forms. Call this first before any other rfa_* tool; it fails if the active document is a project instead of a family.</div>
+      </div>
+    </div>
+    <div class="tool-card" id="rfa_set_family_type" data-tool="rfa_set_family_type" data-search-item data-effect="write" data-search-in="B">
+      <div>
+        <div class="tool-name">rfa_set_family_type</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">rfa-family-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">Create or update a family type in the active family document. The type becomes current; sets parameter values and formulas, optionally rename. A new type copies values from baseType (or the current type).</div>
       </div>
     </div>
     <div class="tool-card" id="scan_penetrated_beams_in_view" data-tool="scan_penetrated_beams_in_view" data-search-item data-effect="readonly" data-search-in="B">
@@ -1310,7 +1525,7 @@
       </div>
     </div>
     <div data-search-group="C">
-    <h3 id="cat-C" class="cat-header">C · 房間與空間（19 個）</h3>
+    <h3 id="cat-C" class="cat-header">C · 房間與空間（20 個）</h3>
     <p class="cat-blurb">房間邊界、編號、面積、走廊、施工架周長。</p>
     </div>
     <div class="tool-card" id="analyze_corridor_width" data-tool="analyze_corridor_width" data-search-item data-effect="readonly" data-search-in="C">
@@ -1411,6 +1626,16 @@
       </div>
       <div>
         <div class="tool-desc">產出建照送審用的樓板面積計算式文字（矩形 長×寬、三角形 底×高÷2），並可寫成圖面上的 TextNote。來源是使用者已用區域邊界線／房間分隔線切分好的封閉區域，本工具不自行分解多邊形；無法判定為矩形或三角形的區域、以及含內環（開口、管道間、樓梯間等鏤空）的區域，都會列入 Undecomposed 回報而不編入計算式。每一項都會拿「四捨五入後的邊長乘積」與「實際幾何面積」對帳，差異超過容差即列入 Mismatches，且 dryRun=false 時預設會擋下寫入。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="create_wall_outline_area" data-tool="create_wall_outline_area" data-search-item data-effect="write" data-search-in="C">
+      <div>
+        <div class="tool-name">create_wall_outline_area</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">area-formula-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">繞牆面積：沿整層外牆畫出區域邊界線外框，並可放置 Area 與面積標籤，是 create_floor_area_formula 的前置步驟。只能在建地平面圖（Area Plan）作業；在樓板平面圖呼叫會直接報錯，請先切到同樓層的建地平面圖。需要一個建物室內的種子點 x/y（mm），通常先用 pick_points 請使用者在 Revit 點一下。內外牆由 Revit 的房間封閉判定決定（在一定回滾的交易裡放暫時 Room 探測），探測期間暫時忽略房間分隔線與柱，模型不會被改動。dryRun=true（預設）只回傳外框面積、頂點與外牆清單；確認後以 dryRun=false 寫入。拿到外框後，使用者自行用區域邊界線切成矩形與三角形，再跑 create_floor_area_formula。</div>
       </div>
     </div>
     <div class="tool-card" id="get_room_daylight_info" data-tool="get_room_daylight_info" data-search-item data-effect="readonly" data-search-in="C">
@@ -1758,7 +1983,7 @@
       </div>
     </div>
     <div data-search-group="E">
-    <h3 id="cat-E" class="cat-header">E · 法規檢核（13 個）</h3>
+    <h3 id="cat-E" class="cat-header">E · 法規檢核（15 個）</h3>
     <p class="cat-blurb">排煙、偵煙、樓梯——有法源、有判準的檢查。</p>
     </div>
     <div class="tool-card" id="analyze_smoke_detectors" data-tool="analyze_smoke_detectors" data-search-item data-effect="readonly" data-search-in="E">
@@ -1771,6 +1996,16 @@
         <div class="tool-desc">偵煙探測器設置分析：掃描當前視圖的探測器、空調出風口（FCU/冷風機）、房間，回傳各探測器的距出風口距離、距牆/樑距離、距天花板距離，以及各房間的探測器數量與樑區格數。供 JS 端進行五項法規判定。</div>
       </div>
     </div>
+    <div class="tool-card" id="audit_room_egress" data-tool="audit_room_egress" data-search-item data-effect="destructive" data-search-in="E">
+      <div>
+        <div class="tool-name">audit_room_egress</div>
+        <div class="tool-flags"><span class="tool-badge destructive">破壞性</span></div>
+        <div class="tool-module">egress-audit-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">【狀態】路徑計算已於 Revit 2025 以單一範例模型實機驗證；法規上限與條文引用的正確性未驗證，不得未經人工複核作為送審依據。執行房間避難步行距離法規檢核。自動建立房間避難共用參數、由房間外圈頂點內縮 0.3m 計算至各避難出口門的室內逃生路徑，多出口時自動為每個房間擇定最近出口並僅保留 1 條最不利路徑、寫入合格狀態參數、隨距離檢討自動於 Revit 專案中建立或更新「避難步行距離檢討表」明細表（ViewSchedule，僅存於專案明細表清單、不直接排版至圖紙上）、套用視圖紅綠線型覆寫、中點標籤，並於每個轉折線段（&gt;= 10cm）建立 Revit 原生線性尺寸標註。此工具會修改模型（Transaction）且具破壞性，會刪除：(a) 先前由本工具建立並標記（標記含房間 ID）、且標記房間為目標房間的 PathOfTravel——在專案所有視圖刪除，連同掛在其上的標籤；未標記的路徑（使用者手繪、範例模型原有、舊版工具建立者）在任何樓層與視圖都不會被刪；僅當 removeUnmarkedPathsInAuditView=true 時，才額外刪除「檢核視圖本身」中起點落在目標房間內的未標記路徑（會刪除使用者在該視圖手繪的路徑）；(b) 視圖中中點距舊路徑端點 2 ft 內的任何 Dimension（含手動標註），以及長度約 0.5 ft 且中點距舊路徑端點 0.15 ft 內的詳圖線；(c) 每次執行都刪除並重建明細表「避難步行距離檢討表」，其在所有圖紙上的既有放置一併消失；(d) 計算期間建立的臨時阻斷牆（算完移除）。其中 (a) 回傳 RemovedPreviousPaths：[{ViewId, ViewName, Count, TagCount}]（只含本工具標記的路徑）、RemovedUnmarkedPathsInAuditView（僅 opt-in 時）、UnmarkedPathsLeftInAuditView（檢核視圖中起點在目標房間、未標記而被保留的路徑數，畫面上可能出現重複路徑）、PathMarkerStorage（本次標記寫入 Comments 或 ExtensibleStorage 的數量）；(b) 的尺寸與詳圖線刪除仍只在檢核視圖內，其他視圖的尺寸與詳圖線不會被刪。沒有 dryRun，建議在檔案副本上執行，並先檢查視圖中舊路徑附近是否有手動放置的尺寸標註。【失敗與診斷】若所有房間都失敗，整組 TransactionGroup 會回復（RolledBack: true，模型完全不變，不重建明細表）；部分成功則保留成功的房間。【診斷模式永不修改模型】interiorCheck=&quot;off&quot; 或 createBarriers=false 時照常計算並回報距離與 Diagnostics，但一律回復整組 TransactionGroup（RolledBack: true）：不留下路徑、標籤、尺寸、房間參數或明細表變更；每房間 IsCompliant 改為「診斷模式（非有效檢核）」，僅保留實測距離；已不存在的元素 ID（PathOfTravelId、TagId、ScheduleId 等）回傳 null。每個失敗房間回傳 ErrorCode（ROOM_NOT_FOUND / ROOM_NOT_ENCLOSED / NO_FLOOR_PLAN / NO_START_POINTS / CREATE_MAPPED_EXCEPTION / CREATE_MAPPED_NULL / CREATE_MAPPED_EMPTY / ALL_PATHS_INVALID / ALL_REJECTED_INTERIOR）、Error 文字，與該房間的 Diagnostics（StartPoints、CreateMapped、InteriorCheck）；頂層 Diagnostics 含 View（視圖、階段、裁剪、樣板、樓層、選視圖分支）、ExitTargets（出口目標點產生分支與所在房間）、Barriers（臨時阻斷牆統計與 Wall.Create 失敗訊息）、PrepTransactionStatus。失敗時先讀 ErrorCode 與 Diagnostics 再決定下一步，不要盲目重試。室內房間查詢一律使用檢核平面視圖的階段（VIEW_PHASE；無則專案最後階段）；房間必須存在於該階段。回傳的 CandidateExits[].CoveredVertices 指「至少有一條通過全程室內檢核的路徑可到達該出口的內縮起點數」（PathOfTravel.CreateMapped 對每個起點×每個出口各算一條路徑，並非只連最近出口），TotalVertices 為內縮後起點總數。CandidateExits[] 對每個要求的出口門各有一筆；沒有任何通過室內檢核之路徑的出口以 Usable: false、CoveredVertices: 0、無距離列出，Reason 由該出口的狀態計數組成（例如 NoPathOfTravel × N、全程室內檢核剔除 × M）。【出口門前置驗證】在任何 Transaction 之前驗證每扇出口門：元素必須存在（EXIT_DOOR_NOT_FOUND）、必須是門（EXIT_DOOR_NOT_A_DOOR）、所在樓層必須等於檢核視圖樓層（EXIT_DOOR_WRONG_LEVEL）；違反時整個呼叫失敗，錯誤訊息開頭帶 [錯誤碼]，模型未被修改；樓層無法判定的門不拒絕，改於 Diagnostics.ExitDoorChecks 警告。【單位】每個回報的距離保留公尺欄位（…Meters）並新增專案單位顯示字串（ActualDistanceDisplay、MaxAllowedDisplay、SegmentLengthsDisplay、CandidateExits[].FarthestDistanceDisplay、頂層 MaxAllowedDisplay），頂層 ProjectLengthUnit 與 UnitsNote 說明明細表使用專案長度單位。【明細表只列有結果的房間】明細表以篩選器（結果欄位 Egress_Is_Compliant：HasValue 加 NotEqual 空字串，回傳於 ScheduleFilter）只列出有檢核結果的房間；先前執行遺留、不在本次 roomIds 內的結果會讓明細表混合不同次執行，這些房間列於 RoomsWithPreviousResults；clearPreviousResults=true 時，執行前先清除不在本次 roomIds 內房間的四個結果參數並移除本工具為這些房間標記的舊路徑與標籤（所有視圖；ClearedPreviousResults 列出；數值參數若定義不支援清除則退回寫 0 並計於 ClearedNumericParamsZeroFallbackCount）。maxAllowedMeters 須由使用者確認，不可自行假設；伺服器會拒絕缺少 maxAllowedMeters 的呼叫，且從不依距離推斷法規條款（occupancyCategory 未填時回傳「未指定（須由使用者確認）」）。</div>
+      </div>
+    </div>
     <div class="tool-card" id="check_floor_effective_openings" data-tool="check_floor_effective_openings" data-search-item data-effect="write" data-search-in="E">
       <div>
         <div class="tool-name">check_floor_effective_openings</div>
@@ -1778,7 +2013,7 @@
         <div class="tool-module">smoke-exhaust-tools</div>
       </div>
       <div>
-        <div class="tool-desc">無開口樓層判定：檢查樓層外牆有效開口面積是否 ≥ 樓地板面積 1/30。法源：消防§4 + §28③。</div>
+        <div class="tool-desc">無開口樓層判定：檢查樓層外牆有效開口面積是否 ≥ 樓地板面積 1/30。法源：消防設置標準§4 + §28第1項第3款。</div>
       </div>
     </div>
     <div class="tool-card" id="check_smoke_exhaust_windows" data-tool="check_smoke_exhaust_windows" data-search-item data-effect="write" data-search-in="E">
@@ -1788,7 +2023,7 @@
         <div class="tool-module">smoke-exhaust-tools</div>
       </div>
       <div>
-        <div class="tool-desc">排煙窗檢討：檢查天花板下 80cm 內可開啟窗面積是否 ≥ 區劃面積 2%。計入窗品類（Windows）與帷幕牆玻璃嵌板（Source=CurtainPanel，嵌板中心距房間邊界 ≤ 300mm 即歸屬；實心/空嵌板、牆與門嵌板不計）。窗型採推射/外推、推開/平開、橫拉、固定的明確分類，並可傳入專案係數與未知窗型假設；假設值會保留人工確認標記。法源：建技規§101① + 消防§188。</div>
+        <div class="tool-desc">排煙窗檢討：檢查天花板下 80cm 內可開啟窗面積是否 ≥ 區劃面積 2%。計入窗品類（Windows）與帷幕牆玻璃嵌板（Source=CurtainPanel，嵌板中心距房間邊界 ≤ 300mm 即歸屬；實心/空嵌板、牆與門嵌板不計）。窗型採推射/外推、推開/平開、橫拉、固定的明確分類，並可傳入專案係數與未知窗型假設；假設值會保留人工確認標記。法源：建技規§101① + 消防設置標準§188。</div>
       </div>
     </div>
     <div class="tool-card" id="check_stair_headroom" data-tool="check_stair_headroom" data-search-item data-effect="write" data-search-in="E">
@@ -1871,6 +2106,16 @@
         <div class="tool-desc">匯出排煙窗檢討 Excel 報告（.xlsx），含樓層總覽、房間明細、窗戶明細、改善建議、§101補充檢討（排風量提醒+中央管理室偵測）五個工作表。</div>
       </div>
     </div>
+    <div class="tool-card" id="generate_egress_sheet_note" data-tool="generate_egress_sheet_note" data-search-item data-effect="destructive" data-search-in="E">
+      <div>
+        <div class="tool-name">generate_egress_sheet_note</div>
+        <div class="tool-flags"><span class="tool-badge destructive">破壞性</span></div>
+        <div class="tool-module">egress-audit-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">【狀態】路徑計算已於 Revit 2025 以單一範例模型實機驗證；法規條文正確性未驗證。建立或更新 Revit 專案中的「避難步行距離檢討表」明細表（預設僅存於 Revit 明細表清單、不直接排版到檢討樓層的圖紙上），並於指定圖紙放置法規檢討綜整說明文字（TextNote）。此工具會修改模型（Transaction）且具破壞性，會刪除：目標圖紙上所有內文含「避難步行距離」或「建築技術規則第93條」的既有 TextNote（包含使用者自己寫的備註），以及同名明細表（一律刪除並重建，其在所有圖紙上的既有放置一併消失，無論 placeScheduleOnSheet 為何；placeScheduleOnSheet 為 true 時僅在目標圖紙重新放置一份）。重建的明細表只列出有檢核結果的房間（篩選器回傳於 ScheduleFilter）。回應會回報刪除了什麼：DeletedTextNoteCount 與 DeletedTextNoteIds（被刪的 TextNote 數量與 ID）、RemovedSchedulePlacementCount 與 RemovedSchedulePlacements（隨舊明細表消失的圖紙放置，含圖號）、ScheduleDeletedAndRecreated 與 OldScheduleId → NewScheduleId。沒有 dryRun，建議在檔案副本上執行。</div>
+      </div>
+    </div>
     <div class="tool-card" id="get_stair_actual_width" data-tool="get_stair_actual_width" data-search-item data-effect="readonly" data-search-in="E">
       <div>
         <div class="tool-name">get_stair_actual_width</div>
@@ -1892,7 +2137,7 @@
       </div>
     </div>
     <div data-search-group="F">
-    <h3 id="cat-F" class="cat-header">F · 視圖與圖紙（55 個）</h3>
+    <h3 id="cat-F" class="cat-header">F · 視圖與圖紙（57 個）</h3>
     <p class="cat-blurb">建視圖、裁剪、圖紙配置、視埠定位、跨專案複製。</p>
     </div>
     <div class="tool-card" id="align_titleblocks_on_sheets" data-tool="align_titleblocks_on_sheets" data-search-item data-effect="write" data-search-in="F">
@@ -2063,6 +2308,16 @@
       </div>
       <div>
         <div class="tool-desc">依牆面開孔位置自動建立平行剖面視圖。自動偵測牆上的套管族群，以開孔群組為單位裁剪剖面範圍；支援長牆分割（相鄰開孔 &gt; 3m 則各自建立獨立剖面）、房間方向自動判定。無開孔時建立整面牆的全寬剖面。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="create_sheet_with_views" data-tool="create_sheet_with_views" data-search-item data-effect="write" data-search-in="F">
+      <div>
+        <div class="tool-name">create_sheet_with_views</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">sheet-create-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">新建一張圖紙，並把指定的視圖放上去（Revit 原生視埠）。呼叫前先問使用者：有沒有範本圖紙可以參考（例如同一系列的上一層圖紙）？有範本 → 給 templateSheetId：沿用範本的圖框類型與位置、可寫的圖紙參數（parameterOverrides 可覆寫，例如分組參數），每個視圖依名稱自動對應範本上的視埠（去掉結尾數字與括號內容後相同、且視圖類型相同，例如「樓梯_A-A&#x27;剖面1」對「樓梯_A-A&#x27;剖面」、「樓梯_3D模擬(2F)」對「樓梯_3D模擬」），放在同一個中心位置並套同一個視埠類型與標題位置；也可用 likeViewId 指定對應哪個範本視圖、用 centerMm 直接給圖紙座標。沒有範本 → 用 titleBlockTypeId（不填＝專案裡最常用的圖框，可用 get_titleblocks 查），視圖在圖框內（右側 20% 留給標題欄）自動排成格狀，之後可用 position_viewports_on_sheet 微調。建議先 dryRun:true 看對應與位置給使用者確認。一個視圖只能放在一張圖紙上（圖例可放多張；明細表不能用視埠放）。dryRun 會預測真實執行會不會略過：已在別張圖紙、樣板、明細表、清單內重複的視圖，problem 會寫原因（含所在圖紙編號），並回 wouldSkip／wouldPlace 數量；真實執行略過時也會說明是在哪張圖紙。圖紙座標單位 mm。</div>
       </div>
     </div>
     <div class="tool-card" id="create_sheets" data-tool="create_sheets" data-search-item data-effect="write" data-search-in="F">
@@ -2282,7 +2537,7 @@
         <div class="tool-module">camera-manager-tools</div>
       </div>
       <div>
-        <div class="tool-desc">列出專案中所有透視相機，逐台回報相機管理面板看到的同一份資料：所在樓層（室內＝眼睛所在房間的樓層、室外＝眼睛正下方的建築樓層，附判定來源）、離樓板高度（cm 與 mm）、水平角（0°=+Y 順時針）、俯仰角、視野角（左／右／下／上邊界與水平／垂直總角）、遠裁剪、室內／室外與眼睛所在房間、相機放置時記錄的平面、③ 位置圖底圖挑選器會選哪張平面與步驟、已連結的 Key Plan 平面／剖面／等角視圖 id（KeyPlan.PlanLevelMismatch＝平面的樓層與相機目前樓層不符，重跑一鍵 4 視圖會重建）、剖面方向與剖面位置設定、這台相機是否啟用「剖面轉 90°」（SectionOrientation.Rotate90）、剖面是否被手動移過。唯讀。觸發條件：相機清單、相機管理、Key Plan、人視高檢查、camera list。</div>
+        <div class="tool-desc">列出專案中所有透視相機，逐台回報相機管理面板看到的同一份資料：所在樓層（室內＝眼睛所在房間的樓層、室外＝眼睛正下方的建築樓層，附判定來源）、離樓板高度（cm 與 mm）、水平角（0°=+Y 順時針）、俯仰角、視野角（左／右／下／上邊界與水平／垂直總角）、遠裁剪、室內／室外與眼睛所在房間、相機放置時記錄的平面、③ 位置圖底圖挑選器會選哪張平面與步驟、已連結的 Key Plan 平面／剖面／等角視圖 id（KeyPlan.PlanLevelMismatch＝平面的樓層與相機目前樓層不符，重跑一鍵 4 視圖會重建）、剖面方向與剖面位置設定、這台相機是否啟用「剖面轉 90°」（SectionOrientation.Rotate90）、剖面是否被手動移過。唯讀。回應很大（約 2 KB／台）：可用 summaryOnly:true 只回每台的 Id、Name、Level、HeightAboveLevelCm、YawDeg、PitchDeg，或用 limit／offset 分頁（回 TotalCount、ReturnedCount、Truncated、NextOffset）；三者全省略時輸出與舊版完全相同。觸發條件：相機清單、相機管理、Key Plan、人視高檢查、camera list。</div>
       </div>
     </div>
     <div class="tool-card" id="list_design_options" data-tool="list_design_options" data-search-item data-effect="readonly" data-search-in="F">
@@ -2425,6 +2680,16 @@
         <div class="tool-desc">設定平面類視圖的視圖範圍。四個平面各自獨立指定，只給要改的即可。level 可填樓層名稱，或四個特殊值：Unlimited（無限延伸，View Depth 最常用）、Level Above、Level Below、Current（視圖關聯樓層）。offsetMm 是相對該樓層的偏移，負值往下。典型用途：把 viewDepth 設成 Unlimited，讓樓板下方的地形或基礎在平面圖顯示出來。視圖範圍被視圖樣板鎖住時會直接報錯而不是靜默失敗；完成後會回讀實際落地的值作為驗收證據。觸發條件：使用者提到改視圖範圍、調 view range、改視圖深度、view depth 設成無限、讓平面圖看到下面的東西、剖切面調高調低。</div>
       </div>
     </div>
+    <div class="tool-card" id="set_viewport_title_position" data-tool="set_viewport_title_position" data-search-item data-effect="write" data-search-in="F">
+      <div>
+        <div class="tool-name">set_viewport_title_position</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">sheet-create-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">讀或設定圖紙上某個視埠標題（視圖標題，含編號圈與名稱）的位置。不給 titleMm：只回報視埠框（box）與標題（title）在圖紙上的範圍（mm），不修改模型；回 hasTitle，視埠類型不顯示標題時 hasTitle=false、title=null 並附 note（沒有標題可回報）。給 titleMm 但視埠沒有標題時會回錯誤（沒有標題可移動）。給 titleMm：把標題範圍的左下角移到這個圖紙座標（mm）。視埠本身不動。用途：標題疊到別的視圖、跑到圖紙外，或要對齊其他圖紙的標題位置。移完用 export_view_image 看圖紙確認。</div>
+      </div>
+    </div>
     <div class="tool-card" id="shift_view_cropbox" data-tool="shift_view_cropbox" data-search-item data-effect="write" data-search-in="F">
       <div>
         <div class="tool-name">shift_view_cropbox</div>
@@ -2446,7 +2711,7 @@
       </div>
     </div>
     <div data-search-group="G">
-    <h3 id="cat-G" class="cat-header">G · 標註與詳圖（28 個）</h3>
+    <h3 id="cat-G" class="cat-header">G · 標註與詳圖（34 個）</h3>
     <p class="cat-blurb">尺寸、詳圖元件、填充區域、圖例、明細表、文字。</p>
     </div>
     <div class="tool-card" id="auto_convert_rotated_viewport_patterns" data-tool="auto_convert_rotated_viewport_patterns" data-search-item data-effect="write" data-search-in="G">
@@ -2477,6 +2742,16 @@
       </div>
       <div>
         <div class="tool-desc">Batch-create RC filled-region stickers across multiple views, or across every placed viewport on the given sheets.</div>
+      </div>
+    </div>
+    <div class="tool-card" id="batch_replace_text" data-tool="batch_replace_text" data-search-item data-effect="write" data-search-in="G">
+      <div>
+        <div class="tool-name">batch_replace_text</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">text-note-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">批次文字替換：在全專案（或指定視圖／樓層）把 TextNote 文字、Room 名稱、Room 編號中的 find 換成 replace，例如「客廳 → 臥室」、舊案圖面改新案案名。TextNote 只替換比對到的那一段，其他文字的粗體、底線等格式保留。預設子字串比對、不分大小寫；wholeMatch=true 只換整段文字完全等於 find 的。dryRun=true（預設）只列出每一筆 Before/After 不寫入；確認後以 dryRun=false 在單一交易寫入，Revit 可一次復原。房間編號替換後若撞號會在 Warnings 提醒。圖紙名稱、圖框與專案資訊參數不在範圍內。</div>
       </div>
     </div>
     <div class="tool-card" id="convert_drafting_to_model_pattern" data-tool="convert_drafting_to_model_pattern" data-search-item data-effect="write" data-search-in="G">
@@ -2529,6 +2804,16 @@
         <div class="tool-desc">使用射線偵測 (Ray-Casting) 建立尺寸標註。從指定原點向正反方向發射射線，偵測牆面並建立標註。</div>
       </div>
     </div>
+    <div class="tool-card" id="create_dimensions_from_references" data-tool="create_dimensions_from_references" data-search-item data-effect="write" data-search-in="G">
+      <div>
+        <div class="tool-name">create_dimensions_from_references</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">stair-annotation-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">用指定的參考字串（get_element_faces_in_view 或 get_view_dimension_references 給的 stable）在視圖裡建線性尺寸標註，可一次建多個。標註線可用舊式兩點（u1,v1）→（u2,v2），或 origin＋direction、through、positionAxis＋positionMm；可指定標註類型、每段文字位置。每個標註各自成敗，整批是一個復原步驟；標註建立後若調整文字位置失敗，該項仍回報 success:true 與 id，並在 textWarnings 說明失敗原因。textPositions 每個非 null 項目必須同時有 u 與 v，否則該項在建立前就失敗。標註線必須垂直於被標註的參考面——方向由參考推得，呼叫端只需給位置（positionAxis＋positionMm，或 through 單點）；要移動標註線只改 positionMm，沿線方向的座標沒有意義。回傳每個標註的 id、量到的數值（mm）、requestedLine（實際採用的線）、datumReferenceSource（基準參考實際成功的取得方式：elementReference／levelPlane／stable／gridCurve／viewSpecificCurve，無基準為 null；Grid／Level 依序嘗試：元件參考→還原字串→曲線參考，Level 的平面參考排在還原字串前）、requestedReferenceCount／createdReferenceCount（要求與標註實際帶的參考數；少於要求時 success 仍為 true，但 textWarnings 第一項為「參考遺失」並列出缺的 references 索引）、visibleInView（建完後在這張視圖上看不看得到——不在視圖篩選結果內，或標註線落在視圖裁剪範圍之外都為 false，並附 textWarnings 說明；參考 Level 常見前者）、createdLine（實際建出的線，與 get_view_dimension_references 的 line 同一形狀；讀不到時為原因字串）與 lineOffsetMm（建出的線與要求的線的垂直距離，&gt; 1 mm 會有警告；無法計算時為原因字串）——建完要核對數值與位置合不合理。references 無法解析時錯誤訊息會指出是第幾個（references[i]）及原因；Revit 拒絕整組參考時（例如 Invalid number of references）會附上逐項診斷（元件 id、類別、是否連結、是否 Grid／Level），並對 Grid／Level 依序嘗試各種取得方式（見 datumReferenceSource），錯誤訊息並附推得的量測方向。</div>
+      </div>
+    </div>
     <div class="tool-card" id="create_legends" data-tool="create_legends" data-search-item data-effect="write" data-search-in="G">
       <div>
         <div class="tool-name">create_legends</div>
@@ -2567,6 +2852,16 @@
       </div>
       <div>
         <div class="tool-desc">在視圖上依順序放置編號 TextNote，對象可以是任意元件（車位、設備、開口皆可）。支援數字（1,2,3）與字母（a,b,c）兩種序列，搭配 prefix 可組出 A1、A2；可選擇跳過含 4 的號碼。順序取自 elementIds 的給定次序，或依 Y 上到下、X 左到右自動排序。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="create_stair_tread_numbers" data-tool="create_stair_tread_numbers" data-search-item data-effect="write" data-search-in="G">
+      <div>
+        <div class="tool-name">create_stair_tread_numbers</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">stair-annotation-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">在視圖裡替梯跑（可在連結模型）建 Revit 原生的踏板／豎板編號，可一次建多個。referenceOption 決定編號沿梯跑哪條線（Center/Left/Right/LeftQuarter/RightQuarter）；copyFromNumberSystemId 照某個既有編號的類型、顯示規則、對齊、方向、偏移與參數；parameterOverrides 覆寫個別參數（例如起始編號），參數名稱用 get_view_dimension_references 列出的名稱。</div>
       </div>
     </div>
     <div class="tool-card" id="create_view_schedule" data-tool="create_view_schedule" data-search-item data-effect="write" data-search-in="G">
@@ -2617,6 +2912,36 @@
       </div>
       <div>
         <div class="tool-desc">查詢專案中的詳圖元件（Detail Components）實例。可依族群名稱篩選，回傳每個實例的 ID、族群名稱、類型名稱、所屬視圖及參數。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="get_element_faces_in_view" data-tool="get_element_faces_in_view" data-search-item data-effect="readonly" data-search-in="G">
+      <div>
+        <div class="tool-name">get_element_faces_in_view</div>
+        <div class="tool-flags"><span class="tool-badge readonly">唯讀</span></div>
+        <div class="tool-module">stair-annotation-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">列出一個元件（主模型或連結模型，例如梯跑、平台、樓板、牆、柱）在某張剖面／立面裡看起來是一條線的平面：axis（U＝法向沿視圖左右、在圖上是直立線；V＝法向沿上下、在圖上是水平線）、位置 pos（mm）、範圍 extent、參考字串 stable（可直接給 create_dimensions_from_references）。回應含 diagnostics（找到幾個實體、檢查幾個面、各因什麼被略過：非平面／方向不對／不在裁剪範圍／沒有參考），0 個面時可據此判斷原因；梯跑／平台 0 個面時另有 hint 指向所屬樓梯元件（梯跑單獨取不到面，請改查所屬樓梯 stairsId）。回應大小控制（行為變更：舊版一次回全部面，單座樓梯可達 55–84 KB，現預設只回前 50 個面）：limit（預設 50，0＝不限，負數報錯）、offset（預設 0）、summaryOnly（true＝只回各 axis 的面數 countsByAxis 與 diagnostics，不含逐面內容）；一律回 faceCount（真實總數）、returnedCount、truncated，被截斷時有 nextOffset。元件是 Level／Grid 時回傳 datum：stable ＝元件本身的參考（new Reference(元件)，**給 create_dimensions_from_references 用這個**），另附 curveStable（Grid 曲線的參考）／planeStable（Level 平面的參考）供備援——但實測參考 Level 的尺寸標註在剖面上不會顯示，剖面要量樓層高度時改用該高程上看得見的實體面（梁頂、牆頂、樓板面）。只讀。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="get_linked_stairs" data-tool="get_linked_stairs" data-search-item data-effect="readonly" data-search-in="G">
+      <div>
+        <div class="tool-name">get_linked_stairs</div>
+        <div class="tool-flags"><span class="tool-badge readonly">唯讀</span></div>
+        <div class="tool-module">stair-annotation-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">列出主模型與連結模型裡的樓梯（Revit 原生樓梯），每座附底／頂樓層、級數、級高、級深、範圍，以及梯跑（id、級數、起訖高程、寬度、路徑起訖點）與平台（id、高程、厚度）。給 viewId 時只列在該視圖裁剪範圍內的，位置用視圖座標（u/v/w mm）；不給 viewId 時沒有視圖座標，只回傳世界座標的 worldBox。linkInstanceId 找不到時回報錯誤。只讀。回應預設分頁：limit 預設 20（0＝不限）、offset 預設 0；一律回真正總數 count、returnedCount、truncated，被截斷時回 nextOffset。梯跑路徑起訖點預設不回，要的話 includePaths:true。stairIds 可只取指定樓梯。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="get_view_dimension_references" data-tool="get_view_dimension_references" data-search-item data-effect="readonly" data-search-in="G">
+      <div>
+        <div class="tool-name">get_view_dimension_references</div>
+        <div class="tool-flags"><span class="tool-badge readonly">唯讀</span></div>
+        <div class="tool-module">stair-annotation-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">讀出一張視圖裡每個尺寸標註量的是哪些參考：連結模型或主模型的哪個元件（類別、名稱、所屬樓梯、樓層）、哪個面或邊、在視圖座標的位置（u/v mm），以及參考字串 stable、標註類型、標註線位置、各段數值與文字位置。也列出視圖裡的踏板／豎板編號（掛在哪個梯跑、參考位置 Left/Center/Right…、顯示規則、參數如起始編號）。只讀。用途：要把一張圖的標註照樣做到另一張圖之前，先看原本標了什麼。回應可能很大（每個標註帶完整參考幾何，93 個標註約 28 萬字元），所以預設分頁：limit 預設 20（0＝不限、負數報錯）、offset 預設 0；一律回 dimensionCount（視圖內標註總數）、returnedCount、offset、truncated，被截斷時回 nextOffset，照著繼續翻頁。建議先用 summaryOnly:true 看全貌（每個標註只回 id、類型、段數、總值、參考到的元件 id／類別，不含幾何），再用 dimensionIds 取需要的完整內容。每個線性標註（完整與 summaryOnly 模式）都回 line：{origin:{u,v}, direction:{u,v,w,du,dv}（du/dv＝視圖平面單位向量）, orientation:&quot;alongU&quot;|&quot;alongV&quot;|&quot;oblique&quot;, positionAxis:&quot;v&quot;|&quot;u&quot;|null, positionMm}。沿 U 的線 positionAxis 為 v、positionMm 即線的 v（唯一有意義的座標），沿 V 的線反之；斜向線兩者為 null，請用 origin＋direction。要移動標註線只改 positionMm，沿線方向的座標沒有意義（origin 在線上的位置是任意的）。</div>
       </div>
     </div>
     <div class="tool-card" id="import_excel_to_drafting_views" data-tool="import_excel_to_drafting_views" data-search-item data-effect="destructive" data-search-in="G">
@@ -2730,7 +3055,7 @@
       </div>
     </div>
     <div data-search-group="H">
-    <h3 id="cat-H" class="cat-header">H · 視覺化（31 個）</h3>
+    <h3 id="cat-H" class="cat-header">H · 視覺化（33 個）</h3>
     <p class="cat-blurb">上色、覆寫、隱藏顯示——把分析結果畫回模型上；也涵蓋材質與 Type 建構（含綠建材材質）。</p>
     </div>
     <div class="tool-card" id="assign_existing_material" data-tool="assign_existing_material" data-search-item data-effect="write" data-search-in="H">
@@ -2761,6 +3086,16 @@
       </div>
       <div>
         <div class="tool-desc">清除元素在指定視圖中的圖形覆寫。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="copy_template_filter_overrides" data-tool="copy_template_filter_overrides" data-search-item data-effect="write" data-search-in="H">
+      <div>
+        <div class="tool-name">copy_template_filter_overrides</div>
+        <div class="tool-flags"><span class="tool-badge write">會寫入</span></div>
+        <div class="tool-module">template-filter-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">把來源視圖樣板中指定篩選器的圖形覆寫（投影/表面、切割、可見性）複製到一或多個目標樣板，達到樣板一致化。目標樣板尚未套用該篩選器時會先加入再套覆寫；已套用時依 overwriteExisting 決定覆寫或跳過。支援 dryRun 預覽。限同專案（篩選器與圖案/線型需為同一批 ElementId）。</div>
       </div>
     </div>
     <div class="tool-card" id="create_green_material" data-tool="create_green_material" data-search-item data-effect="write" data-search-in="H">
@@ -2881,6 +3216,16 @@
       </div>
       <div>
         <div class="tool-desc">讀取材質「圖形」頁籤的設定：是否使用彩現外觀著色、著色顏色、透明度，以及表面／切割的前景與背景填充樣式與顏色。唯讀。作用在目前作用中的文件（要讀連結檔的材質，須先把該連結檔開成作用文件）。觸發條件：使用者問材質顏色、著色顏色、材質填充圖案、材質 hatch、為什麼這個材質在平面圖是這個顏色。</div>
+      </div>
+    </div>
+    <div class="tool-card" id="get_template_filter_overrides" data-tool="get_template_filter_overrides" data-search-item data-effect="readonly" data-search-in="H">
+      <div>
+        <div class="tool-name">get_template_filter_overrides</div>
+        <div class="tool-flags"><span class="tool-badge readonly">唯讀</span></div>
+        <div class="tool-module">template-filter-tools</div>
+      </div>
+      <div>
+        <div class="tool-desc">讀取指定視圖樣板中篩選器的圖形覆寫細節（投影/表面線與填實圖案、切割線與填實圖案、透明度、半色調、可見性）。唯讀，可用於複製前的來源預覽與核對。省略 filterNames 時回傳該樣板所有篩選器。</div>
       </div>
     </div>
     <div class="tool-card" id="get_types_by_category" data-tool="get_types_by_category" data-search-item data-effect="readonly" data-search-in="H">
@@ -3057,7 +3402,7 @@
     <a href="../index.html" class="bim-footer-btn">回 BIM_MCP 首頁</a>
   </div>
   <p>BIM_MCP · reference / tools-index</p>
-  <p style="font-size:11px;color:var(--text-faint);margin-top:6px;">287 個 MCP 工具完整索引，由 scripts/gen-tools-index.py 從 registerRevitTools() 產生；唯讀/寫入標註由 annotations.ts 集中產生。</p>
+  <p style="font-size:11px;color:var(--text-faint);margin-top:6px;">321 個 MCP 工具完整索引，由 scripts/gen-tools-index.py 從 registerRevitTools() 產生；唯讀/寫入標註由 annotations.ts 集中產生。</p>
 </footer>
 
 <script src="../shared.js"></script>

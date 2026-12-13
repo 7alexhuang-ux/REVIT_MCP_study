@@ -162,7 +162,36 @@ namespace RevitMCP.Core
             CameraManagerSnapshot snap = CameraManagerService.ReadSnapshot(doc);
             if (!string.IsNullOrEmpty(snap.ErrorMessage)) throw new Exception(snap.ErrorMessage);
 
-            List<object> cameras = BuildCameraList(doc, snap, nameContains);
+            // 選填：summaryOnly（精簡欄位）、limit/offset（分頁）。全部省略＝與舊版完全相同的輸出。
+            bool summaryOnly = parameters?["summaryOnly"]?.Value<bool?>() ?? false;
+            bool hasLimit = parameters?["limit"] != null && parameters["limit"].Type != JTokenType.Null;
+            bool hasOffset = parameters?["offset"] != null && parameters["offset"].Type != JTokenType.Null;
+            int limit = hasLimit ? parameters["limit"].Value<int>() : 0;
+            int offset = hasOffset ? parameters["offset"].Value<int>() : 0;
+            if (limit < 0) throw new Exception("limit 不可為負數（0 或省略＝不限）");
+            if (offset < 0) throw new Exception("offset 不可為負數");
+            bool paged = summaryOnly || hasLimit || hasOffset;
+
+            List<object> cameras = BuildCameraList(doc, snap, nameContains, summaryOnly, offset, limit,
+                out int totalMatched, out int pageCount);
+
+            if (paged)
+            {
+                bool truncatedCams = offset + pageCount < totalMatched;
+                return new
+                {
+                    Success = true,
+                    snap.DocumentTitle,
+                    Count = cameras.Count,
+                    TotalCount = totalMatched,
+                    ReturnedCount = cameras.Count,
+                    Truncated = truncatedCams,
+                    NextOffset = truncatedCams ? (int?)(offset + pageCount) : null,
+                    SummaryOnly = summaryOnly,
+                    Cameras = cameras
+                };
+            }
+
             return new
             {
                 Success = true,
@@ -180,14 +209,45 @@ namespace RevitMCP.Core
         /// </summary>
         internal static List<object> BuildCameraList(Document doc, CameraManagerSnapshot snap, string nameContains)
         {
+            return BuildCameraList(doc, snap, nameContains, false, 0, 0, out _, out _);
+        }
+
+        /// <summary>
+        /// 同上，加上 list_cameras 的精簡欄位（summaryOnly）與分頁（offset／limit）。
+        /// totalMatched＝名稱過濾後的總數；pageCount＝這一頁依 offset／limit 取出的相機數（含無法讀成 3D 視圖而略過的）。
+        /// </summary>
+        internal static List<object> BuildCameraList(Document doc, CameraManagerSnapshot snap, string nameContains,
+            bool summaryOnly, int offset, int limit, out int totalMatched, out int pageCount)
+        {
             List<Level> storeys = CameraMath.GetStoreyLevelsSorted(doc);
             CameraSectionOrientationMode configuredMode = CameraKeyPlanService.GetConfiguredSectionOrientationMode();
 
+            var matched = snap.Cameras
+                .Where(r => string.IsNullOrEmpty(nameContains) ||
+                            (r.Name ?? "").IndexOf(nameContains, StringComparison.OrdinalIgnoreCase) >= 0)
+                .ToList();
+            totalMatched = matched.Count;
+            IEnumerable<CameraRow> pageRows = matched.Skip(offset);
+            if (limit > 0) pageRows = pageRows.Take(limit);
+            var pageList = pageRows.ToList();
+            pageCount = pageList.Count;
+
             var cameras = new List<object>();
-            foreach (CameraRow row in snap.Cameras)
+            foreach (CameraRow row in pageList)
             {
-                if (!string.IsNullOrEmpty(nameContains) &&
-                    (row.Name ?? "").IndexOf(nameContains, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (summaryOnly)
+                {
+                    cameras.Add(new
+                    {
+                        Id = row.ViewId.GetIdValue(),
+                        row.Name,
+                        Level = row.LevelName,
+                        HeightAboveLevelCm = row.HeightAboveLevelCm,
+                        YawDeg = Math.Round(row.HorizontalAngleDeg, 2),
+                        PitchDeg = Math.Round(row.PitchDeg, 2)
+                    });
+                    continue;
+                }
 
                 View3D view = doc.GetElement(row.ViewId) as View3D;
                 if (view == null) continue;

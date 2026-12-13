@@ -37,9 +37,9 @@ These counts must be derived from source, not copied by memory.
 
 | Item | Current Count | Source of Truth |
 |---|---:|---|
-| Runtime MCP tools | 287 | `registerRevitTools()` from `MCP-Server/src/tools/index.ts` |
-| Domain SOP files | 100 | `domain/*.md` except `domain/README.md`, plus `domain/references/*.md` |
-| Claude skills | 62 | `.claude/skills/*/SKILL.md` |
+| Runtime MCP tools | 321 | `registerRevitTools()` from `MCP-Server/src/tools/index.ts` |
+| Domain SOP files | 129 | `domain/*.md` except `domain/README.md`, plus `domain/references/*.md` |
+| Claude skills | 71 | `.claude/skills/*/SKILL.md` |
 
 When these numbers change, update `CLAUDE.md`, `README.md`, `README.zh-TW.md`, `docs/DOCUMENT_AUDIENCE_INVENTORY.md`, and any public site copy that makes grand-total claims. Then run `scripts/verify-qaqc.ps1 -SkipBuild -SkipDeploy`.
 
@@ -94,7 +94,7 @@ A `vault/` directory at the repo root, if present, is a user's personal knowledg
 
 ## Build Commands
 
-Build via the `/build-revit` skill. Full commands (MCP Server npm build; `dotnet build -c Release.R{24,25,26} RevitMCP.csproj`) are in README.md's Build section.
+Build via the `/build-revit` skill. Full commands (MCP Server npm build; `dotnet build -c Release.R{24,25,26,27} RevitMCP.csproj`) are in README.md's Build section.
 
 Expected output path stays `MCP/bin/Release.R{YY}/RevitMCP.dll`. Do not rely on old `bin/Release/RevitMCP.dll` instructions.
 
@@ -135,8 +135,9 @@ If pulling the 2026-07-17 cleanup commit fails with "local changes would be over
 | `MCP-Server/src/apps/register-apps.ts` | MCP Apps (`io.modelcontextprotocol/ui`) resource wiring: `listAppResources` / `readAppResource` / `withAppUi` |
 | `MCP-Server/src/apps/clash-viewer/` | The first MCP App: `app.ts` (ext-apps client) + `template.html`, bundled by `scripts/build-apps.mjs` into a self-contained `ui://clash-viewer/index.html` served for `detect_clashes` |
 | `MCP-Server/scripts/build-apps.mjs` | esbuild single-file bundler that produces `MCP-Server/build/apps/*/index.html` for each MCP App |
-| `bridge/python/skills/ezdxf_worker.py` | Optional Python subprocess (spawned by `DwgColumnExecutor`) that reads DXF/DWG text for column-number mapping (`dwg-column-import` mode C). Needs system Python + `ezdxf`; DWG additionally needs ODA File Converter. Deployed to `%APPDATA%\RevitMCP` by `install-addon.ps1`. |
 | `bridge/node/walkthrough/render-depth.mjs` | Optional Node.js subprocess (spawned by `export_walkthrough_depth`) that uses headless Chrome + three.js to offline-render per-frame depth maps from a walkthrough package's `model.glb` and camera path. Needs system Node.js + Chrome. Deployed to `%APPDATA%\RevitMCP\bridge\node\walkthrough` by `install-addon.ps1`. |
+| `bridge/python/skills/ezdxf_worker.py` | Optional Python subprocess (spawned by `DwgColumnExecutor` and `DwgBeamExecutor` through `MCP/Core/PythonWorker.cs`: `REVITMCP_PYTHON` → `py -3` → `python`, first one that starts) that reads DXF/DWG text for column-number and beam-label mapping. Needs `ezdxf` in that interpreter; DWG additionally needs ODA File Converter. Both workers are looked up next to `RevitMCP.dll`, then in `bridge/python/skills` up to 6 parent folders, then `%APPDATA%\RevitMCP` — a `%ProgramData%` deploy must copy them next to the DLL. |
+| `bridge/python/skills/dwg_audit_worker.py` | Python subprocess spawned by `DwgAuditExecutor` for `audit_dwg_import` (`domain/dwg-import-audit.md`): independent ezdxf extractor + comparison, writes `issues.csv`. Interpreter: `REVITMCP_PYTHON` → `py -3` → `python`. Tests: `tests/python/test_dwg_audit_worker.py`, mutation probes `tests/python/mutate_dwg_audit.py`. |
 | `scripts/monstrare_mcp_server.py` | Optional second stdio MCP server exposing the Monstrare kanban (`tools/kanban/cards/*.json`). Independent of the Revit bridge; protocol `2024-11-05`, not covered by the dual-era posture below |
 | `.agents/AGENTS.md` | Monstrare entry point. Carries a governance-precedence banner stating `CLAUDE.md` wins on any conflict. **Not** the root `AGENTS.md`, which is a redirect to this file |
 | `MCP/Core/IssueManager/` + `MCP/Commands/UploadToIssueManagerCommand.cs` | "Upload to Issue Manager" ribbon button (panel "Issue Manager"): selection window, one-shot export (PDF / GLB / named 3D views) into a version bundle with `manifest.json`, browser auth-code + PKCE + loopback login with DPAPI-stored refresh token, resumable uploader. It is an `IExternalCommand` + `ExternalEventManager` flow that dispatches the existing export commands in-process via `CommandExecutor.ExecuteCommand`; it does NOT use the MCP WebSocket and adds NO MCP tool (counts unchanged). Only `RevitSelectionCollector`, `RevitBundleExportSteps`, `IssueManagerSession` touch the Revit API; everything else is linked into `MCP.Tests`. Spec: `docs/ISSUE_MANAGER_UPLOAD.md`, ADR D-011. Never log tokens, auth codes, verifiers or state. |
@@ -177,7 +178,7 @@ Required:
 - One csproj: `MCP/RevitMCP.csproj`.
 - One add-in manifest: `MCP/RevitMCP.addin`.
 - One primary installer: `scripts/install-addon.ps1`.
-- Build configs: `Release.R24`, `Release.R25`, `Release.R26`. Revit 2022 / 2023 (`R22` / `R23`) are no longer supported (ADR D-048, 2026-12-06): they were removed from the build list because the code uses 2024+ APIs; they can be restored later if needed.
+- Build configs: `Release.R24`, `Release.R25`, `Release.R26`, `Release.R27`. Revit 2022 / 2023 (`R22` / `R23`) are no longer supported (ADR D-048, 2026-12-06): they were removed from the build list because the code uses 2024+ APIs; they can be restored later if needed.
 - Add-in assembly path remains relative: `RevitMCP\RevitMCP.dll`.
 
 ## AI Guard Rails
@@ -296,6 +297,7 @@ Read the matching file before applying a workflow or calculation.
 | dependent view, crop, grid crop, view split | `domain/dependent-view-crop-workflow.md` |
 | dwg, cad, 柱匯入, 圖層建柱, 批次建柱, column from dwg, 柱號對應, 柱名稱對應, textLayerName | `domain/dwg-column-import.md` |
 | dwg, cad, 樑翻模, 圖層建樑, 批次建樑, beam from dwg, 大樑, 次樑, 地樑, create_beams_from_dwg | `domain/dwg-beam-import.md` |
+| dwg, cad, 翻模稽核, 翻模檢查, 差異測試, audit_dwg_import, issues.csv, verdict | `domain/dwg-import-audit.md` |
 | beam penetration, sleeve, 穿梁套管, 套管檢核, RC 梁開孔, 開孔, 穿梁 | `domain/beam-penetration-base.md` |
 | RC beam penetration, RC 梁穿孔, 圓孔, 禁開區, H/3, 相鄰套管淨距 | `domain/beam-penetration-rc.md` |
 | SC beam penetration, 鋼梁穿孔, 腹板開孔, web opening | `domain/beam-penetration-sc.md` |
@@ -364,6 +366,7 @@ Read the matching file before applying a workflow or calculation.
 | green material parameter, 綠建材參數, GreenMaterial_ 共享參數, 綠建材標註, 六槽位, Mat1, layerComposition, materialSlotAssignment | `domain/GM_parameter-schema.md` |
 | green material search, 綠建材關鍵字, 關鍵字檢索, 同義擴充, DATA Engine, GBM 證號查詢 | `domain/GM_keyword-search.md` |
 | RFA family injection, 門窗綠建材, 獨立元件, RFA 導入, loadable family, 防音門窗, Low-E玻璃, 遮陽係數, 隔音Rw | `domain/GM_rfa-family-injection.md` |
+| family authoring, RFA 族群編輯器, rfa_ tools, family document, reference plane, reference line, extrusion, sweep, blend | `domain/rfa-family-authoring.md` |
 | opening candidate, 開孔候選, opening scan, 開孔預掃, scan_opening_candidates, 套管前置檢核, clearanceMm | `domain/mep-opening-candidate-scan.md` |
 | cad 圖塊放置, block 轉族群, 灑水頭建模, 閥件建模, point placement from CAD block, INSERT to FamilyInstance, get_dwg_block_instances, preview_family_instances_from_dwg_blocks, create_family_instances_from_dwg_blocks | `domain/cad-block-point-placement.md` |
 | space centroid, 空間中心點, 代表點, centroid, 批次放置, 逐室放置, 風口放置, air terminal, place_family_instances, get_space_centroid, IsPointInSpace | `domain/space-centroid-placement.md` |
@@ -376,11 +379,38 @@ Read the matching file before applying a workflow or calculation.
 | archicad 結構 dwg, archicad 逐層校準, archicad 版次比對, Property 標記 | `domain/archicad-structural-dwg-sync.md` |
 | 批次注入共用參數, 門窗共參, shared parameter injection, FamilyManager.AddParameter, CategoryBinding, 模型檢查器 | `domain/revit-batch-family-shared-param-injection-spec.md` |
 | 材料影像, 貼圖遺失, 重連貼圖, relink material images, Appearance Asset, unifiedbitmap | `domain/material-image-relinking.md` |
+| 步行距離, 避難步行距離, 逃生距離, 第93條, walking egress, audit_room_egress, generate_egress_sheet_note | `domain/walking-egress-review.md` |
+| 自動排版, 自動出圖, 圖紙排版, 視埠自動放置, 裝箱, bin packing, set_layout_boundary, auto_layout_sheets | `domain/auto-sheet-layout.md` |
+| 視圖樣板, 篩選器, filter override, 圖形覆寫, 樣板一致化, get_template_filter_overrides, copy_template_filter_overrides | `domain/view-template-filter-override-sync.md` |
 | 送照面積計算式, 樓板面積算式, 面積計算式, floor area formula, create_floor_area_formula | `domain/permit-floor-area-formula.md` |
 | 順序編號, 編號插入, 圖面編號, 跳4, sequence numbering, create_sequence_numbers | `domain/sequence-numbering.md` |
 | 停車格重新編號, renumber_parking_spaces | `domain/parking-auto-numbering.md` |
 | 梁下淨高, 樑下淨高, 淨高檢討, 天花內管線空間, clear height, check_beam_clear_height | `domain/beam-clear-height-check.md` |
 | 管線間距, 管線淨距, 管線預留, 維修空間, 保溫間距, MEP spacing, check_mep_spacing | `domain/mep-spacing-clearance-check.md` |
+| 面積計畫, Area, 區域線, 建地平面圖, 面積邊界線, 依房間種子放置面積, 面積重編號, 重複面積 | `domain/area-scheme-management.md` |
+| 面積分割, 面積計算圖, 樓地板面積切塊, 天花面積切塊, 分割編號重排, area split, floor area split, detail item schedule | `domain/area-split-workflow.md` |
+| 批次出圖, 批次輸出 DWG, 批次輸出 PDF, 圖紙命名規則, 出圖檔名, merge PDF, PDF 輸出失敗, 列印到檔案 | `domain/batch-export-dwg-pdf.md` |
+| AutoCAD 詳圖淨化, 2D 詳圖匯入製圖視圖, CTB 色彩對應, 圖紙排版, cad detail purify | `domain/cad-detail-purify-and-layout.md` |
+| DWG 樓板外框, 柱線 Grid 對位, 電梯井挖空, 多視圖對位, dwg floor grid align | `domain/dwg-floor-grid-align-import.md` |
+| 放樓地板面積, 面積分割族群取值, 明細表篩選取面積, 樓層名稱對應, B-1F 是不是地下層, 樓地板面積對帳, floor area from schedule, detail component area | `domain/floor-area-from-filtered-schedules.md` |
+| 樓層排序, 棟別判別, Level 名稱解析, 夾層, 屋突, floor level ordering | `domain/floor-level-ordering.md` |
+| 網格尺寸, 軸線尺寸鏈, 補標網格, 重複網格標註, 從屬視圖網格尺寸, 網格對齊, 軸線端點, 3D 範圍 | `domain/grid-dimension-and-alignment.md` |
+| 材質盤點, 材質反查, 未使用材質, 材質批次改名, material inventory | `domain/material-inventory-batch-edit.md` |
+| 牆頂貼附, attach top, 貼附樓板, 群組高度, group offset, 群組偏移, 門窗編號衝突, duplicate mark | `domain/model-consistency-checks.md` |
+| PDF 圖說差異比對, 新舊版圖說, 修訂雲, revision cloud, pdf diff | `domain/pdf-drawing-diff-revision-cloud.md` |
+| 批次建立平面視圖, 房間內立面, 依樓層建立視圖, plan and room elevation | `domain/plan-and-room-elevation-view-creation.md` |
+| RC 牆體積, 牆體積計算, 混凝土量, rc wall volume | `domain/rc-wall-volume-takeoff.md` |
+| 更新既有 Excel 活頁簿, 數量回填 Excel, 欄位位址治理, excel workbook update | `domain/revit-excel-workbook-update.md` |
+| 裝修牆建模, 房間裝修元件, 完成面裝修牆, room finish element | `domain/room-finish-element-modeling.md` |
+| 房間同步空間表, 預算 Excel 空間表, UniqueId 同步, room space table | `domain/room-space-table-sync.md` |
+| 批量建立明細表, 批次加欄位, 明細表欄位排序, 欄位標題, 複製明細表欄位, 明細表參數表, 房間參數表, batch schedule | `domain/schedule-batch-management.md` |
+| 圖紙重編號, 圖號跳號, -1 後綴, 佔位圖紙, placeholder sheet, 圖紙清單明細表轉圖紙, 換圖框, titleblock 更換 | `domain/sheet-renumber-and-placeholder.md` |
+| 裁剪框鎖標高, 剖面框上下緣, 立面裁剪框, section box level locking | `domain/view-crop-and-section-box-level-locking.md` |
+| 視圖批次改名, 圖紙圖名批次改名, 視圖比例批次, view sheet naming | `domain/view-sheet-naming-and-scale-management.md` |
+| 視圖放到圖紙, 批次放視埠, 圖紙配對, viewport 排版, 視埠超出圖框, Excel 預排圖紙, 視埠類型與比例不符, Viewport.Create | `domain/view-to-sheet-placement-plan.md` |
+| Regenerate, SubTransaction, 0xc0000005, Revit 2027 崩潰, 剖面 Key Plan, SetElementOverrides, GRep, 交易內 Regenerate | `domain/revit-regenerate-in-subtransaction.md` |
+| DWG 建牆, CAD 雙線牆, 牆中心線, 女兒牆翻模, includeGeometry, centerlines, rawLines, 從圖面建牆 | `domain/dwg-double-line-wall-extraction.md` |
+| 樓梯剖面標註, 樓梯尺寸標註, 踏板編號, 梯跑, 連結模型樓梯, get_view_dimension_references, get_linked_stairs, get_element_faces_in_view, create_dimensions_from_references, create_stair_tread_numbers | `domain/stair-annotation-replication.md` |
 
 Meta and governance domain files:
 
@@ -401,7 +431,7 @@ Meta and governance domain files:
 
 ## Skills
 
-The canonical skill catalog is the .claude/skills/ directory itself (62 skills; count table above is the gate).
+The canonical skill catalog is the .claude/skills/ directory itself (71 skills; count table above is the gate).
 
 Use the smallest relevant skill set. If a skill and a domain file conflict on the method, the domain file wins.
 
@@ -411,7 +441,7 @@ Use the smallest relevant skill set. If a skill and a domain file conflict on th
 
 - **It is opt-in, not the project default.** Nothing requires you to follow it unless explicitly asked.
 - **`CLAUDE.md` wins on any conflict.** `.agents/AGENTS.md` carries this precedence banner explicitly.
-- **`ai/skills/*.md` are not Claude Code skills.** They do not live in `.claude/skills/`, are not counted in the 61, and are not bound by `domain/skill-authoring-standard.md`.
+- **`ai/skills/*.md` are not Claude Code skills.** They do not live in `.claude/skills/`, are not counted in the 71, and are not bound by `domain/skill-authoring-standard.md`.
 - An audit against this file's AI Guard Rails, Deployment Rules, and Logging Protocol found no contradicting rule — only unstated precedence, now stated.
 
 ## Skill Packaging & Upstream Watch
@@ -492,7 +522,7 @@ QA/QC must cover:
 - MCP Registry publish consistency (`server.json` ↔ `MCP-Server/package.json` ↔ schema; 3-place version parity) — Phase 7 check `7-11`, see below
 - meetup signup freshness (Phase 7 check `7-17`): `docs/BIM_MCP/shared.js` holds one `var MEETUP_SIGNUP = { url: "…", eventDate: "YYYY-MM-DD" }` line (plain quoted strings) plus a `window.__meetupSignupEffective()` getter. The check runs shared.js under node (stdin-fed, `vm` with 1000/500 ms timeouts, process killed after 5 s, fail closed if node is missing or anything throws), judges the *effective* config, and FAILs when a non-empty url is not `https://`, the date is missing/invalid, or `eventDate` is before today (Asia/Taipei) — so a stale signup link turns QA red the day after the meetup until the maintainer sets the next link+date or clears `url`. It also FAILs on a second definition, a string decoy, a literal that does not match the effective value, and any static `href` on a `[data-meetup-link]` element in a living `docs/BIM_MCP` page (linear quote-aware scan, 512 KB / 20000-tag guards). `-QaToday YYYY-MM-DD` overrides "today" for negative tests. The runtime disables the buttons by the same date rule, so visitors never get a stale open link; vm-detection/stateful getters/deferred mutations are deliberately hostile and out of scope
 - skills-index generation parity (Phase 7 check `7-18`): `docs/BIM_MCP/reference/skills-index.html` must equal what `scripts/gen-skills-index.py` renders from `.claude/skills/*/SKILL.md` + `scripts/skills-index-map.json` (`--check`, byte-for-byte). The generator refuses to render when a skill directory has no map entry or a map entry has no `SKILL.md`, when a Domain link has no matching id in `domain-index.html`, or when a group is empty. SKIP only when no Python is found (reuses 7-11's `$pyCmd`); FAIL when the generator or map is missing. It is the live skills-page guard on macOS, where `7-10` cannot read the page (backslash path) and its reverse regex cannot see the `GM_*` cards
-- MCP 2026 compliance (Phase 9): 9-1 every tool declares a non-empty `title` and boolean `readOnlyHint`, with `destructiveHint=true` confined to the allow-list (`delete_element`, `dedup_detail_elements_in_view`, `curate_mep_sizes`, `import_excel_to_drafting_views`); 9-2 every MCP Apps `ui://` resource resolves with the correct MIME (`text/html;profile=mcp-app`) and is self-contained (no external `src`/`href`/`url()` references); 9-3 **readOnlyHint honesty** — a tool declaring `readOnlyHint: true` must not have a dispatcher handler that commits a transaction or deletes elements. This exists because `annotations.ts` derives the hint from the tool-name *prefix* and never reads the C#, while 9-1 only checks that the hint is a *boolean* — so declaring `readOnlyHint: true` was the easiest way to pass every gate in the file, and seven tools did exactly that (issue #137). The check cannot be satisfied by a declaration, because the declaration is its **input**: `readOnlyHint: true` is what puts a tool into the scanned set, and the evidence is the C# the dispatcher reaches. It reuses 7-15's tool↔handler mapping rather than keeping a second copy. Exemptions are named, carry a written reason, WARN on every run, and FAIL the moment their machine-checked `Condition` stops holding (currently two rollback-only curtain-wall probes)
+- MCP 2026 compliance (Phase 9): 9-1 every tool declares a non-empty `title` and boolean `readOnlyHint`, with `destructiveHint=true` confined to the allow-list (`delete_element`, `dedup_detail_elements_in_view`, `curate_mep_sizes`, `import_excel_to_drafting_views`, `audit_room_egress`, `generate_egress_sheet_note`); 9-2 every MCP Apps `ui://` resource resolves with the correct MIME (`text/html;profile=mcp-app`) and is self-contained (no external `src`/`href`/`url()` references); 9-3 **readOnlyHint honesty** — a tool declaring `readOnlyHint: true` must not have a dispatcher handler that commits a transaction or deletes elements. This exists because `annotations.ts` derives the hint from the tool-name *prefix* and never reads the C#, while 9-1 only checks that the hint is a *boolean* — so declaring `readOnlyHint: true` was the easiest way to pass every gate in the file, and seven tools did exactly that (issue #137). The check cannot be satisfied by a declaration, because the declaration is its **input**: `readOnlyHint: true` is what puts a tool into the scanned set, and the evidence is the C# the dispatcher reaches. It reuses 7-15's tool↔handler mapping rather than keeping a second copy. Exemptions are named, carry a written reason, WARN on every run, and FAIL the moment their machine-checked `Condition` stops holding (currently two rollback-only curtain-wall probes)
 - deployment integrity (Phase 5, only when `-SkipDeploy` is omitted): 5-3 the deployed DLL set must cover the corresponding `MCP/bin/<config>/*.dll` build output — missing any file is a FAIL that names it; 5-4 the deployed `RevitMCP.dll` SHA256 must match that build output (WARN on mismatch — usually just not rebuilt); 5-5 cross-version consistency, WARN listing versions left behind; 5-6 WARN on a root-level `Addins\<year>\RevitMCP.dll` (pre-#91 layout residue — the manifest loads the subfolder copy)
 
 Phase 5 design constraints — do not regress these:
