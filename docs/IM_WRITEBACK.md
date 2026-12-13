@@ -89,7 +89,7 @@ IM 端 `writebackValueHash(action, values)`＝`sha256(JSON.stringify([action, en
 
 `CommentsBlock`（`open`、`close` 預設 `【IM】`／`【/IM】`，可由設定傳入；兩者不可為空、不可相等）：
 
-- `Apply(original, content, open, close)`：區塊內容為 `open + content + close`。原文字（含多行）保留不動；已有區塊就只換區塊內容；沒有就接在原文字後面並在前面加一個 `\n`；原文字為 `null`／空字串 → 只有區塊本身；**只有空白字元的原文字照一般原文字處理（保留，再接 `\n` 與區塊）**，不得丟棄（驗證者 B2）。
+- `Apply(original, content, open, close)`：區塊內容為 `open + content + close`。原文字（含多行）保留不動；已有區塊就只換區塊內容；沒有就接在原文字後面並在前面加一個 `\n`；原文字為 `null`／空字串 → 只有區塊本身；**原文字尾端若是孤立的 `\r`（`\r` 後面沒有 `\n`），分隔改用 `\r\n`**（否則加入的 `\n` 會與原文 `\r` 組成 CRLF，被 `Remove` 一併刪掉，原字元遺失；驗證者 B3，imrevitnext1213r2），所以 `Remove(Apply("原註解\r"))`＝`"原註解\r"`、`Remove(Apply("\r"))`＝`"\r"`；**只有空白字元的原文字照一般原文字處理（保留，再接 `\n` 與區塊）**，不得丟棄（驗證者 B2）。
 - 重複標記：保留**第一個**並更新，其餘區塊刪除（連同其前面緊鄰的一個換行）；內容裡若含 `open`／`close` 字樣先移除，避免寫出破壞結構的標記。
 - 未配對（只有 `open` 沒有 `close`）視為沒有區塊：照「沒有」處理（尾端接新區塊），不去猜；原文裡未配對的 `open` 文字一字不動。配對規則：取第一個 `close` 之前**最後一個** `open` 當區塊開頭（途中再次出現的 `open` 表示前面那個是未配對原文），所以連續 `Apply` 不會吞掉未配對原文，`Remove(Apply(x))` 還原 `x`（驗證者 B1，imrevitnext1213r1）。
 - `Remove(original, open, close)`：刪除所有區塊與其前面緊鄰的一個換行（`\n` 或 `\r\n`）；若區塊在最前面，改刪其後的一個換行；區塊外的文字一字不動。`Apply` 後再 `Remove` 回到原文字（原文字不含標記時）。
