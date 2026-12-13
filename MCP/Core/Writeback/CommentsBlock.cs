@@ -19,7 +19,7 @@ namespace RevitMCP.Core.Writeback
             int s, e;
             if (!Find(original, 0, open, close, out s, out e))
             {
-                if (original.Trim().Length == 0) return block;
+                if (original.Length == 0) return block;
                 return original + "\n" + block;
             }
 
@@ -60,13 +60,19 @@ namespace RevitMCP.Core.Writeback
         // 找 from 之後第一個完整區塊 [s, e)（e 為結尾標記之後）。只有開頭沒有結尾視為沒有。
         private static bool Find(string text, int from, string open, string close, out int s, out int e)
         {
-            s = text.IndexOf(open, from, StringComparison.Ordinal);
             e = -1;
-            if (s < 0) return false;
-            int c = text.IndexOf(close, s + open.Length, StringComparison.Ordinal);
-            if (c < 0) return false;
-            e = c + close.Length;
-            return true;
+            s = text.IndexOf(open, from, StringComparison.Ordinal);
+            while (s >= 0)
+            {
+                int c = text.IndexOf(close, s + open.Length, StringComparison.Ordinal);
+                if (c < 0) return false;
+                // 途中又出現 open：前一個是未配對的原文，改以後一個當開頭。
+                int n = text.IndexOf(open, s + open.Length, StringComparison.Ordinal);
+                if (n >= 0 && n < c) { s = n; continue; }
+                e = c + close.Length;
+                return true;
+            }
+            return false;
         }
 
         // 刪所有區塊與其前面緊鄰的一個換行；區塊在最前面則刪其後的一個換行。

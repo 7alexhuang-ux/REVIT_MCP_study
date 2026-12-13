@@ -21,7 +21,6 @@ namespace RevitMCP.Tests.Writeback
         {
             Assert.That(CommentsBlock.Apply("", "A"), Is.EqualTo(B("A")));
             Assert.That(CommentsBlock.Apply(null, "A"), Is.EqualTo(B("A")));
-            Assert.That(CommentsBlock.Apply("  \n ", "A"), Is.EqualTo(B("A")));
         }
 
         [Test]
@@ -131,5 +130,38 @@ namespace RevitMCP.Tests.Writeback
             Assert.That(CommentsBlock.Apply("x", ""), Is.EqualTo("x\n" + B("")));
             Assert.That(CommentsBlock.Apply("x", null), Is.EqualTo("x\n" + B("")));
         }
-    }
+    
+        [Test]
+        public void WhitespaceOriginal_IsPreserved_AndRemoveRestoresIt()
+        {
+            foreach (var original in new[] { "  \n ", " ", "\n" })
+            {
+                var applied = CommentsBlock.Apply(original, "A");
+                Assert.That(applied, Is.EqualTo(original + "\n" + B("A")));
+                Assert.That(CommentsBlock.Remove(applied), Is.EqualTo(original));
+            }
+        }
+
+        [Test]
+        public void UnmatchedOpen_PreservedAndIdempotent()
+        {
+            var original = "壞掉的" + O + "沒有結尾";
+            var once = CommentsBlock.Apply(original, "A");
+            Assert.That(once, Is.EqualTo(original + "\n" + B("A")));
+            Assert.That(CommentsBlock.Apply(once, "A"), Is.EqualTo(once));
+            Assert.That(CommentsBlock.Apply(once, "B"), Is.EqualTo(original + "\n" + B("B")));
+            Assert.That(CommentsBlock.Remove(once), Is.EqualTo(original));
+            Assert.That(CommentsBlock.Extract(once), Is.EqualTo("A"));
+        }
+
+        [Test]
+        public void UnmatchedOpen_RepeatedApply_ManyTimes_NeverEatsOriginal()
+        {
+            var original = O + "a" + O + "b";
+            var cur = original;
+            for (int i = 0; i < 4; i++) cur = CommentsBlock.Apply(cur, "X");
+            Assert.That(cur, Is.EqualTo(original + "\n" + B("X")));
+            Assert.That(CommentsBlock.Remove(cur), Is.EqualTo(original));
+        }
+}
 }
